@@ -210,7 +210,7 @@
         <div class="field"><label>${L('昵称', 'Nickname')}</label><input class="input" id="rg_nick" placeholder="${L('在小岛上的名字', 'Your island name')}"></div>
         <div class="field"><label>${L('密码', 'Password')}</label><input class="input" id="rg_pw" type="password" placeholder="${L('至少 6 位', 'At least 6 chars')}"></div>
         <div class="field"><label>${L('确认密码', 'Confirm password')}</label><input class="input" id="rg_pw2" type="password" data-enter="doRegister"></div>
-        <div class="notice-bar sim mb12">${icon('info')}<span>${L(`新用户获得 RM${(S().config.newUserRmCents / 100).toFixed(2)} 克拉金（内部虚拟 RM）与 0 币币。无第三方登录。`, `New users get RM${(S().config.newUserRmCents / 100).toFixed(2)} Carat Gold (internal virtual RM) and 0 coins. No third-party login.`)}</span></div>
+        <div class="notice-bar sim mb12">${icon('info')}<span>${L(`新用户获得 RM${(S().config.newUserRmCents / 100).toFixed(2)} 克拉金`, `New users get RM${(S().config.newUserRmCents / 100).toFixed(2)} Carat Gold (internal virtual RM) and 0 coins. No third-party login.`)}</span></div>
         <button class="btn forest lg block" data-a="doRegister">${L('注册并登录', 'Sign up')}</button>
         <button class="btn ghost block mt12" data-a="authMode" data-m="login">${L('已有账号，去登录', 'I have an account')}</button>`}
       </div></div></div>`;

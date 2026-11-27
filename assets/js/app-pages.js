@@ -268,7 +268,7 @@
       if (v.duration > 30.5) { URL.revokeObjectURL(url); return toast(I.errMsg({ code: 'VIDEO_TOO_LONG' }), 'err'); }
       const secs = Math.round(v.duration);
       if (f.size <= 2.5 * 1024 * 1024) { const fr = new FileReader(); fr.onload = () => { ui.draft.media = [{ type: 'video', src: fr.result, secs }]; drawMedia(); }; fr.readAsDataURL(f); }
-      else { ui.draft.media = [{ type: 'video', src: url, secs, ephemeral: true }]; drawMedia(); toast(L('视频较大：原型中仅本次会话可播放（正式版上传至服务器）', 'Large video: playable this session only in prototype'), ''); }
+      else { ui.draft.media = [{ type: 'video', src: url, secs, ephemeral: true }]; drawMedia(); toast(L('视频较大，只能在这次打开时播放', 'Large video: playable this session only in prototype'), ''); }
     };
     v.onerror = () => toast(L('无法读取视频', 'Cannot read video'), 'err'); v.src = url;
   };
@@ -580,7 +580,7 @@
       <div class="field"><label>${L(`提现数量（${c.withdrawStep} 的整数倍）`, `Coins (multiple of ${c.withdrawStep})`)}</label><input class="input" id="wdAmt" inputmode="numeric" value="${Math.min(500, max) || ''}" data-input="wdCalc"></div>
       <div class="row wrap mb12">${[1, 2, 10].map(k => k * c.withdrawStep).map(v => `<button class="chip" data-a="wdSet" data-v="${v}">${num(v)}</button>`).join('')}<button class="chip" data-a="wdSet" data-v="${max}">${L('全部', 'Max')} ${num(max)}</button></div>
       <div class="rc-sum" id="wdSum"></div>
-      <p class="tiny muted">${L(`内部提现：${c.withdrawCoinsPerRm} 币币 = RM1，到账克拉金（虚拟 RM），无真实现金。`, `Internal: ${c.withdrawCoinsPerRm} coins = RM1 into Carat Gold (virtual). No real cash.`)} ${pend('舍入规则待确认', 'Rounding pending')}</p>`,
+      <p class="tiny muted">${L(`提现：${c.withdrawCoinsPerRm} 币币 = RM1，到账克拉金。`, `${c.withdrawCoinsPerRm} coins = RM1 into Carat Gold (virtual). No real cash.`)} ${pend('舍入规则待确认', 'Rounding pending')}</p>`,
       foot: `<button class="btn forest block" data-a="doWithdraw">${L('确认提现', 'Confirm')}</button>` });
     act.wdCalc();
   };
@@ -729,7 +729,7 @@
       <div class="dur-grid">${Object.entries(it.prices).map(([d, p]) => `<button class="amt ${ui.buy.dur === d ? 'on' : ''}" data-a="buyDur" data-k="${d}"><b>${({ d7: L('7 天', '7 days'), d30: L('30 天', '30 days'), perm: L('永久', 'Permanent') })[d]}</b><span>${icon('diamond')} ${num(p)}</span></button>`).join('')}</div>
       ${owned ? `<div class="notice-bar mt12">${L('你已拥有此商品，再次购买将累积时长。', 'You own this; buying again stacks the duration.')} ${pend()}</div>` : ''}
       <div class="row between mt12 small"><span>${L('余额', 'Balance')} ${num(u.coins)}</span><span>${L('支付', 'Pay')} <b>${num(price)}</b> ${L('币币', 'coins')}</span></div>
-      <div class="row mt12"><button class="btn ghost grow" disabled title="${L('待确认', 'Pending')}">${icon('gift')} ${L('赠送他人', 'Gift to friend')}</button><button class="btn grow" data-a="doBuy" ${price > u.coins ? 'disabled' : ''}>${price > u.coins ? L('币币不足', 'Not enough') : L('购买', 'Buy')}</button></div>`;
+      <div class="row mt12"><button class="btn ghost grow" disabled>${icon('gift')} ${L('赠送他人', 'Gift to friend')}</button><button class="btn grow" data-a="doBuy" ${price > u.coins ? 'disabled' : ''}>${price > u.coins ? L('币币不足', 'Not enough') : L('购买', 'Buy')}</button></div>`;
   }
   act.buyDur = el => { ui.buy.dur = el.dataset.k; ui.buy.req = rid(); renderBuy(); };
   act.doBuy = el => { if (once(() => C.buyMall(App.me, ui.buy.id, ui.buy.dur, ui.buy.req))) { act.closeModal(el); toast(L('购买成功！可在「我的」中装备', 'Purchased! Equip it in "Mine"'), 'ok'); } };
@@ -897,11 +897,6 @@
           <div class="li"><span class="e-ic">${icon('eyeOff')}</span><div class="grow"><b>${L('隐身（VIP）', 'Invisible (VIP)')}</b><div class="tiny muted">${v ? L('开启后显示为 Offline', 'Show as Offline') : L('VIP 专属', 'VIP only')}</div></div><label class="switch"><input type="checkbox" ${u.invisible ? 'checked' : ''} ${v ? '' : 'disabled'} data-change="toggleInvisible"><span></span></label></div>
           <div class="li" data-a="go" data-to="edit"><span class="e-ic">${icon('edit')}</span><b class="grow">${L('编辑资料', 'Edit profile')}</b>${icon('next')}</div>
           <div class="li"><span class="e-ic">${icon('key')}</span><div class="grow"><b>${L('密码', 'Password')}</b><div class="tiny muted">${L('忘记密码请联系平台 Admin 重设默认密码', 'Contact Admin to reset a forgotten password')}</div></div></div>
-        </div>
-        <h4 class="mt16 mb8">${L('演示工具', 'Demo tools')} ${sim()}</h4>
-        <div class="list card">
-          <div class="li" data-a="sim10"><span class="e-ic">${icon('clock')}</span><div class="grow"><b>${L('模拟连续 10 天未登录', 'Simulate 10 days away')}</b><div class="tiny muted">${L('将退出并要求重新登录', 'Logs out and requires re-login')}</div></div></div>
-          <div class="li" data-a="resetDemo"><span class="e-ic">${icon('refresh')}</span><div class="grow"><b>${L('重置演示数据', 'Reset demo data')}</b><div class="tiny muted">${L('清空本机所有数据，恢复初始演示状态', 'Wipes local data and restores the demo')}</div></div></div>
         </div>
         ${window.CaratCloud && window.CaratCloud.on ? `<button class="btn ghost block mt16" data-a="changePw">${icon('shield')} ${L('修改密码', 'Change password')}</button>` : ''}
         <button class="btn ghost block mt16" data-a="logout">${icon('logout')} ${L('退出登录', 'Log out')}</button>
