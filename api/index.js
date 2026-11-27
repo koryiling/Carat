@@ -55,6 +55,8 @@ function init() {
     await db()`create table if not exists carat_meta (key text primary key, at timestamptz not null default now())`;
     await db()`create table if not exists carat_img (id text primary key, mime text not null, data bytea not null, created_at timestamptz not null default now())`;
     await db()`alter table carat_img enable row level security`;
+    await db()`create table if not exists carat_seen (uid text primary key, room text, at timestamptz not null default now())`; // 每个人最后一次在线（心跳）
+    await db()`alter table carat_seen enable row level security`;
     await db()`alter table carat_meta enable row level security`;
     // 一次性全部清空（2026-11-27 应要求：删除所有账号与记录，重新开始）。只执行一次，执行过就记在 carat_meta
     // 童话奇遇记开奖密钥：只存在数据库，网页看不到，所以没人能预知结果
@@ -190,6 +192,17 @@ async function tickGames() {
   if (need) await writeState(() => C.dwwSync());
 }
 
+/* ---------- 下线自动离开房间：超过 75 秒没有心跳 → 下麦、离开房间（像一般语音房平台） ---------- */
+let lastSweep = 0;
+async function sweepOffline() {
+  if (Date.now() - lastSweep < 15000) return; lastSweep = Date.now();
+  const rows = await db()`select uid from carat_seen where at < now() - interval '75 seconds'`; if (!rows.length) return;
+  const stale = new Set(rows.map(r => r.uid));
+  const busy = Object.values(C.S.users).filter(u => stale.has(u.id) && (u.roomId || C.S.rooms.some(r => r.seats.some(s => s.uid === u.id))));
+  if (!busy.length) return;
+  await writeState(() => { busy.forEach(u => { const rids = new Set([u.roomId, ...C.S.rooms.filter(r => r.seats.some(s => s.uid === u.id)).map(r => r.id)].filter(Boolean)); rids.forEach(rid => C.leaveRoom(u.id, rid)); }); });
+}
+
 /* ---------- 请求处理 ---------- */
 function send(res, code, obj, raw) { res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(raw != null ? raw : JSON.stringify(obj)); }
 const BUILD = String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || 'dev').slice(0, 12); // 每次部署不同：网页发现变了就要求重新登录
@@ -221,8 +234,18 @@ module.exports = async (req, res) => {
     const me = await ensureUser(who);
     if (C.S.users[me].status === 'banned') return send(res, 403, { ok: false, code: 'BANNED' });
 
+    if (op === 'hb') { // 心跳：我还在线（在哪个房间）
+      const room = String((req.body && req.body.room) || url.searchParams.get('room') || '').slice(0, 40) || null;
+      await db()`insert into carat_seen (uid, room, at) values (${me}, ${room}, now()) on conflict (uid) do update set room = excluded.room, at = now()`;
+      return send(res, 200, { ok: true, b: BUILD, t: Date.now() });
+    }
+    if (op === 'leave' && req.method === 'POST') { // 关掉网页：马上离开房间
+      await db()`update carat_seen set at = now() - interval '1 hour' where uid = ${me}`;
+      await readState(); const u = C.S.users[me]; if (u) await writeState(() => { const rids = new Set([u.roomId, ...C.S.rooms.filter(r => r.seats.some(s => s.uid === me)).map(r => r.id)].filter(Boolean)); rids.forEach(rid => C.leaveRoom(me, rid)); });
+      return send(res, 200, { ok: true });
+    }
     if (op === 'state') {
-      await readState(); await tickGames();
+      await readState(); await tickGames(); await sweepOffline().catch(e => console.warn('[sweep]', e.message));
       const v = +url.searchParams.get('v');
       if (v === curV) return send(res, 200, { v: curV, b: BUILD, t: Date.now(), same: true, me });
       return send(res, 200, null, stateResp(me));

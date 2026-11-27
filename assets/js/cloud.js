@@ -34,7 +34,8 @@
     document.body.appendChild(ov);
     ov.querySelector('#updRelogin').onclick = async () => { try { await signOut(); } catch (e) { /* ignore */ } try { localStorage.removeItem('carat_session'); sessionStorage.removeItem('carat_session'); sessionStorage.removeItem('carat_admin_session'); } catch (e) { /* ignore */ } location.reload(); };
   }
-  async function token() { const { data } = await sb.auth.getSession(); return data && data.session ? data.session.access_token : null; }
+  let lastTok = null;
+  async function token() { const { data } = await sb.auth.getSession(); lastTok = data && data.session ? data.session.access_token : null; return lastTok; }
   async function api(op, body, qs) {
     const tk = await token(); const h = { 'Content-Type': 'application/json' }; if (tk) h.Authorization = 'Bearer ' + tk;
     const t0 = Date.now();
@@ -170,7 +171,7 @@
     return ch;
   }
   let lastTracked;
-  function trackRoom() { if (!pres || !meId || !C.S.users[meId]) return; const r = C.S.users[meId].roomId || null; if (r !== lastTracked) { lastTracked = r; pres.track({ r }); } }
+  function trackRoom() { if (!pres || !meId || !C.S.users[meId]) return; const r = C.S.users[meId].roomId || null; if (r !== lastTracked) { lastTracked = r; pres.track({ r }); if (G.CaratHeartbeat) G.CaratHeartbeat(); } }
   async function startRealtime() {
     const { data } = await sb.auth.getSession(); const s = data && data.session; if (!s) return;
     myCloud = s.user.id;
@@ -191,6 +192,12 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pull(); });
     setInterval(pull, 15000); // 保底：每 15 秒对一次
     setInterval(() => { if (live) api('ping').catch(() => {}); }, 30000); // 每 30 秒跟服务器对时
+    // 心跳：每 20 秒告诉服务器「我还在线、在哪个房间」；超过 75 秒没心跳会被移出房间
+    const hb = () => { if (!live || !meId || !C.S.users[meId]) return; api('hb', { room: C.S.users[meId].roomId || null }).catch(() => {}); };
+    setInterval(hb, 20000); G.CaratHeartbeat = hb;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') hb(); });
+    // 关掉网页：马上离开房间
+    G.addEventListener('pagehide', () => { if (!live || !lastTok) return; try { fetch('/api/index?op=leave', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + lastTok }, body: '{}' }); } catch (e) { /* ignore */ } });
   }
 
   /* ---------- 打开页面 ---------- */
@@ -205,6 +212,9 @@
     }
     let me;
     try { me = await connect(); } catch (e) { say(errText(e)); return; }
+    // 重新打开网页：从首页开始；之前还挂在房间里就先离开
+    const mu = C.S.users[me]; if (mu && mu.roomId && !/^#\/room\//.test(location.hash)) C.leaveRoom(me, mu.roomId);
+    if (G.CaratHeartbeat) G.CaratHeartbeat();
     if (G.App && G.App.me && G.App.me !== me) G.App.logout();
     if (adm && adm.uid !== me) { sessionStorage.removeItem('carat_admin_session'); location.reload(); }
   }

@@ -265,6 +265,8 @@
     act.closeModal(el); toast(L('已提交，请等待平台 Admin 处理', 'Submitted. Admin will handle it'), 'ok');
   };
 
+  // 线上版：每次打开网页都从首页开始（不直接回到之前的房间）
+  if (window.CaratCloud && window.CaratCloud.on && /^#\/room\//.test(location.hash)) location.hash = '#/home';
   function afterLogin() {
     const u = meU();
     C.tx(() => { const x = S().users[App.me]; x.lastLoginAt = C.now(); x.online = true; });
