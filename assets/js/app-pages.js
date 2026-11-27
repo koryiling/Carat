@@ -301,8 +301,8 @@
   const bday = u => u.birthday ? L(`${u.birthday.m}月${u.birthday.d}日`, `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][u.birthday.m - 1]} ${u.birthday.d}`) : '—';
   /* ---------- 个人主页组件（按三端设计图） ---------- */
   function framedAva(id, size) {
-    const u = user(id);
-    return `<span class="fava" style="--fs:${size}px"><span class="fava-in">${u.avatarImg ? `<img src="${u.avatarImg}" alt="">` : A.avatar(u.avatarSeed, size)}</span>${A.avatarFrame()}</span>`;
+    const u = user(id); const hf = App.hostLv(id) >= 1;
+    return `<span class="fava ${hf ? 'has-hf' : ''}" style="--fs:${size}px"><span class="fava-in">${u.avatarImg ? `<img src="${u.avatarImg}" alt="">` : A.avatar(u.avatarSeed, size)}</span>${hf ? '<img class="host-frame" src="assets/host/item1.webp" alt="">' : A.avatarFrame()}</span>`;
   }
   const bannerOf = (id, variant) => { const u = user(id); return u.bgImg ? `<img src="${u.bgImg}" alt="">` : `<img src="assets/images/profile-cover.png" alt="" class="cover-img ${variant}">`; };
   const titleBadge = id => { const own = S().userBadges[id] || []; const b = own.length ? S().badges.find(x => x.id === own[own.length - 1].id) : null; return b ? `<span class="title-chip">${icon('diamond')}${esc(T(b.name))}</span>` : ''; };
@@ -386,13 +386,15 @@
       <header class="pv-bar">${o.preview ? `<span></span>` : `<button class="icon-btn" data-a="back">${icon('back')}</button>`}<b>${o.preview ? L('个人主页 · 他人视角', 'Profile · as others see it') : L('个人资料', 'Profile')}</b>${self ? '<span></span>' : `<button class="icon-btn" data-a="userMore" data-id="${id}">${icon('more')}</button>`}</header>
       <div class="pv-banner">${bannerOf(id, 'sunset')}</div>
       <div class="pv-head">${framedAva(id, o.preview ? 104 : 120)}<div class="pv-id"><h2>${esc(u.nickname)} ${u.gender ? `<span class="gender ${u.gender}">${u.gender === 'F' ? '♀' : '♂'}</span>` : ''}</h2>
-        <div class="hero-meta">ID: ${u.displayId} ${lvPill(id)}${A.charmPill(C.charmOf(C.charmValue(id)).level)}${vipPill(id)}${titleBadge(id)}</div>
+        <div class="hero-meta">ID: ${u.displayId} ${lvPill(id)}${A.charmPill(C.charmOf(C.charmValue(id)).level)}${vipPill(id)}${App.hostBadge(id)}${App.collBadge(id)}${titleBadge(id)}</div>
         <div class="hero-meta"><span class="${online ? 'on-dot' : 'off-dot'}">● ${online ? L('在线', 'Online') : L('离线', 'Offline')}</span>${u.region ? `<span>· ${esc(u.region)}</span>` : ''}</div>
         <div class="hero-sign">${esc(u.signature || '')}</div></div></div>
       ${room && !hideRoom && !self ? `<div class="hero-room" data-a="stepRoom" data-id="${room.id}" data-host="${id}"><span class="room-thumb">${A.cover(room.cover)}</span><div class="grow"><div class="tiny muted">${L('TA 正在房间', 'Currently in room')}</div><b>${esc(T(room.name))}</b></div><span class="btn xs">${L('进入', 'Join')}</span></div>` : ''}
       ${actions}
       <div class="pv-tabs">${[['info', '资料', 'Info'], ['moments', '动态', 'Moments'], ['hall', '礼物展馆', 'Gift hall']].map(([k, zh, en]) => `<button class="${tab === k ? 'on' : ''}" data-a="pvTab" data-k="${k}">${L(zh, en)}</button>`).join('')}</div>
+      ${App.hostLv(id) >= 4 ? hostCard(id) : ''}
       <div class="pv-body">${body}</div>
+      ${App.hostLv(id) >= 5 ? `<div class="host-float" aria-hidden="true"><video src="assets/host/lv5_float.mp4" autoplay muted loop playsinline></video></div>` : ''}
       ${self ? '' : `<div class="pv-actionbar">${blocked ? '' : `<button class="btn ghost" data-a="toggleFollow" data-id="${id}">${fr ? L('已是好友', 'Friends') : fo ? L('已关注', 'Following') : '＋ ' + L('加为好友', 'Add friend')}</button><button class="btn" data-a="openDm" data-id="${id}">${icon('chat')} ${L('发起聊天', 'Chat')}</button>`}</div>`}
     </div>`;
   }
@@ -401,7 +403,7 @@
     tab: 'me', title: () => L('我', 'Me'),
     render() {
       const u = meU(); const g = C.guildOf(App.me); const online = isOnline(App.me);
-      const quick = [['shop', 'mall', '商城', 'Mall', ''], ['crown', 'vip', 'VIP 特权', 'VIP', ''], ['eye', 'visitors', '访客', 'Visitors', ''], ['shield', 'guild', '我的公会', 'My guild', ''], g ? ['task', 'tasks', '任务中心', 'Tasks', ''] : ['badge', 'badges', '成就勋章', 'Badges', ''], ['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'q-hide-m']];
+      const quick = [['shop', 'mall', '商城', 'Mall', ''], ['crown', 'vip', 'VIP 特权', 'VIP', ''], ['eye', 'visitors', '访客', 'Visitors', ''], ['shield', 'guild', '我的公会', 'My guild', ''], g ? ['task', 'host', '任务中心', 'Tasks', ''] : ['badge', 'badges', '成就勋章', 'Badges', ''], ['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'q-hide-m']];
       const more = [['room', 'roommedals', '房间勋章', 'Room medals'], ['gift', 'gifts', '礼物与背包', 'Gifts & backpack'], ['settings', 'settings', '设置', 'Settings']];
       const adm = C.adminAcct(App.me); if (adm && adm.status === 'active') more.unshift(['shield', 'admin', '管理后台', 'Admin console']); // 仅管理员可见
       return `<div class="page me2">
@@ -412,7 +414,7 @@
             <div class="hero2-body">
               <div class="hero2-ava" data-a="go" data-to="edit">${framedAva(App.me, 150)}<span class="on-pill ${online ? '' : 'off'}">● ${online ? L('在线', 'Online') : L('隐身', 'Invisible')}</span></div>
               <div class="hero2-info"><h2>${esc(u.nickname)} <span class="heart">♡</span><button class="icon-btn sm-ic" data-a="go" data-to="edit">${icon('edit')}</button></h2>
-                <div class="hero-meta"><span class="copy" data-a="copyId" data-v="${u.displayId}">ID: ${u.displayId} ${icon('log')}</span>${gMark(App.me)}${lvPill(App.me)}${A.charmPill(C.charmOf(C.charmValue(App.me)).level)}${vipPill(App.me)}${titleBadge(App.me)}</div>
+                <div class="hero-meta"><span class="copy" data-a="copyId" data-v="${u.displayId}">ID: ${u.displayId} ${icon('log')}</span>${gMark(App.me)}${lvPill(App.me)}${A.charmPill(C.charmOf(C.charmValue(App.me)).level)}${vipPill(App.me)}${App.hostBadge(App.me)}${App.collBadge(App.me)}${titleBadge(App.me)}</div>
                 <div class="hero-meta">${icon('globe')}<span>${esc(u.region || '—')}</span><span class="sep">·</span><span class="meta-ic">${icon('calendar')}${bday(u)}</span><span class="sep">·</span><span>${L('加入时间：', 'Joined: ')}${joinDate(u.createdAt)}</span></div>
                 <div class="hero-sign" data-a="go" data-to="edit">${esc(u.signature || L('写一句签名吧', 'Add a signature'))}</div></div>
             </div>
@@ -864,8 +866,47 @@
   act.guildExit = () => modal({ title: L('申请退出公会', 'Request to leave'), body: `<div class="field"><label>${L('原因', 'Reason')}</label><textarea class="textarea" id="gx_r"></textarea></div><p class="tiny muted">${L('会长可立即批准或暂缓 3 天；暂缓后到期自动批准。', 'The leader may approve now or defer 3 days; deferred requests auto-approve.')} ${pend()}</p>`, foot: `<button class="btn danger" data-a="doGuildExit">${L('提交', 'Submit')}</button>` });
   act.doGuildExit = el => { if (guard(() => C.requestGuildExit(App.me, document.getElementById('gx_r').value))) { act.closeModal(el); toast(L('已提交，等待会长处理', 'Sent to leader'), 'ok'); } };
 
-  P.tasks = {
+  /* ===================== 主播任务中心 ===================== */
+  function hostCard(id) { const u = user(id); return `<div class="host-card"><img class="hc-bg" src="assets/host/item4.webp" alt=""><span class="hc-ava">${u.avatarImg ? `<img src="${u.avatarImg}" alt="">` : A.avatar(u.avatarSeed, 80)}</span><div class="hc-info"><b>${esc(u.nickname)}</b><span>${App.hostBadge(id)}</span><i>ID ${u.displayId}</i></div></div>`; }
+  const HOST_REWARDS = [[1, 'item1', '初声花环 · 头像框', 'Debut Wreath · Avatar frame'], [2, 'item2', '星语轻声 · 聊天气泡', 'Starry Whisper · Chat bubble'], [3, 'item3', '星月流光 · 尾灯', 'Starlight Trail · Taillight'], [4, 'item4', '璀璨舞台 · 个人名片', 'Dazzling Stage · Name card'], [5, 'item5', '万千星光 · 个人主页飘屏', 'Myriad Stars · Profile effect']];
+  P.host = {
     tab: 'me', title: () => L('任务中心', 'Tasks'),
+    render() {
+      const head = `<header class="page-h"><button class="icon-btn" data-a="back">${icon('back')}</button><h2>${L('任务中心', 'Task center')}</h2><button class="icon-btn" data-a="hostHelp">${icon('info')}</button></header>`;
+      if (!C.guildOf(App.me)) return `<div class="page narrow">${head}<div class="empty">${A.emblem(100, 'sleep')}<div>${L('加入公会后才能成为主播、做主播任务', 'Join a guild to become a host')}</div><button class="btn mt12" data-a="go" data-to="guild">${L('去公会', 'Guilds')}</button></div></div>`;
+      const u = meU(); const lv = C.hostLevelOf(u.hostExp); const t = ui.hostTab || 'today';
+      const pct = lv.next ? Math.min(100, Math.round((lv.exp - lv.cur) / (lv.next - lv.cur) * 100)) : 100;
+      const ICON = { seat: 'mic', heart: 'heart', dm: 'chat', msg: 'smile', moment: 'image', gift: 'sparkle' };
+      let body = '';
+      if (t === 'today') body = `<div class="ht-list">${C.hostProgress(App.me).map(p => `<div class="ht-row"><span class="ht-ic">${icon(ICON[p.id] || 'star')}</span><div class="grow"><b>${L(p.id === 'seat' ? `排挡时长：${p.cur}/${p.need} 分钟` : p.id === 'heart' ? `累计获得 ${num(p.cur)}/${num(p.need)} 心动` : p.id === 'dm' ? `与 ${p.cur}/${p.need} 位用户发送私信` : p.id === 'msg' ? `在公聊广场发送 ${p.cur}/${p.need} 条消息` : p.id === 'moment' ? `发布 ${p.cur}/${p.need} 条有效动态（图片 + 15 字以上）` : `点亮 ${p.cur}/${p.need} 个礼物新图标`, p.zh)}</b><span class="tiny">${L('经验值', 'EXP')} <em>+${p.exp}</em></span></div>${p.claimed ? `<span class="ht-btn done">${L('已领取', 'Claimed')}</span>` : p.done ? `<button class="ht-btn go" data-a="hostClaim" data-id="${p.id}">${L('领取', 'Claim')}</button>` : `<span class="ht-btn">${L('未完成', 'Not done')}</span>`}</div>`).join('')}</div><p class="tiny muted center mt12">${L('每天 00:00（马来西亚时间）重置', 'Resets daily at 00:00 (MYT)')}</p>`;
+      else if (t === 'reward') body = `<div class="hr-list">${HOST_REWARDS.map(([n, img, zh, en]) => `<div class="hr-row ${lv.level >= n ? 'on' : ''}"><img class="hr-badge" src="assets/host/lv${n}.webp" alt=""><div class="grow"><b>Lv.${n} · ${L(zh, en)}</b><span class="tiny">${L('累计经验', 'Total EXP')} ${num(C.HOST_EXP[n])}</span></div><img class="hr-item" src="assets/host/${img}.webp" alt=""><span class="hr-st">${lv.level >= n ? L('已解锁', 'Unlocked') : L('未解锁', 'Locked')}</span></div>`).join('')}</div>`;
+      else body = `<div class="rk-list">${C.hostRank().map((x, i) => `<div class="rk-row" data-a="profile" data-id="${x.uid}"><span class="rk-n ${i < 3 ? 'top' : ''}">${i + 1}</span>${ava(x.uid, 40, { link: false })}<div class="grow"><b>${esc(user(x.uid).nickname)}</b><div class="row">${App.hostBadge(x.uid)}</div></div><span class="rk-v">${num(x.exp)}</span></div>`).join('') || `<div class="empty small">${L('还没有主播', 'No hosts yet')}</div>`}</div>`;
+      return `<div class="page narrow host-page">${head}
+        <section class="hp-card">${ava(App.me, 96, { link: false })}<div class="hp-lv"><span>Lv.${lv.level}</span><span>${lv.next ? 'Lv.' + (lv.level + 1) : L('最高等级', 'Max')}</span></div>
+          <div class="hp-bar"><i style="width:${pct}%"></i></div>
+          <p class="hp-txt">${lv.next ? L(`${num(lv.exp)}/${num(lv.next)}（还需 ${num(lv.next - lv.exp)} 经验值升级至 Lv.${lv.level + 1}）`, `${num(lv.exp)}/${num(lv.next)} (${num(lv.next - lv.exp)} EXP to Lv.${lv.level + 1})`) : L(`${num(lv.exp)} · 已达到最高等级`, `${num(lv.exp)} · Max level`)}</p></section>
+        <nav class="hp-tabs">${[['today', '今日任务', 'Today'], ['reward', '奖励', 'Rewards'], ['rank', '主播榜', 'Hosts']].map(([k, zh, en]) => `<button class="${t === k ? 'on' : ''}" data-a="hostTab" data-k="${k}">${L(zh, en)}</button>`).join('')}</nav>
+        ${body}</div>`;
+    }
+  };
+  act.hostTab = el => { ui.hostTab = el.dataset.k; App.render(); };
+  act.hostClaim = el => { const r = guard(() => C.claimHostTask(App.me, el.dataset.id)); if (r) toast(L(`已领取 +${r.exp} 经验值`, `+${r.exp} EXP`), 'ok'); };
+  act.hostHelp = () => modal({ title: L('主播任务说明', 'About host tasks'), body: `<p class="small" style="margin-top:0">${L('加入公会后成为主播。每天完成任务领取经验值，累计经验提升主播等级，解锁专属奖励：Lv.1 头像框、Lv.2 聊天气泡、Lv.3 尾灯、Lv.4 个人名片、Lv.5 个人主页飘屏。任务每天 00:00（马来西亚时间）重置。', 'Guild members are hosts. Finish daily tasks for EXP to level up and unlock rewards.')}</p><div class="list">${C.HOST_EXP.slice(1).map((e, i) => `<div class="li"><img src="assets/host/lv${i + 1}.webp" alt="" style="width:34px;height:34px;object-fit:contain"><b class="grow">Lv.${i + 1}</b><span class="small">${num(e)} ${L('经验', 'EXP')}</span></div>`).join('')}</div>` });
+
+  /* ===================== 收藏等级详情 ===================== */
+  act.collDetail = el => {
+    const id = el.dataset.id || App.me; const c = C.collLevel(id); const u = user(id); const t = (C.S.config.collection || {}).thresholds || [20, 40, 80, 160, 320];
+    const pct = c.next ? Math.min(100, Math.round((c.count - c.prev) / (c.next - c.prev) * 100)) : 100;
+    modal({ id: 'collM', cls: 'coll-modal', title: L('收藏等级', 'Collection level'), body: `
+      <div class="cl-hero">${c.level ? `<img src="assets/collection/shoucang${c.level}.png" alt="">` : `<span class="cl-none">${icon('gift')}</span>`}
+        <b>${c.level ? 'Lv.' + c.level + ' ' + L(...c.name) : L('尚未解锁', 'Not unlocked')}</b><span class="tiny muted">${esc(u.nickname)}</span></div>
+      <div class="cl-stat"><span>${L('已收藏', 'Collected')}<b>${num(c.count)}</b>${L('种礼物', ' gifts')}</span>${c.next ? `<span>${L('下一等级', 'Next')}<b>Lv.${c.level + 1}</b>${L(...C.COLL_NAMES[c.level + 1])}</span><span>${L('还需', 'Need')}<b>${num(c.need)}</b>${L('种礼物', ' gifts')}</span>` : `<span class="cl-max">${L('已达到最高收藏等级（新礼物仍会继续记录）', 'Max level reached — new gifts are still recorded')}</span>`}</div>
+      <div class="cl-bar"><i style="width:${pct}%"></i></div>
+      <div class="cl-levels">${[1, 2, 3, 4, 5].map(n => `<div class="cl-lv ${c.level >= n ? 'on' : ''}"><img src="assets/collection/shoucang${n}.png" alt=""><b>Lv.${n}</b><span>${L(...C.COLL_NAMES[n])}</span><i>${num(t[n - 1])} ${L('种', 'gifts')}</i></div>`).join('')}</div>
+      <p class="tiny muted center">${L('收藏等级按收集过的不同礼物种类计算（同一种礼物只算一次），与消费金额无关。', 'Counts distinct gift types collected — not spending.')}</p>` });
+  };
+  P.tasks = {
+    tab: 'me', title: () => L('公会任务', 'Guild tasks'),
     render() {
       if (!C.guildOf(App.me)) return `<div class="page">${back(L('任务中心', 'Tasks'))}<div class="empty">${A.emblem(100, 'sleep')}<div>${L('任务中心仅公会成员可见', 'Tasks are for guild members only')}</div><button class="btn" data-a="go" data-to="guild">${L('去加入公会', 'Join a guild')}</button></div></div>`;
       const key = String(C.periodIndex(C.now()));

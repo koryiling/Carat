@@ -33,7 +33,7 @@ const ACT = {
   saveGift: 0, setGiftListed: 0, saveMallItem: 0, setMallListed: 0, setCodeActive: 0, createCode: 0, setUserStatus: 0,
   resetUserPw: 0, deleteUserPw: 0, reviewGuildApp: 0, guildRemoveMember: 0, privacyLog: 0, openBox: 0, dwwBet: 0, yyjBuy: 0,
   yyjUse: 0, yyjSynth: 0, digCarrot: 0, openCarrotChest: 0, buyGems: 0, joinTreasure: 0, slotSpin: 0, setGameOpen: 0,
-  saveTreasureItem: 0, setSim: 0, setGameConfig: 0, setGameStatus: 0, dwwBets: 0, updateRoomSettings: 0, gameBagSend: 0, logMomentView: 0, logProfileVisit: 0, sweepExpired: 0,
+  saveTreasureItem: 0, setSim: 0, setGameConfig: 0, setGameStatus: 0, dwwBets: 0, updateRoomSettings: 0, claimHostTask: 0, setCollThresholds: 0, gameBagSend: 0, logMomentView: 0, logProfileVisit: 0, sweepExpired: 0,
   enterRoom: 0, leaveRoom: 0, roomEnterMsg: 0, ackPopup: 0, readNotifs: 0, openDm: 0, adminPatch: 0, reverse: 0,
   roomSend: 1, roomSticker: 1, seatAction: 1, setRoomAdmin: 1, clearHeart: 1,
   processAutoExits: -1, dwwSync: -1, trSweep: -1
@@ -324,10 +324,12 @@ module.exports = async (req, res) => {
       const idx = ACT[fn]; if (idx >= 0) args[idx] = me; // 执行者 = 登录的人
       // 游戏一律用服务器时间（防止改本机时钟在开奖后下注）；其他动作允许少许误差，好让双方生成相同的 id
       let t = +b.t || Date.now(); if (GAME_FNS.has(fn) || Math.abs(t - Date.now()) > 10000) t = Date.now();
+      // 主播任务：服务器先检查任务真的完成了，再记一笔「发放经验」（别的设备照着发，不用再算一次）
+      if (fn === 'claimHostTask') { await readState(); try { const p = C.hostProgress(me).find(x => x.id === args[1]); if (!C.guildOf(me)) throw new C.BizError('NOT_HOST'); if (!p) throw new C.BizError('NOT_FOUND'); if (p.claimed) throw new C.BizError('ALREADY_CLAIMED'); if (!p.done) throw new C.BizError('TASK_NOT_DONE'); } catch (e) { if (e instanceof C.BizError) return send(res, 200, { ok: false, code: e.code, seq: curV, b: BUILD, t: Date.now() }); throw e; } }
       const pw = fn === 'resetUserPw' ? String(args[2] || '') : null;
       const cleanArgs = await externArgs(args); // 图片先存好，事件里只放链接
       let out, err = null;
-      try { out = await commit(fn, cleanArgs, t, { me, cid: String(b.cid || '').slice(0, 40) || undefined }); } // 顺便检查到期道具（me）
+      try { out = await commit(fn === 'claimHostTask' ? 'hostGrant' : fn, cleanArgs, t, { me, cid: String(b.cid || '').slice(0, 40) || undefined }); } // 顺便检查到期道具（me）
       catch (e) { if (e instanceof C.BizError) err = { code: e.code, extra: e.extra }; else throw e; }
       if (!err && pw) { const tu = C.S.users[args[1]]; if (tu && tu.cloudId) await setCloudPassword(tu.cloudId, pw); }
       tickGames().catch(() => {});

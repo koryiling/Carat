@@ -549,6 +549,8 @@
       const bc = !g.box && !g.boxOnly && g.broadcast; let bscope = null;
       if (bc && bc.mode === 'tiered') { bscope = tierBroadcast(g, value, list.length); if (bscope) { S.broadcasts.push({ id: uid('BC'), scope: bscope, from: fromId, to: list[0], tos: list.slice(), giftId: g.id, qty, total: value * list.length, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); } }
       else if (bc && bc.mode !== 'none' && (bc.mode === 'all' || value >= (+bc.min || 0))) list.forEach(toId => { S.broadcasts.push({ id: uid('BC'), scope: roomId ? 'room' : 'global', from: fromId, to: toId, giftId: g.id, qty, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); });
+      S.ledger.filter(e => e.txId === txId && e.cat === 'gift_recv').forEach(e => collect(e.userId, (e.meta || {}).giftId)); // 收藏：收到的每种礼物
+      S.ledger.filter(e => e.txId === txId && e.cat === 'gift_recv').forEach(e => { if (!S.ledger.some(x => x.userId === e.userId && x.cat === 'gift_recv' && x.txId !== txId && (x.meta || {}).giftId === e.meta.giftId)) hostTrack(e.userId, d => { d.newGift++; }); }); // 点亮新礼物图标
       return { txId, value, recv, platform, count: list.length, total, draws, broadcast: bscope, anim: !!(g.anim && g.price >= (S.config.animMinPrice || 5200)) };
     }));
   }
@@ -833,12 +835,47 @@
 
   function dmKey(a, b) { return [a, b].sort().join('|'); }
   function getOrCreateDm(a, b) { const k = dmKey(a, b); let c = S.dms.find(d => d.key === k); if (!c) { c = { id: uid('D'), key: k, users: [a, b], msgs: [] }; S.dms.push(c); } return c; }
+  /* ===================== 收藏等级（独立等级：收集过多少种不同的礼物） =====================
+     u.coll = { 礼物ID: 第一次收藏的时间 } —— 永久保存；删除商城礼物、改门槛都不会清掉 */
+  const COLL_NAMES = [['未解锁', 'Locked'], ['初遇', 'First Discovery'], ['珍藏', 'Collector'], ['瑰宝', 'Precious Treasure'], ['稀世', 'Rare Treasure'], ['传奇', 'Legendary Collector']];
+  const collThresholds = () => ((S.config.collection && S.config.collection.thresholds) || [20, 40, 80, 160, 320]);
+  function collect(uidv, giftId, at) { const u = S.users[uidv]; if (!u || !giftId) return; const c = u.coll = u.coll || {}; if (!c[giftId]) c[giftId] = at || now(); }
+  function collCount(uidv) { const u = S.users[uidv]; return u && u.coll ? Object.keys(u.coll).length : 0; }
+  function collLevelOf(n) { const t = collThresholds(); let lv = 0; while (lv < 5 && n >= t[lv]) lv++; return { level: lv, count: n, next: lv < 5 ? t[lv] : null, need: lv < 5 ? t[lv] - n : 0, prev: lv ? t[lv - 1] : 0, name: COLL_NAMES[lv] }; }
+  function collLevel(uidv) { return collLevelOf(collCount(uidv)); }
+
+  /* ===================== 主播任务（只有加入公会的人才是主播） ===================== */
+  const HOST_EXP = [0, 300, 1000, 3000, 8000, 20000]; // Lv.0–5 所需累计经验
+  const HOST_TASKS = [['seat', 60, 10, '排挡时长', '分钟'], ['heart', 500, 50, '累计获得心动', ''], ['dm', 5, 10, '与用户发送私信', '位'], ['msg', 2, 10, '在公聊广场发送消息', '条'], ['moment', 1, 20, '发布有效动态（图片 + 15 字以上）', '条'], ['gift', 1, 20, '点亮礼物新图标', '个']];
+  const isHostU = id => !!guildOf(id);
+  function hostLevelOf(exp) { exp = exp || 0; let lv = 0; while (lv < 5 && exp >= HOST_EXP[lv + 1]) lv++; return { level: lv, exp, cur: HOST_EXP[lv], next: lv < 5 ? HOST_EXP[lv + 1] : null }; }
+  function hostLevel(id) { const u = S.users[id]; return u && isHostU(id) ? hostLevelOf(u.hostExp).level : 0; }
+  function hostDay(id) { const u = S.users[id]; const day = mytDay(now()); if (!u.hostDay || u.hostDay.day !== day) u.hostDay = { day, seatMs: 0, heart: 0, dm: [], msg: 0, moment: 0, newGift: 0, claimed: [] }; return u.hostDay; }
+  function hostTrack(id, fn) { if (S.users[id] && isHostU(id)) fn(hostDay(id)); }
+  function syncSeatClock() { // 上麦计时：在麦上开始计，下麦时加进今天的排挡时长
+    const seated = new Set(); S.rooms.forEach(r => r.seats.forEach(x => { if (x.uid) seated.add(x.uid); }));
+    Object.values(S.users).forEach(u => { if (seated.has(u.id)) { if (!u.seatSince) u.seatSince = now(); } else if (u.seatSince) { if (isHostU(u.id)) { const ds = mytDay(now()) * DAY - MYT; hostDay(u.id).seatMs += now() - Math.max(u.seatSince, ds); } u.seatSince = null; } });
+  }
+  function hostProgress(id) {
+    const u = S.users[id]; if (!u) return []; const day = mytDay(now()); const d = u.hostDay && u.hostDay.day === day ? u.hostDay : null; const ds = day * DAY - MYT;
+    const cur = { seat: Math.floor(((d ? d.seatMs : 0) + (u.seatSince ? now() - Math.max(u.seatSince, ds) : 0)) / 60000), heart: d ? d.heart : 0, dm: d ? d.dm.length : 0, msg: d ? d.msg : 0, moment: d ? d.moment : 0, gift: d ? d.newGift : 0 };
+    return HOST_TASKS.map(([tid, need, exp, zh, unit]) => ({ id: tid, need, exp, zh, unit, cur: Math.min(cur[tid], need), done: cur[tid] >= need, claimed: !!(d && d.claimed.includes(tid)) }));
+  }
+  function hostGrant(id, tid) { // 发放经验（服务器先检查过任务完成）
+    return tx(() => { if (!isHostU(id)) fail('NOT_HOST'); const t = HOST_TASKS.find(x => x[0] === tid); if (!t) fail('NOT_FOUND'); const d = hostDay(id); if (d.claimed.includes(tid)) fail('ALREADY_CLAIMED');
+      const u = S.users[id]; const before = hostLevelOf(u.hostExp).level; d.claimed.push(tid); u.hostExp = (u.hostExp || 0) + t[2]; const after = hostLevelOf(u.hostExp).level;
+      if (after > before) pushNotif(id, { type: 'system', text: { zh: `恭喜升级为主播 Lv.${after}！奖励已解锁，可在「任务中心 → 奖励」查看。`, en: `You reached Host Lv.${after}! Rewards unlocked.` } });
+      return { exp: t[2], total: u.hostExp, level: after }; });
+  }
+  function claimHostTask(id, tid) { const p = hostProgress(id).find(x => x.id === tid); if (!isHostU(id)) fail('NOT_HOST'); if (!p) fail('NOT_FOUND'); if (p.claimed) fail('ALREADY_CLAIMED'); if (!p.done) fail('TASK_NOT_DONE'); return hostGrant(id, tid); }
+  function hostRank() { return Object.values(S.users).filter(u => isHostU(u.id) && u.status !== 'banned').map(u => ({ uid: u.id, exp: u.hostExp || 0, level: hostLevelOf(u.hostExp).level })).sort((a, b) => b.exp - a.exp).slice(0, 50); }
   function sendDm(a, b, text, sticker) {
     return tx(() => {
       text = String(text || '').trim(); if (sticker && !STICKERS.some(x => x.id === sticker)) fail('NOT_FOUND'); if (!text && !sticker) fail('EMPTY'); if (text.length > 500) fail('TOO_LONG');
       if ((S.blacklist[b] || []).includes(a)) fail('BLOCKED');
       if ((S.blacklist[a] || []).includes(b)) fail('YOU_BLOCKED');
       const c = getOrCreateDm(a, b); const m = { id: uid('M'), from: a, text: sticker ? '' : text, at: now() }; if (sticker) m.sticker = sticker; c.msgs.push(m);
+      if (a !== b) hostTrack(a, d => { if (!d.dm.includes(b)) d.dm.push(b); });
       [a, b].forEach(x => { const meta = convMeta(x, c.id); meta.archived = false; meta.deletedBefore = meta.deletedBefore || 0; });
       return c.id;
     });
@@ -882,7 +919,7 @@
   /* ---------- rooms ---------- */
   function roomRole(r, userId) { if (r.owner === userId) return 'owner'; if (r.admins.includes(userId)) return 'admin'; return 'member'; }
   const hourKey = t => Math.floor(t / 3600000);
-  function addHeart(rid, toId, v) { const R = S.roomHeart = S.roomHeart || {}; const m = R[rid] = R[rid] || {}; const h = hourKey(now()); if (!m[toId] || m[toId].h !== h) m[toId] = { v: 0, h }; m[toId].v += v; }
+  function addHeart(rid, toId, v) { hostTrack(toId, d => { d.heart += v || 0; }); const R = S.roomHeart = S.roomHeart || {}; const m = R[rid] = R[rid] || {}; const h = hourKey(now()); if (!m[toId] || m[toId].h !== h) m[toId] = { v: 0, h }; m[toId].v += v; }
   function heartOf(rid, userId) { const o = ((S.roomHeart || {})[rid] || {})[userId]; return o && o.h === hourKey(now()) ? o.v : 0; }
   function clearHeart(rid, actor, target) {
     return tx(() => { const r = S.rooms.find(x => x.id === rid); if (!r) fail('NOT_FOUND'); const role = roomRole(r, actor); if (role !== 'owner' && role !== 'admin') fail('NO_PERMISSION');
@@ -902,7 +939,7 @@
       const mentions = Object.values(S.users).filter(u => u.id !== userId && text.includes('@' + u.nickname)).sort((a, b) => b.nickname.length - a.nickname.length).map(u => u.id);
       const m = { id: uid('RM'), uid: userId, text, at: now(), kind: 'text' }; if (mentions.length) m.mentions = mentions;
       const rp = replyId && msgs.find(x => x.id === replyId); if (rp) m.replyTo = { id: rp.id, uid: rp.uid, text: String(rp.text || (rp.sticker ? '[表情]' : '')).slice(0, 40) };
-      msgs.push(m);
+      msgs.push(m); hostTrack(userId, d => { d.msg++; });
       if (msgs.length > 300) msgs.splice(0, msgs.length - 300); return true; });
   }
   function roomSticker(rid, userId, sticker) {
@@ -911,7 +948,7 @@
       if (msgs.length > 300) msgs.splice(0, msgs.length - 300); return true; });
   }
   function seatAction(rid, actorId, idx, action, targetId) {
-    return tx(() => {
+    return tx(() => { syncSeatClock();
       const r = S.rooms.find(x => x.id === rid); const role = roomRole(r, actorId); const seat = r.seats[idx];
       const isMgr = role === 'owner' || role === 'admin';
       const sys = (zh, en) => S.roomMsgs[rid].push({ id: uid('RM'), kind: 'sys', text: { zh, en }, at: now() });
@@ -922,7 +959,7 @@
       else if (action === 'invite') { if (!isMgr) fail('NO_PERMISSION'); if (seat.uid) fail('SEAT_BUSY'); r.seats.forEach(s => { if (s.uid === targetId) s.uid = null; }); seat.uid = targetId; sys(`${nm(targetId)} 被邀请上 ${idx + 1} 号麦`, `${nm(targetId)} was invited to seat ${idx + 1}`); }
       else if (action === 'lock') { if (!isMgr || idx === 0) fail('NO_PERMISSION'); seat.locked = !seat.locked; if (seat.locked) seat.uid = null; }
       else if (action === 'mute') { if (!isMgr) fail('NO_PERMISSION'); seat.muted = !seat.muted; }
-      return true;
+      syncSeatClock(); return true;
     });
   }
   function setRoomAdmin(rid, actorId, targetId, on) {
@@ -1312,7 +1349,7 @@
       if (!isInt(count) || count < 1) fail('BAD_QTY'); if (count > max) fail('OPEN_MAX', max);
       const bp = S.backpack[userId] = S.backpack[userId] || {}; if ((bp[boxId] || 0) < count) fail('NO_BACKPACK');
       bp[boxId] -= count; const prizes = [];
-      for (let i = 0; i < count; i++) { const p = drawBox(g.box); bp[p.id] = (bp[p.id] || 0) + 1; prizes.push(p.id); }
+      for (let i = 0; i < count; i++) { const p = drawBox(g.box); bp[p.id] = (bp[p.id] || 0) + 1; prizes.push(p.id); collect(userId, p.id); } // 收藏：盲盒开出的礼物
       const rec = { id: uid('BO'), userId, boxId, count, prizes, at: now() };
       S.boxOpens = S.boxOpens || []; S.boxOpens.unshift(rec); if (S.boxOpens.length > 2000) S.boxOpens.length = 2000;
       return rec;
@@ -1634,7 +1671,15 @@
   function migrateSlotV2() { const G = ensureGames(); if (G.slotV2) return false; G.slotV2 = true; G.cfg.slot.mult = { three: 1.5, two: 1, none: 0 }; return true; }
   function migrateSlotV3() { const G = ensureGames(); if (G.slotV3) return false; G.slotV3 = true; G.cfg.slot.odds = { three: 0.10, two: 0.55 }; return true; } // 玩家长期约拿回 70%
   function migrateGamesLive() { const G = ensureGames(); if (G.liveV1) return false; G.liveV1 = true; G.cfg.dww.open = true; G.cfg.dww.chips = [100, 500, 1000, 5000]; delete G.cfg.dww.chipsPending; G.cfg.yyj.open = false; return true; } // 童话奇遇记正式开放（真币币）；星月奇遇做好但先关闭
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateCollection() {
+    if (S.meta.collV1) return false; S.meta.collV1 = true;
+    if (!S.config.collection) S.config.collection = { thresholds: [20, 40, 80, 160, 320] };
+    S.ledger.forEach(e => { if (e.cat === 'gift_recv' && e.meta && e.meta.giftId) collect(e.userId, e.meta.giftId, e.at); });
+    (S.boxOpens || []).forEach(r => (r.prizes || []).forEach(p => collect(r.userId, p, r.at)));
+    return true;
+  }
+  function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -1795,7 +1840,7 @@
     return tx(() => { Object.values(S.users).forEach(u => { if (!u.cloudId || u.id === meId) return; const on = Object.prototype.hasOwnProperty.call(map, u.cloudId); u.online = on; u.roomId = on ? (map[u.cloudId] || null) : null; }); return true; });
   }
   /* 原本写在页面里的小动作 → 改为数据层函数（服务器可执行） */
-  function leaveRoom(userId, rid) { return tx(() => { const r = S.rooms.find(x => x.id === rid); if (r) r.seats.forEach(s => { if (s.uid === userId) s.uid = null; }); if (S.users[userId]) S.users[userId].roomId = null; return true; }); }
+  function leaveRoom(userId, rid) { return tx(() => { syncSeatClock(); const r = S.rooms.find(x => x.id === rid); if (r) r.seats.forEach(s => { if (s.uid === userId) s.uid = null; }); if (S.users[userId]) S.users[userId].roomId = null; syncSeatClock(); return true; }); }
   function roomEnterMsg(userId, rid, vehicle, entrance) { return tx(() => { const m = S.roomMsgs[rid]; if (!m) return false; m.push({ id: uid('RM'), kind: 'enter', uid: userId, at: now(), vehicle: vehicle || null, entrance: entrance || null }); if (m.length > 300) m.splice(0, m.length - 300); return true; }); }
   function addPwRequest(q, note) { return tx(() => { const u = findUser(q); S.pwRequests.push({ id: uid('PW'), username: u ? u.username : String(q || '').slice(0, 30), note: String(note || '').slice(0, 200), status: 'pending', at: now() }); return true; }); }
   function ackPopup(userId) { return tx(() => { (S.popups[userId] || []).shift(); return true; }); }
@@ -1846,7 +1891,7 @@
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,
-    applyGuildCreate, applyGuildJoin, reviewGuildJoin, requestGuildExit, reviewGuildExit, processAutoExits, setGuildRole, removeMember, weekTaskProgress, claimTask,
+    applyGuildCreate, applyGuildJoin, reviewGuildJoin, requestGuildExit, reviewGuildExit, processAutoExits, setGuildRole, removeMember, weekTaskProgress, claimTask, collCount, collLevel, collLevelOf, setCollThresholds, COLL_NAMES, claimHostTask, hostGrant, hostProgress, hostLevel, hostLevelOf, hostRank, HOST_EXP, HOST_TASKS,
     isFollowing, isFriend, toggleFollow, toggleBlock, togglePinUser, pushNotif, pushPopup, getOrCreateDm, sendDm, convMeta, setConv, deleteConvs,
     postMoment, deleteMoment, reactMoment, commentMoment, report, logMomentView, logProfileVisit, grantBadge,
     rankRange, rankings, roomGiftLog,

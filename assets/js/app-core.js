@@ -33,7 +33,8 @@
     const u = user(id); if (!u) return '';
     const eq = o.frame === false ? {} : C.equippedOf(id);
     const inner = u.avatarImg ? `<img src="${u.avatarImg}" alt="">` : A.avatar(u.avatarSeed, size);
-    return `<span class="ava-wrap" ${o.link === false ? '' : `data-a="profile" data-id="${id}"`} style="width:${size}px;height:${size}px"><span class="ava${o.blur ? ' blur' : ''}" style="width:${size}px;height:${size}px">${inner}</span>${eq.frame ? `<i class="frame" style="--fc:${eq.frame.color}"></i>` : ''}${o.dot && isOnline(id) ? '<i class="online-dot"></i>' : ''}${size >= 40 && pendantOf(id) ? `<img class="pendant" src="${pendantOf(id)}" alt="" title="${L('小兔赖着你', 'Bunny Cuddle')}">` : ''}</span>`;
+    const hf = o.frame !== false && size >= 28 && hostLv(id) >= 1; // 主播 Lv.1：初声花环头像框
+    return `<span class="ava-wrap ${hf ? 'has-hf' : ''}" ${o.link === false ? '' : `data-a="profile" data-id="${id}"`} style="width:${size}px;height:${size}px"><span class="ava${o.blur ? ' blur' : ''}" style="width:${size}px;height:${size}px">${inner}</span>${hf ? '<img class="host-frame" src="assets/host/item1.webp" alt="">' : ''}${eq.frame ? `<i class="frame" style="--fc:${eq.frame.color}"></i>` : ''}${o.dot && isOnline(id) ? '<i class="online-dot"></i>' : ''}${size >= 40 && pendantOf(id) ? `<img class="pendant" src="${pendantOf(id)}" alt="" title="${L('小兔赖着你', 'Bunny Cuddle')}">` : ''}</span>`;
   }
   function pendantOf(id) { const p = (S().pendants || {})[id]; return p && p.until > C.now() ? p.img : null; }
   App.pendantOf = pendantOf;
@@ -45,6 +46,11 @@
   const icon = A.icon;
   const gift = id => S().gifts.find(g => g.id === id);
   const roomOf = id => S().rooms.find(r => r.id === id);
+  /* 主播等级（只有公会成员）与收藏等级：徽章与奖励 */
+  const hostLv = id => (C.hostLevel ? C.hostLevel(id) : 0);
+  const hostBadge = id => { const lv = hostLv(id); return lv ? `<span class="host-pill" title="${L('主播等级', 'Host level')}"><img src="assets/host/lv${lv}.webp" alt="">Lv.${lv}</span>` : ''; };
+  const collBadge = (id, click) => { if (!C.collLevel) return ''; const c = C.collLevel(id); return c.level ? `<span class="coll-pill" ${click === false ? '' : `data-a="collDetail" data-id="${id}"`} title="${L('收藏等级', 'Collection level')}"><img src="assets/collection/shoucang${c.level}.png" alt="">Lv.${c.level}</span>` : ''; };
+  Object.assign(App, { hostLv, hostBadge, collBadge });
   const back = (title, right = '') => `<header class="page-h"><button class="icon-btn" data-a="back">${icon('back')}</button><h2>${title}</h2><div class="row">${right}</div></header>`;
   Object.assign(App, { esc, user, meU, rm, num, rid, ago, fullTime, dur, ava, lvPill, vipPill, gMark, pend, sim, isOnline, back, gift, roomOf, L, T, icon });
 
@@ -98,7 +104,7 @@
     const tab = page.tab || r.name; const u = meU(); const inRoom = r.name === 'room';
     const badge = t => { const n = t === 'chat' ? unreadChats() : t === 'feed' ? unreadNotifs() : 0; return n ? `<i class="dot">${n > 99 ? '99+' : n}</i>` : ''; };
     const nav = TABS.map(([k, ic, zh, en]) => `<a href="#/${k}" class="nav-i ${tab === k ? 'on' : ''}"><span class="nav-ic">${icon(ic)}${badge(k)}</span><span>${L(zh, en)}</span></a>`).join('');
-    const ME_SEC = ['me', 'wallet', 'gifts', 'guild', 'tasks', 'visitors', 'settings', 'mall', 'vip', 'badges', 'fanmedals', 'roommedals', 'edit', 'features'];
+    const ME_SEC = ['host', 'me', 'wallet', 'gifts', 'guild', 'tasks', 'visitors', 'settings', 'mall', 'vip', 'badges', 'fanmedals', 'roommedals', 'edit', 'features'];
     const inMe = ME_SEC.includes(r.name); const g = C.guildOf(App.me); const nUnread = unreadNotifs();
     const sub = [['me', 'me', '我的主页', 'My profile'], ['wallet', 'wallet', '钱包', 'Wallet'], ['gifts', 'gift', '礼物展馆', 'Gift hall'], ['guild', 'shield', '我的公会', 'My guild'], ...(g ? [['tasks', 'task', '任务中心', 'Tasks']] : []), ['visitors', 'eye', '我的访客', 'Visitors'], ['mall', 'shop', '商城', 'Mall'], ['vip', 'crown', 'VIP 特权', 'VIP'], ['badges', 'badge', '成就勋章', 'Badges'], ['settings', 'settings', '设置', 'Settings']];
     const topbar = `<header class="topbar"><a href="#/home" class="tb-logo">${A.logoDiamond(40)}<div><b>Carat</b><span>${L('克 拉 岛', 'C A R A T')}</span></div></a>
@@ -527,7 +533,8 @@
     const eq = C.equippedOf(m.uid);
     const tail = eq.taillight ? `<i class="taillight" style="color:${eq.taillight.color}">${eq.taillight.id === 'tl_heart' ? '♥' : '★'}</i>` : '';
     const at = (m.mentions || []).includes(App.me); const q = m.replyTo ? `<div class="rm-quote">${esc((user(m.replyTo.uid) || {}).nickname || '')}：${esc(m.replyTo.text)}</div>` : '';
-    return `<div class="rmsg ${at ? 'at-me' : ''}" id="rm-${m.id}"><div class="rm-meta">${lvPill(m.uid)}${vipPill(m.uid)}<b data-a="profile" data-id="${m.uid}">${esc(u.nickname)}</b>${tail}</div><div class="rm-bubble" data-a="replyMsg" data-id="${m.id}" ${eq.bubble ? `style="background:${eq.bubble.color};color:var(--ink)"` : ''}>${q}${esc(m.text)}</div></div>`;
+    const hl = hostLv(m.uid);
+    return `<div class="rmsg ${at ? 'at-me' : ''}" id="rm-${m.id}"><div class="rm-meta">${lvPill(m.uid)}${vipPill(m.uid)}${hostBadge(m.uid)}<b data-a="profile" data-id="${m.uid}">${esc(u.nickname)}</b>${hl >= 3 ? '<img class="host-tail" src="assets/host/item3.webp" alt="">' : ''}${tail}</div><div class="rm-bubble ${hl >= 2 ? 'host-bubble' : ''}" data-a="replyMsg" data-id="${m.id}" ${eq.bubble ? `style="background:${eq.bubble.color};color:var(--ink)"` : ''}>${q}${esc(m.text)}</div></div>`;
   }
   act.shareRoom = () => { const url = location.href; (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast(L('房间链接已复制', 'Room link copied'), 'ok')).catch(() => toast(url)); };
   act.roomSend = () => {

@@ -180,6 +180,7 @@
       ${can('user.view') ? `<dl class="kv mt12"><dt>${L('性别 / 生日', 'Gender / Birthday')}</dt><dd>${u.gender || '—'} · ${u.birthday ? u.birthday.m + '-' + u.birthday.d : '—'}</dd><dt>${L('地区', 'Region')}</dt><dd>${esc(u.region || '—')}</dd>
         <dt>${L('等级 / VIP', 'Level / VIP')}</dt><dd>Lv.${lv.level} · VIP${C.vipLevel(id)}${u.vipOverride != null ? ' (' + L('手动', 'manual') + ')' : ''}</dd><dt>${L('公会', 'Guild')}</dt><dd>${g ? esc(g.name) + ' · ' + C.guildRole(id) : '—'}</dd>
         <dt>${L('注册 / 最近登录', 'Joined / Last login')}</dt><dd>${ft(u.createdAt)} / ${ft(u.lastLoginAt)}</dd><dt>${L('密码', 'Password')}</dt><dd>${u.pw ? L('已设置（哈希）', 'Set (hashed)') : `<span style="color:var(--red)">${L('已删除 · 无法登录', 'Deleted · login blocked')}</span>`}</dd></dl>` : ''}
+      ${(() => { const cl = C.collLevel(u.id); const hl = C.guildOf(u.id) ? C.hostLevelOf(u.hostExp) : null; return `<div class="d-levels"><span class="coll-pill">${cl.level ? `<img src="assets/collection/shoucang${cl.level}.png" alt="">` : ''}${L('收藏', 'Collection')} Lv.${cl.level} · ${num(cl.count)} ${L('种', 'types')}</span>${hl ? `<span class="host-pill">${hl.level ? `<img src="assets/host/lv${hl.level}.webp" alt="">` : ''}${L('主播', 'Host')} Lv.${hl.level} · ${num(hl.exp)} ${L('经验', 'EXP')}</span>` : ''}<button class="btn xs ghost" data-a="collRecords" data-id="${u.id}">${L('收藏记录', 'Collection log')}</button></div>`; })()}
       ${can('wallet.view') ? `<div class="d-wallet"><div><span class="tiny">${L('克拉金', 'Carat Gold')}</span><b>${rm(u.rmCents)}</b></div><div><span class="tiny">${L('币币', 'Coins')}</span><b>${num(u.coins)}</b></div><div><span class="tiny">${L('送礼累计', 'Gifted')}</span><b>${num(u.giftSpent)}</b></div></div>` : ''}
       ${walletBtns(id) ? `<h4 class="mt16 mb8">${L('钱包操作', 'Wallet operations')}</h4><div class="d-actions">${walletBtns(id)}</div><p class="tiny muted">${L('增加 / 代充计入正式充值流水；扣除不可扣成负数。每次操作自动记录管理员、时间、金额及前后余额。', 'Adds / top-ups count as official top-ups; deductions cannot go negative. Every operation logs admin, time, amount and balances.')}</p>` : ''}
       <div class="d-actions">
@@ -194,6 +195,9 @@
     if (!keep) root.querySelector('.drawer').classList.add('in'); else root.querySelector('.drawer').classList.add('in', 'no-anim');
   }
   const fmtW = (w, v) => w === 'rm' ? rm(v) : num(v);
+  act.collRecords = el => { const u = user(el.dataset.id); const list = Object.entries(u.coll || {}).sort((a, b) => b[1] - a[1]);
+    modal({ title: esc(u.nickname) + ' · ' + L('收藏记录', 'Collection log'), cls: 'wide', body: `<p class="small muted" style="margin-top:0">${L('共', 'Total')} ${num(list.length)} ${L('种礼物（每种只记第一次）。删除商城礼物不会删除这里的记录。', 'gift types (first time only). Deleting a gift never removes these records.')}</p>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>${L('礼物', 'Gift')}</th><th>ID</th><th>${L('第一次收藏', 'First collected')}</th></tr></thead><tbody>${list.map(([gid, at]) => { const g = S().gifts.find(x => x.id === gid); return `<tr><td>${g ? esc(T(g.name)) : L('（已删除的礼物）', '(deleted gift)')}</td><td class="tiny">${esc(gid)}</td><td class="tiny">${new Date(at).toLocaleString()}</td></tr>`; }).join('') || `<tr><td colspan="3" class="muted">${L('暂无', 'None')}</td></tr>`}</tbody></table></div>` }); };
   act.userDrawer = el => { if (!canMod('users')) return; openDrawer(el.dataset.id); };
   act.closeDrawer = () => { ui.drawer = null; const r = document.getElementById('drawer-root'); if (r) r.innerHTML = ''; };
   act.wop = async el => {
@@ -614,6 +618,9 @@
         <section class="card"><h3>${L('钱包与交易', 'Wallet & transactions')}</h3><dl class="kv"><dt>${L('充值汇率', 'Top-up rate')}</dt><dd>RM1 = ${c.coinsPerRm} ${L('币币', 'coins')} <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('内部提现汇率', 'Withdraw rate')}</dt><dd>${c.withdrawCoinsPerRm} ${L('币币', 'coins')} = RM1 <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('礼物分成', 'Gift split')}</dt><dd>${c.giftReceiverPct}% / ${c.giftPlatformPct}% <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('新用户', 'New user')}</dt><dd>${rm(c.newUserRmCents)} / ${c.newUserCoins}</dd></dl>
           ${f('cf_wstep', L('提现步长（币币）', 'Withdraw step'), c.withdrawStep)}${f('cf_minrc', L('自定义充值最低（分）', 'Min custom top-up (cents)'), c.customRechargeMinCents)}${f('cf_budget', L('奖励预算 = 平台 30% 收入 × %', 'Reward budget % of platform income'), c.rewardBudgetPct)}
           <div class="list">${sw('cf_reg', L('开放自助注册', 'Open self sign-up'), c.registrationOpen)}</div></section>
+        <section class="card"><h3>${L('收藏等级门槛', 'Collection level thresholds')}</h3><p class="tiny muted">${L('Lv.1–Lv.5 需要收藏的不同礼物种类数（由小到大）。修改不会清除任何用户的收藏记录。', 'Distinct gift types for Lv.1–5. Changing this never clears anyone’s records.')}</p>
+          <div class="row wrap">${((c.collection || {}).thresholds || [20, 40, 80, 160, 320]).map((v, i) => `<label class="small">Lv.${i + 1} <input class="input sm" style="width:80px" id="cf_cl${i}" type="number" min="1" value="${v}"></label>`).join('')}</div>
+          <button class="btn sm mt8" data-a="saveCollTh">${L('保存收藏门槛', 'Save thresholds')}</button></section>
         <section class="card"><h3>${L('等级与 VIP', 'Level & VIP')}</h3>${f('cf_lb', L('等级曲线 base（累计 = base × n^exp）', 'Level base'), c.level.base)}${f('cf_le', 'exp', c.level.exp)}
           ${f('cf_vp', L('VIP 周期（天）', 'VIP period (days)'), c.vip.periodDays)}${f('cf_vt', L('VIP1/2/3 门槛（逗号分隔）', 'VIP1/2/3 thresholds'), c.vip.tiers.map(t => t.threshold).join(','))}
           <div class="list">${sw('cf_vhr', L('隐身同时隐藏所在房间', 'Invisible also hides room'), c.vipHideRoom)}${sw('cf_vhv', L('隐身访问不留访客记录', 'Invisible leaves no visit'), c.vipHideVisit)}</div></section>
@@ -627,6 +634,7 @@
           <p class="tiny muted">${L('盲盒概率、礼物价格、VIP 1–5、排行榜奖励等本轮不处理，此处不提供修改。', 'Blind-box odds, gift prices, VIP 1–5 and ranking rewards are out of scope this round and not editable here.')}</p></section>
       </div><div class="row end mt16"><button class="btn" data-a="saveConfig">${L('保存配置', 'Save configuration')}</button></div>`;
   };
+  act.saveCollTh = () => { const t = [0, 1, 2, 3, 4].map(i => +document.getElementById('cf_cl' + i).value); if (guard(() => C.setCollThresholds(me, t))) toast(L('收藏门槛已保存', 'Saved'), 'ok'); };
   act.saveConfig = async () => {
     const v = id => document.getElementById(id).value.trim(), ck = id => document.getElementById(id).checked, n = id => Number(v(id));
     const tiers = v('cf_vt').split(',').map(Number); const gt = v('cf_gt').split(';').map(x => x.split(':').map(Number));
