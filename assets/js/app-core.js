@@ -82,7 +82,7 @@
   function getSession() { try { return JSON.parse(localStorage.getItem(SK) || sessionStorage.getItem(SK) || 'null'); } catch (e) { return null; } }
   function setSession(uidv, remember) { const s = JSON.stringify({ uid: uidv, remember, at: Date.now() }); (remember ? localStorage : sessionStorage).setItem(SK, s); }
   function clearSession() { localStorage.removeItem(SK); sessionStorage.removeItem(SK); }
-  App.logout = () => { const u = meU(); if (u) C.tx(() => { S().users[App.me].online = false; }); App.me = null; clearSession(); closeAll(); location.hash = ''; renderAuth('login'); };
+  App.logout = () => { const u = meU(); if (u) C.tx(() => { S().users[App.me].online = false; }); App.me = null; clearSession(); window.CaratCloud && window.CaratCloud.signOut(); closeAll(); location.hash = ''; renderAuth('login'); };
 
   /* ---------- routing ---------- */
   function parse() { const h = location.hash.replace(/^#\/?/, '') || 'home'; const [name, ...rest] = h.split('/'); return { name, arg: decodeURIComponent(rest.join('/')) }; }
@@ -210,7 +210,7 @@
         <div class="field"><label>${L('昵称', 'Nickname')}</label><input class="input" id="rg_nick" placeholder="${L('在小岛上的名字', 'Your island name')}"></div>
         <div class="field"><label>${L('密码', 'Password')}</label><input class="input" id="rg_pw" type="password" placeholder="${L('至少 6 位', 'At least 6 chars')}"></div>
         <div class="field"><label>${L('确认密码', 'Confirm password')}</label><input class="input" id="rg_pw2" type="password" data-enter="doRegister"></div>
-        <div class="notice-bar sim mb12">${icon('info')}<span>${L('新用户获得 RM150.00 克拉金（内部虚拟 RM）与 0 币币。无第三方登录。', 'New users get RM150.00 Carat Gold (internal virtual RM) and 0 coins. No third-party login.')}</span></div>
+        <div class="notice-bar sim mb12">${icon('info')}<span>${L(`新用户获得 RM${(S().config.newUserRmCents / 100).toFixed(2)} 克拉金（内部虚拟 RM）与 0 币币。无第三方登录。`, `New users get RM${(S().config.newUserRmCents / 100).toFixed(2)} Carat Gold (internal virtual RM) and 0 coins. No third-party login.`)}</span></div>
         <button class="btn forest lg block" data-a="doRegister">${L('注册并登录', 'Sign up')}</button>
         <button class="btn ghost block mt12" data-a="authMode" data-m="login">${L('已有账号，去登录', 'I have an account')}</button>`}
       </div></div></div>`;
@@ -221,12 +221,27 @@
   act.fillDemo = el => { document.getElementById('lg_user').value = el.dataset.u; document.getElementById('lg_pw').value = '123456'; };
   act.doLogin = () => {
     const q = document.getElementById('lg_user').value, pw = document.getElementById('lg_pw').value, rem = document.getElementById('lg_rem').checked;
-    guard(() => { const id = C.login(q, pw); setSession(id, rem); App.me = id; afterLogin(); });
+    const done = id => { setSession(id, rem); App.me = id; afterLogin(); };
+    const CL = window.CaratCloud;
+    if (!CL || !CL.on) return guard(() => done(C.login(q, pw)));
+    const btn = document.querySelector('[data-a="doLogin"]'); if (btn) btn.disabled = true;
+    CL.signIn(q, pw).then(r => guard(() => done(C.upsertCloudUser(r.profile, r.admin, pw))))
+      .catch(e => { if (e.code === 'LOGIN_FAILED') { try { return done(C.login(q, pw)); } catch (e2) { /* 本地也没有 */ } } toast(I.errMsg(e), 'err'); })
+      .finally(() => { if (btn) btn.disabled = false; });
   };
   act.doRegister = () => {
     const v = k => document.getElementById(k).value;
     if (v('rg_pw') !== v('rg_pw2')) return toast(L('两次密码不一致', 'Passwords do not match'), 'err');
-    guard(() => { const id = C.register({ username: v('rg_user').trim(), password: v('rg_pw'), nickname: v('rg_nick').trim() || v('rg_user').trim() }); setSession(id, true); App.me = id; toast(L('注册成功，已发放 RM150 克拉金', 'Welcome! RM150 Carat Gold credited'), 'ok'); afterLogin(); });
+    const un = v('rg_user').trim(), pw = v('rg_pw'), nick = v('rg_nick').trim() || un;
+    const rm = 'RM' + (C.S.config.newUserRmCents / 100);
+    const done = id => { setSession(id, true); App.me = id; toast(L('注册成功，已发放 ' + rm + ' 克拉金', 'Welcome! ' + rm + ' Carat Gold credited'), 'ok'); afterLogin(); };
+    const CL = window.CaratCloud;
+    if (!CL || !CL.on) return guard(() => done(C.register({ username: un, password: pw, nickname: nick })));
+    if (!/^[a-zA-Z0-9_]{3,20}$/.test(un)) return toast(I.errMsg({ code: 'BAD_USERNAME' }), 'err');
+    if (pw.length < 6) return toast(I.errMsg({ code: 'BAD_PASSWORD' }), 'err');
+    const btn = document.querySelector('[data-a="doRegister"]'); if (btn) btn.disabled = true;
+    CL.signUp(un, pw, nick).then(r => guard(() => done(C.upsertCloudUser(r.profile, r.admin, pw))))
+      .catch(e => toast(I.errMsg(e), 'err')).finally(() => { if (btn) btn.disabled = false; });
   };
   act.forgotPw = () => {
     const ov = modal({ title: L('忘记密码', 'Forgot password'), body: `<p class="small muted" style="margin-top:0">${L('克拉岛为私人圈子，密码由平台 Admin 人工处理：提交后 Admin 会为你重设默认密码，请通过圈内渠道获取。', 'Passwords are handled manually by the platform Admin. After you submit, Admin will reset a default password and share it with you privately.')}</p><div class="field"><label>${L('用户名 / ID', 'Username / ID')}</label><input class="input" id="fp_user"></div><div class="field"><label>${L('备注（可选）', 'Note (optional)')}</label><input class="input" id="fp_note"></div>`, foot: `<button class="btn" data-a="submitForgot">${L('提交给 Admin', 'Send to Admin')}</button>` });

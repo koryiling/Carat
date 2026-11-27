@@ -16,15 +16,15 @@ const mkGift = (zh, price) => { const id = C.saveGift(SUPER, { zh, price, art: '
 const G500 = mkGift('测试礼物500', 500), G800 = mkGift('测试礼物800', 800), G50000 = mkGift('测试礼物50000', 50000), G1200 = mkGift('测试礼物1200', 1200);
 
 console.log('§04 双钱包');
-ok('新用户 RM150.00 / 0 币币', u().rmCents === 15000 && u().coins === 0, [u().rmCents, u().coins]);
+ok('新用户 RM500.00 / 0 币币', u().rmCents === 50000 && u().coins === 0, [u().rmCents, u().coins]);
 C.rechargePack(uid, 'FP30', 'r1');
-ok('RM30 配套后 RM123 / 9500', u().rmCents === 12300 && u().coins === 9500, [u().rmCents, u().coins]);
+ok('RM30 配套后 RM473 / 9500', u().rmCents === 47300 && u().coins === 9500, [u().rmCents, u().coins]);
 ok('背包获得首充礼物', (C.S.backpack[uid] || {}).g_fp_ketu === 1);
 ok('同一配套不可重复', throws(() => C.rechargePack(uid, 'FP30', 'r2'), 'PACK_USED') === true);
 const dup = C.rechargePack(uid, 'FP30', 'r1');
-ok('同一请求 ID 幂等（不重复扣款）', dup.duplicate === true && u().rmCents === 12300);
+ok('同一请求 ID 幂等（不重复扣款）', dup.duplicate === true && u().rmCents === 47300);
 C.withdraw(uid, 600, 'w1');
-ok('提现 600 币币后 RM124 / 8900（汇率 600 = RM1）', u().rmCents === 12400 && u().coins === 8900, [u().rmCents, u().coins]);
+ok('提现 600 币币后 RM474 / 8900（汇率 600 = RM1）', u().rmCents === 47400 && u().coins === 8900, [u().rmCents, u().coins]);
 ok('提现非 600 倍数被拒（舍入规则待确认）', throws(() => C.withdraw(uid, 750, 'w2'), 'WITHDRAW_STEP') === true);
 const peerBefore = C.S.users[peer].coins, platBefore = C.S.platform.coins;
 // 1000 币币礼物：wand 300 ×… 用 g_heart 500 ×2
@@ -36,7 +36,7 @@ ok('等级只计送礼：giftSpent = 1000', u().giftSpent === 1000);
 ok('余额不足拒绝且不产生负数', throws(() => C.sendGift(uid, peer, G50000, 1, null, 'g2'), 'INSUFFICIENT_COINS') === true && u().coins === 7900);
 ok('RM 余额不足拒绝', throws(() => C.recharge(uid, 99999999, null, 'r9'), 'INSUFFICIENT_RM') === true);
 C.recharge(uid, 1000, null, 'r3');
-ok('自定义充值 RM10 = 3000 币币', u().coins === 10900 && u().rmCents === 11400);
+ok('自定义充值 RM10 = 3000 币币', u().coins === 10900 && u().rmCents === 46400);
 const sums = C.S.ledger.filter(e => e.userId === uid);
 ok('账单每笔有唯一 ID', new Set(sums.map(e => e.id)).size === sums.length);
 

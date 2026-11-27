@@ -10,7 +10,7 @@
     ['首页仅房间卡片（封面/厅名/人数），点击进入；申请开房由 Admin 审核', 'Home shows room cards only; room requests reviewed by Admin'],
     ['房间固定 9 麦位、独立文字公屏；房主任免房管、邀请上麦/抱下麦/锁麦/闭麦', '9 seats, per-room text chat; owner appoints mods, invites/removes/locks/mutes'],
     ['礼物面板（热门/应援/特效/豪华/背包）与送礼特效；可送给自己（计入财富等级与 VIP）、可多选 / 全麦一次送多人（整笔原子交易）', 'Gift panel; gift yourself (counts toward level & VIP) or many people at once (atomic)'],
-    ['双钱包：新用户 RM150 / 0 币币；RM1 = 300；600 币币 = RM1；整数存储，禁止负余额', 'Dual wallet: RM150/0; RM1=300; 600=RM1; integer amounts, no negatives'],
+    ['双钱包：新用户 RM500 / 0 币币；RM1 = 300；600 币币 = RM1；整数存储，禁止负余额', 'Dual wallet: RM500/0; RM1=300; 600=RM1; integer amounts, no negatives'],
     ['礼物 100% 扣款 / 70% 收礼 / 30% 平台；奖励只从平台 30% 支出', 'Gifts: 100% / 70% / 30%; rewards from platform 30% only'],
     ['首充三档每档每人一次，+RM3 返现，赠币不计充值流水', 'Three first packs, once each, +RM3 cashback, bonus not counted'],
     ['账单只追加、唯一交易 ID、按类别筛选与合计，区分礼物原价与实际入账', 'Append-only ledger, unique IDs, filters & totals, face vs credited'],

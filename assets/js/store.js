@@ -46,7 +46,7 @@
   /* ---------- default configuration (可配置 / 部分待确认) ---------- */
   function defaultConfig() {
     return {
-      newUserRmCents: 15000,           // 已确认：RM150.00
+      newUserRmCents: 50000,           // 已确认：新用户 RM500.00 克拉金
       newUserCoins: 0,                 // 已确认
       coinsPerRm: 300,                 // 已确认：RM1 = 300 币币
       withdrawCoinsPerRm: 600,         // 已确认：600 币币 = RM1
@@ -277,7 +277,7 @@
     // notifications
     pushNotif(A, { type: 'mention', from: X, momentId: m3.id });
     pushNotif(A, { type: 'pinnedPost', from: K, momentId: S.moments.find(m => m.author === K).id });
-    pushNotif(A, { type: 'system', text: { zh: '欢迎来到克拉岛！新用户福利已发放 RM150 克拉金。', en: 'Welcome to Carat Isle! RM150 Carat Gold has been credited.' } });
+    pushNotif(A, { type: 'system', text: { zh: `欢迎来到克拉岛！新用户福利已发放 RM${S.config.newUserRmCents / 100} 克拉金。`, en: `Welcome to Carat Isle! RM${S.config.newUserRmCents / 100} Carat Gold has been credited.` } });
     // reports
     S.reports.push({ id: uid('RP'), type: 'moment', targetId: S.moments.find(m => m.author === id('haoran')).id, reporter: id('lulu'), reason: 'spam', note: '疑似广告', status: 'pending', at: now() });
     // room apps / guild apps / pw requests
@@ -1507,7 +1507,11 @@
     if (y && !S.ledger.some(e => e.userId === y.id) && !C_isAdmin(y.id)) { delete S.users[y.id]; S.rooms.forEach(r => r.seats.forEach(st => { if (st.uid === y.id) st.uid = null; })); } return true;
   }
   function C_isAdmin(id) { return (S.adminAccts || []).some(x => x.uid === id); }
-  function migrateAll() { const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); return rm0 || ym || i5 || a || b || c; }
+  function migrateRm500() { // 新用户克拉金改为 RM500；只领过新人福利、未动用克拉金的账号补发差额（追加分录）
+    if (S.meta.rm500) return false; S.meta.rm500 = true; const old = S.config.newUserRmCents; S.config.newUserRmCents = 50000; if (old >= 50000) return true;
+    Object.values(S.users).forEach(u => { const es = S.ledger.filter(e => e.userId === u.id && e.wallet === 'rm'); if (es.length === 1 && es[0].cat === 'init') postEntry(u, 'rm', 50000 - old, 'init', { note: 'new_user_bonus_adjust' }); }); return true;
+  }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); return r5 || rm0 || ym || i5 || a || b || c; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -1562,10 +1566,26 @@
     return S.ledger.filter(e => e.userId !== 'PLATFORM' && ((e.wallet === 'coin' && Math.abs(e.amount) >= 50000) || e.cat === 'admin_adjust' || e.cat === 'reversal'));
   }
 
+  /* ---------- 云端账号（Supabase）→ 本地镜像 ---------- */
+  function upsertCloudUser(p, adm, password) {
+    return tx(() => {
+      let u = Object.values(S.users).find(x => x.cloudId === p.id) || Object.values(S.users).find(x => x.username.toLowerCase() === String(p.username).toLowerCase());
+      if (!u) u = createUserRaw({ username: p.username, password: password || uid('PW'), nickname: p.nickname });
+      u.cloudId = p.id;
+      if (password) u.pw = hashPw(password);
+      if (p.display_id && !Object.values(S.users).some(x => x !== u && x.displayId === p.display_id)) u.displayId = p.display_id;
+      u.nickname = p.nickname || u.nickname; u.signature = p.signature || ''; u.region = p.region || '';
+      if (p.profile_done) { u.gender = p.gender; u.birthday = p.birthday; u.profileDone = true; }
+      u.status = p.status === 'banned' ? 'banned' : 'active';
+      if (adm && adm.status === 'active' && !adminAcct(u.id)) S.adminAccts.push({ uid: u.id, roles: adm.roles, perms: adm.perms || [], scope: { guildId: null, roomIds: [] }, status: 'active', addedBy: 'cloud', at: now() });
+      if (u.status === 'banned') fail('BANNED');
+      u.lastLoginAt = now(); u.online = true; return u.id;
+    });
+  }
   G.CaratStore = {
     get S() { return S; }, load, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
-    register, login, findUser, completeProfile, updateProfile,
+    register, login, findUser, completeProfile, updateProfile, upsertCloudUser,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,
