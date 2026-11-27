@@ -223,6 +223,7 @@
     const q = document.getElementById('lg_user').value, pw = document.getElementById('lg_pw').value, rem = document.getElementById('lg_rem').checked;
     const done = id => { setSession(id, rem); App.me = id; afterLogin(); };
     const CL = window.CaratCloud;
+    if ((!CL || !CL.on) && CL && CL.required) return toast(L('连接服务器失败，请刷新页面再试', 'Cannot reach the server. Refresh and try again'), 'err');
     if (!CL || !CL.on) return guard(() => done(C.login(q, pw)));
     const btn = document.querySelector('[data-a="doLogin"]'); if (btn) btn.disabled = true;
     CL.signIn(q, pw).then(r => guard(() => done(C.upsertCloudUser(r.profile, r.admin, pw))))
@@ -236,6 +237,7 @@
     const rm = 'RM' + (C.S.config.newUserRmCents / 100);
     const done = id => { setSession(id, true); App.me = id; toast(L('注册成功，已发放 ' + rm + ' 克拉金', 'Welcome! ' + rm + ' Carat Gold credited'), 'ok'); afterLogin(); };
     const CL = window.CaratCloud;
+    if ((!CL || !CL.on) && CL && CL.required) return toast(L('连接服务器失败，请刷新页面再试', 'Cannot reach the server. Refresh and try again'), 'err');
     if (!CL || !CL.on) return guard(() => done(C.register({ username: un, password: pw, nickname: nick })));
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(un)) return toast(I.errMsg({ code: 'BAD_USERNAME' }), 'err');
     if (pw.length < 6) return toast(I.errMsg({ code: 'BAD_PASSWORD' }), 'err');

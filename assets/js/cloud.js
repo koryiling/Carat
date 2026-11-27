@@ -294,5 +294,7 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') boot(); });
     setTimeout(boot, 500);
   }
-  G.CaratCloud = { on: !off, signIn, signUp, signOut, pushProfile, loadMe, syncWallet, pullAll };
+  // 线上网址必须连上云端；连不上就不允许登录 / 注册（避免账号只存在本机）
+  const required = /^https?:$/.test(location.protocol) && !/^(localhost|127.0.0.1)$/.test(location.hostname) && !G.CARAT_DEMO && !/[?&](demo|local)=1/.test(location.search);
+  G.CaratCloud = { on: !off, required, signIn, signUp, signOut, pushProfile, loadMe, syncWallet, pullAll };
 })(typeof window !== 'undefined' ? window : globalThis);
