@@ -73,7 +73,7 @@
       firstPackMinCents: 2001,         // "单笔超过 RM20"
       firstPackGiftTo: 'backpack',     // 待确认：礼物入背包 / 平台直接赠送
       level: { base: 500, exp: 2, max: 100, colorStep: 20 }, // 示例曲线：累计 = base × n^exp
-      vip: { periodDays: 30, basis: 'recharge', tiers: [ { lv: 1, threshold: 30000 }, { lv: 2, threshold: 150000 }, { lv: 3, threshold: 600000 } ] }, // 近 30 天自己充值的币币（RM100 / RM500 / RM2,000）
+      vip: { periodDays: 30, basis: 'recharge', tiers: [ { lv: 1, threshold: 900000 }, { lv: 2, threshold: 3000000 }, { lv: 3, threshold: 9000000 } ] }, // 近 30 天自己充值的币币（RM3,000 / RM10,000 / RM30,000，大哥标准）
       vipHideRoom: false,              // 待确认：隐身是否隐藏所在房间
       vipHideVisit: true,              // 待确认：隐身是否不留访客记录
       reloginDays: 10,                 // 已确认
@@ -1542,10 +1542,11 @@
     Object.values(S.users).forEach(u => { const es = S.ledger.filter(e => e.userId === u.id && e.wallet === 'rm'); if (es.length === 1 && es[0].cat === 'init') postEntry(u, 'rm', 50000 - old, 'init', { note: 'new_user_bonus_adjust' }); }); return true;
   }
   function migrateVipV2() { if (S.meta.vipV2) return false; S.meta.vipV2 = true; S.config.vip = { periodDays: 30, basis: 'recharge', tiers: [ { lv: 1, threshold: 30000 }, { lv: 2, threshold: 150000 }, { lv: 3, threshold: 600000 } ] }; return true; }
+  function migrateVipV3() { if (S.meta.vipV3) return false; S.meta.vipV3 = true; S.config.vip = { periodDays: 30, basis: 'recharge', tiers: [ { lv: 1, threshold: 900000 }, { lv: 2, threshold: 3000000 }, { lv: 3, threshold: 9000000 } ] }; return true; }
   function migrateSlotV2() { const G = ensureGames(); if (G.slotV2) return false; G.slotV2 = true; G.cfg.slot.mult = { three: 1.5, two: 1, none: 0 }; return true; }
   function migrateSlotV3() { const G = ensureGames(); if (G.slotV3) return false; G.slotV3 = true; G.cfg.slot.odds = { three: 0.10, two: 0.55 }; return true; } // 玩家长期约拿回 70%
   function migrateGamesLive() { const G = ensureGames(); if (G.liveV1) return false; G.liveV1 = true; G.cfg.dww.open = true; G.cfg.dww.chips = [100, 500, 1000, 5000]; delete G.cfg.dww.chipsPending; G.cfg.yyj.open = false; return true; } // 童话奇遇记正式开放（真币币）；星月奇遇做好但先关闭
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
