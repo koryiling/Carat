@@ -415,7 +415,7 @@
       const extra = tab === 'game' ? gameFeed() : tab === 'square' ? squareFeed() : '';
       const atMsg = allMsgs.slice().reverse().find(m => (m.mentions || []).includes(App.me) && m.at > ((ui.atSeen || {})[r.id] || 0));
       const g = r.guildId && S().guilds.find(x => x.id === r.guildId);
-      return `<div class="room-page ${r.bg ? 'has-bg' : ''}" ${r.bg ? `style="--room-bg:url('${esc(r.bg)}')"` : ''}>
+      return `<div class="room-page">
         <div class="room-deco"><i class="lf l1"></i><i class="lf l2"></i><i class="lf l3"></i><i class="sp s1">✦</i><i class="sp s2">✧</i><i class="sp s3">✦</i></div>
         <header class="room-top"><button class="icon-btn light" data-a="back">${icon('back')}</button>
           <div class="room-id"><span class="room-thumb">${(r.coverImg ? `<img class="room-cover-img" src="${esc(r.coverImg)}" alt="">` : A.cover(r.cover))}</span><div class="grow"><b class="ellipsis">${esc(T(r.name))}</b><span>ID: ${r.displayId}${g ? ' · ' + esc(I.lang === 'en' ? g.nameEn : g.name) : ''}</span></div></div>
@@ -638,17 +638,14 @@
         <input class="input" id="rsPw" type="password" inputmode="numeric" maxlength="8" placeholder="${L('4–8 位数字；留空 = 不改', '4–8 digits; empty = unchanged')}" autocomplete="new-password">
         ${r.pwHash ? `<label class="check mt8"><input type="checkbox" id="rsPwOff"> ${L('取消密码（所有人都能进）', 'Remove password')}</label>` : ''}</div>
       <div class="field"><label>${L('房间封面（头像）', 'Room cover')}</label><div class="row wrap"><span class="rs-cover">${r.coverImg ? `<img class="room-cover-img" src="${esc(r.coverImg)}" alt="">` : A.cover(r.cover)}</span><label class="btn sm soft">${icon('camera')} ${L('更换封面', 'Change')}<input type="file" accept="image/*" hidden id="rsCover"></label>${r.coverImg ? `<button class="btn sm ghost" id="rsCoverOff">${L('改回默认', 'Reset')}</button>` : ''}<span class="tiny muted" id="rsCoverTip"></span></div></div>
-      <div class="field"><label>${L('房间背景', 'Background')}</label><div class="row wrap"><label class="btn sm soft">${icon('image')} ${L('上传背景', 'Upload')}<input type="file" accept="image/*" hidden id="rsBg"></label>${r.bg ? `<button class="btn sm ghost" id="rsBgOff">${L('改回默认', 'Reset')}</button>` : ''}<span class="tiny muted" id="rsBgTip"></span></div></div>` : ''}`,
+      ` : ''}`,
       foot: `<button class="btn block" id="rsSave">${L('保存', 'Save')}</button>` });
     let cover; const ctip = ov.querySelector('#rsCoverTip'); const cf = ov.querySelector('#rsCover');
     if (cf) cf.addEventListener('change', async () => { const file = cf.files[0]; if (!file) return; try { cover = await App.compress(file, 400); if (ctip) ctip.textContent = L('已选好，按保存', 'Selected — tap Save'); const pv = ov.querySelector('.rs-cover'); if (pv) pv.innerHTML = '<img class="room-cover-img" src="' + cover + '" alt="">'; } catch (e) { toast(L('这张图片无法读取', 'Cannot read this image'), 'err'); } });
     const coff = ov.querySelector('#rsCoverOff'); if (coff) coff.addEventListener('click', () => { cover = null; if (ctip) ctip.textContent = L('将改回默认封面，按保存', 'Will reset — tap Save'); });
-    let bg; const tip = ov.querySelector('#rsBgTip');
-    const f = ov.querySelector('#rsBg'); if (f) f.addEventListener('change', async () => { const file = f.files[0]; if (!file) return; try { bg = await App.compress(file, 1280); if (tip) tip.textContent = L('已选好，按保存', 'Selected — tap Save'); } catch (e) { toast(L('这张图片无法读取', 'Cannot read this image'), 'err'); } });
-    const off = ov.querySelector('#rsBgOff'); if (off) off.addEventListener('click', () => { bg = null; if (tip) tip.textContent = L('将改回默认背景，按保存', 'Will reset — tap Save'); });
     ov.querySelector('#rsSave').addEventListener('click', () => {
       const patch = { notice: ov.querySelector('#rsNotice').value };
-      if (owner) { patch.name = ov.querySelector('#rsName').value; const pw = ov.querySelector('#rsPw').value.trim(); const pwOff = ov.querySelector('#rsPwOff'); if (pwOff && pwOff.checked) patch.password = ''; else if (pw) patch.password = pw; if (bg !== undefined) patch.bg = bg; if (cover !== undefined) patch.coverImg = cover; }
+      if (owner) { patch.name = ov.querySelector('#rsName').value; const pw = ov.querySelector('#rsPw').value.trim(); const pwOff = ov.querySelector('#rsPwOff'); if (pwOff && pwOff.checked) patch.password = ''; else if (pw) patch.password = pw; if (cover !== undefined) patch.coverImg = cover; }
       if (guard(() => C.updateRoomSettings(App.me, r.id, patch))) { if (patch.password) ui.unlocked[r.id] = true; ov._close(); toast(L('房间设定已保存', 'Room settings saved'), 'ok'); }
     });
   };
