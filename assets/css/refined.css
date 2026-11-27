@@ -757,3 +757,11 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 .room-page.has-bg { background-image: linear-gradient(rgba(20,30,25,.35), rgba(20,30,25,.55)), var(--room-bg); background-size: cover; background-position: center; }
 .room-page.has-bg .room-deco { display: none; }
 .room-card { position: relative; } .rc-lock { position: absolute; top: 8px; right: 8px; z-index: 2; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(20,30,25,.7); color: #FFE7A6; } .rc-lock svg { width: 14px; height: 14px; }
+
+/* ===== 首页榜单入口 / 厅榜 ===== */
+.lobby-rk { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 4px; }
+.lobby-rk button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 6px; border-radius: 16px; font-size: 14px; color: #fff; box-shadow: 0 3px 10px rgba(0,0,0,.12); }
+.lobby-rk svg { width: 18px; height: 18px; }
+.lobby-rk .lr-wealth { background: linear-gradient(120deg, #E8B530, #C98B2E); } .lobby-rk .lr-charm { background: linear-gradient(120deg, #F27AA5, #C9558A); } .lobby-rk .lr-room { background: linear-gradient(120deg, #5FAE8A, #3D7F66); }
+.rk-room { flex: none; width: 40px; height: 40px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; } .rk-room svg { width: 100%; height: 100%; }
+.rk-n.top { color: #C98B2E; font-weight: 900; }

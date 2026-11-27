@@ -1668,11 +1668,17 @@
     return [0, t + 1];
   }
   // kind: wealth 财富榜（实际送出币币）/ charm 魅力榜（收到礼物价值）；roomId 为空 = 全站
-  function rankings(kind, period, roomId) {
+  function rankings(kind, period, roomId) { if (kind === 'room') return roomRankings(period);
     const [a, b] = rankRange(period); const cat = kind === 'wealth' ? 'gift_send' : 'gift_recv'; const sum = {};
     S.ledger.forEach(e => { if (e.cat !== cat || e.userId === 'PLATFORM' || e.at < a || e.at >= b) return; if (roomId && (e.meta || {}).roomId !== roomId) return;
       const v = kind === 'wealth' ? -e.amount : (e.meta.value || 0); sum[e.userId] = (sum[e.userId] || 0) + v; });
     return Object.entries(sum).filter(([, v]) => v > 0).map(([uid, value]) => ({ uid, value })).sort((x, y) => y.value - x.value);
+  }
+  // 厅榜：每个房间在这段时间收到的礼物总价值（厅魅力）
+  function roomRankings(period) {
+    const [a, b] = rankRange(period); const sum = {};
+    S.ledger.forEach(e => { if (e.cat !== 'gift_recv' || e.at < a || e.at >= b) return; const rid = (e.meta || {}).roomId; if (!rid) return; sum[rid] = (sum[rid] || 0) + (e.meta.value || 0); });
+    return Object.entries(sum).filter(([rid, v]) => v > 0 && S.rooms.some(r => r.id === rid)).map(([rid, value]) => ({ rid, value })).sort((x, y) => y.value - x.value);
   }
   // 房间最近 N 条送礼记录（来自永久账单，不受公屏 300 条上限影响）
   function roomGiftLog(roomId, limit = 100) {
@@ -1851,7 +1857,7 @@
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,
     adminTx, setUserStatus, resetUserPw, deleteUserPw, reviewGuildApp, guildRemoveMember, privacyLog,
     STICKERS, roomSticker, drawBox, setRng(fn) { rng = fn || Math.random; }, setDwwDraw, setDwwRemote,
-    roomRole, updateRoomSettings, checkRoomPw, roomSend, seatAction, setRoomAdmin, applyRoom, enterRoom, sumCat, anomalies, payReward
+    roomRole, roomRankings, updateRoomSettings, checkRoomPw, roomSend, seatAction, setRoomAdmin, applyRoom, enterRoom, sumCat, anomalies, payReward
   };
   const RAW = Object.assign({}, G.CaratStore);
 })(typeof window !== 'undefined' ? window : globalThis);

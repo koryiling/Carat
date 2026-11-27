@@ -355,6 +355,7 @@
       return `<div class="page home">
         <header class="top-h"><div class="row brand">${A.logoDiamond(28)}<b>Carat</b></div><div class="search-box">${icon('search')}<input id="homeQ" placeholder="${L('搜索房间名 / 房间 ID', 'Search rooms / ID')}" data-input="homeSearch" value="${esc(ui.homeQ || '')}"></div><div class="lang-seg only-m"><button class="${I.lang === 'zh' ? 'on' : ''}" data-a="setLang" data-l="zh">中</button><button class="${I.lang === 'en' ? 'on' : ''}" data-a="setLang" data-l="en">EN</button></div></header>
         ${packsLeft ? `<div class="banner" data-a="go" data-to="wallet"><div><h3>${L('新用户福利', 'Newcomer Perks')}</h3><p>${L(`首充配套 ${packsLeft} 档可用 · 额外返 RM3 + 礼物`, `${packsLeft} first top-up packs · +RM3 back + gift`)}</p><span class="btn sm peach">${L('去看看', 'View')} ›</span></div><div class="banner-art">${A.giftArt('wand', 92)}</div></div>` : ''}
+        <div class="lobby-rk">${[['wealth', 'crown', '财富榜', 'Wealth'], ['charm', 'heart', '魅力榜', 'Charm'], ['room', 'home', '厅榜', 'Rooms']].map(([k, ic, zh, en]) => `<button class="lr-${k}" data-a="lobbyRanks" data-k="${k}">${icon(ic)}<b>${L(zh, en)}</b></button>`).join('')}</div>
         <button class="rd-banner rd-mobile" data-a="openRedeem"><span class="rd-ic">${A.icon('ticket')}</span><span class="grow"><b>${L('兑换码', 'Redeem code')}</b><i>${L('有兑换码？点这里领取奖励', 'Have a code? Tap to claim')}</i></span><span class="rd-go">${L('去兑换', 'Redeem')} ›</span></button>
         <div class="row between home-bar"><span class="online-n"><i></i>${L(`在线 ${num(Object.values(S().users).filter(x => x.online && x.status === 'active').length)} 人`, `${num(Object.values(S().users).filter(x => x.online && x.status === 'active').length)} online`)}</span><div class="chips">${CATS.map(([k, zh, en]) => `<button class="chip ${ui.homeCat === k ? 'on' : ''}" data-a="homeCat" data-k="${k}">${L(zh, en)}</button>`).join('')}</div><button class="btn sm soft apply-room" data-a="applyRoom">${icon('plus')} ${L('申请开房', 'Request room')}</button></div>
         <div class="room-grid">${rooms.map(roomCard).join('') || `<div class="empty">${A.emblem(90, 'sleep')}<div>${q ? L('没有找到房间', 'No rooms found') : L('还没有房间', 'No rooms yet')}</div>${q ? '' : `<button class="btn sm mt12" data-a="applyRoom">${icon('plus')} ${L('申请开房', 'Request a room')}</button>`}</div>`}</div>
@@ -473,15 +474,25 @@
       <div class="gl-list">${log.map(e => `<div class="gl-row">${ava(e.userId, 34)}<div class="grow">${giftLine(e, true)}</div></div>`).join('') || `<div class="empty small">${L('还没有送礼记录', 'No gifts yet')}</div>`}</div>` });
   };
   const PERIODS = [['hour', '小时榜', 'This hour'], ['lasthour', '上小时榜', 'Last hour'], ['week', '周榜', 'This week'], ['month', '月榜', 'This month']];
-  act.ranks = el => { ui.rk = Object.assign({ kind: 'wealth', period: 'hour', scope: 'room' }, ui.rk || {}, { rid: el.dataset.id }); modal({ id: 'ranks', cls: 'wide rank-modal', title: '', body: '<div id="rkBody"></div>' }); renderRanks(); };
+  act.ranks = el => { ui.rk = Object.assign({ kind: 'wealth', period: 'hour' }, ui.rk || {}, { rid: el.dataset.id, scope: 'room', lobby: false }); if (ui.rk.kind === 'room') ui.rk.kind = 'wealth'; modal({ id: 'ranks', cls: 'wide rank-modal', title: '', body: '<div id="rkBody"></div>' }); renderRanks(); };
+  act.lobbyRanks = el => { ui.rk = Object.assign({ period: 'week' }, { kind: (el && el.dataset.k) || 'wealth', rid: null, scope: 'all', lobby: true }); modal({ id: 'ranks', cls: 'wide rank-modal', title: '', body: '<div id="rkBody"></div>' }); renderRanks(); };
   function renderRanks() {
     const b = document.getElementById('rkBody'); if (!b) return; const k = ui.rk; const room = roomOf(k.rid);
+    const kinds = k.lobby ? [['wealth', '财富榜', 'Wealth'], ['charm', '魅力榜', 'Charm'], ['room', '厅榜', 'Rooms']] : [['wealth', '财富榜', 'Wealth'], ['charm', '魅力榜', 'Charm']];
+    if (k.kind === 'room') { // 厅榜：房间按收到的礼物总价值（厅魅力）排名
+      const list = C.roomRankings(k.period).slice(0, 30);
+      b.innerHTML = `<div class="rk-head"><div class="rk-kind">${kinds.map(([v, zh, en]) => `<button class="${k.kind === v ? 'on' : ''}" data-a="rkSet" data-f="kind" data-v="${v}">${L(zh, en)}</button>`).join('')}</div></div>
+        <div class="rk-periods">${PERIODS.map(([v, zh, en]) => `<button class="${k.period === v ? 'on' : ''}" data-a="rkSet" data-f="period" data-v="${v}">${L(zh, en)}</button>`).join('')}</div>
+        <div class="rk-sub tiny">${L('全站房间 · 按房间收到的礼物总价值（厅魅力）', 'All rooms · by value of gifts received in the room')}</div>
+        <div class="rk-list">${list.length ? list.map((x, i) => { const r = roomOf(x.rid); return `<div class="rk-row" data-a="enterRoom" data-id="${x.rid}"><span class="rk-n ${i < 3 ? 'top' : ''}">${i + 1}</span><span class="rk-room">${A.cover(r.cover)}</span><div class="grow"><b>${esc(T(r.name))}</b><div class="tiny muted">ID ${r.displayId} · ${esc((user(r.owner) || {}).nickname || '')}</div></div><span class="rk-v">${icon('heart')}${num(x.value)}</span></div>`; }).join('') : `<div class="empty small">${L('这段时间还没有房间上榜', 'No rooms ranked yet')}</div>`}</div>`;
+      return;
+    }
     const list = C.rankings(k.kind, k.period, k.scope === 'room' ? k.rid : null);
     const mine = list.findIndex(x => x.uid === App.me); const top = list.slice(0, 3); const rest = list.slice(3, 20);
     const unit = k.kind === 'wealth' ? L('财富值', 'wealth') : L('魅力值', 'charm');
     const pod = (x, n) => x ? `<div class="pod p${n}" data-a="profile" data-id="${x.uid}"><div class="pod-ava">${n === 1 ? `<span class="pod-crown">${icon('crown')}</span>` : ''}${ava(x.uid, n === 1 ? 84 : 66, { link: false })}<i class="pod-n">${n}</i></div><b class="ellipsis">${esc(user(x.uid).nickname)}</b><div class="pod-tags">${k.kind === 'charm' ? A.charmPill(C.charmOf(C.charmValue(x.uid)).level) : lvPill(x.uid)}${vipPill(x.uid)}</div><span class="pod-v">${num(x.value)}</span></div>` : `<div class="pod p${n} empty-pod"><div class="pod-ava"><span class="pod-empty">${n}</span></div><b>${L('虚位以待', 'Open')}</b></div>`;
-    b.innerHTML = `<div class="rk-head"><div class="rk-kind">${[['wealth', '财富榜', 'Wealth'], ['charm', '魅力榜', 'Charm']].map(([v, zh, en]) => `<button class="${k.kind === v ? 'on' : ''}" data-a="rkSet" data-f="kind" data-v="${v}">${L(zh, en)}</button>`).join('')}</div>
-        <div class="seg rk-scope">${[['room', '本房间', 'This room'], ['all', '全站', 'All']].map(([v, zh, en]) => `<button class="${k.scope === v ? 'on' : ''}" data-a="rkSet" data-f="scope" data-v="${v}">${L(zh, en)}</button>`).join('')}</div></div>
+    b.innerHTML = `<div class="rk-head"><div class="rk-kind">${kinds.map(([v, zh, en]) => `<button class="${k.kind === v ? 'on' : ''}" data-a="rkSet" data-f="kind" data-v="${v}">${L(zh, en)}</button>`).join('')}</div>
+        </div>
       <div class="rk-periods">${PERIODS.map(([v, zh, en]) => `<button class="${k.period === v ? 'on' : ''}" data-a="rkSet" data-f="period" data-v="${v}">${L(zh, en)}</button>`).join('')}</div>
       <div class="rk-sub tiny">${k.scope === 'room' ? esc(T(room.name)) : L('全站', 'All rooms')} · ${k.kind === 'wealth' ? L('按实际送出币币统计', 'by coins spent on gifts') : L('按收到礼物价值统计', 'by value of gifts received')}</div>
       <div class="podium">${pod(top[1], 2)}${pod(top[0], 1)}${pod(top[2], 3)}</div>
