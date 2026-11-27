@@ -1335,7 +1335,7 @@
       treasure: { open: false, gemPrice: 100, luckyShare: 0.05,
         normalTpl: [{ zh: '🎉 恭喜「{name}」成功夺得「{gift}」，价值{value}币币！', en: '🎉 Congrats {name} on winning "{gift}", worth {value} coins!' }],
         luckyTpl: [{ zh: '🍀 离谱！「{name}」居然只用了{gems}颗克拉宝石，就抱走了价值{value}币币的「{gift}」！', en: '🍀 Unbelievable! {name} won "{gift}" worth {value} coins with just {gems} Carat Gem(s)!' }, { zh: '🐰 克兔都看傻了！「{name}」仅投入{gems}颗克拉宝石，就成功夺得价值{value}币币的「{gift}」！', en: '🐰 Ketu is stunned! {name} put in only {gems} Carat Gem(s) and won "{gift}" worth {value} coins!' }] },
-      slot: { open: false, bets: [100, 1000, 10000], mult: { three: 1.5, two: 1, none: 0 }, weights: { cara: 1, carao: 1, ketu: 1 } } // 2026-11-27：两个相同 = 拿回本金；三个相同 = 1.5 倍
+      slot: { open: false, bets: [100, 1000, 10000], mult: { three: 1.5, two: 1, none: 0 }, odds: { three: 0.10, two: 0.55 }, weights: { cara: 1, carao: 1, ketu: 1 } } // 2026-11-27：两个相同 = 拿回本金；三个相同 = 1.5 倍
     };
   }
   function ensureGames() {
@@ -1483,8 +1483,10 @@
   /* ---------- 05 克拉欢乐机 ---------- */
   function slotSpin(u, bet, reqId) {
     return tx(() => once(reqId, () => { gameOpen('slot', u); const G = ensureGames(), c = G.cfg.slot; bet = +bet; if (!c.bets.includes(bet)) fail('BAD_QTY');
-      const p0 = pay(u, -bet, 'game_bet', { game: 'slot' }); const reels = [pickW(c.weights), pickW(c.weights), pickW(c.weights)]; const uniq = new Set(reels).size;
-      const kind = uniq === 1 ? 'three' : uniq === 2 ? 'two' : 'none'; const reward = Math.floor(bet * c.mult[kind]); const p1 = reward ? pay(u, reward, 'game_reward', { game: 'slot' }) : p0;
+      const p0 = pay(u, -bet, 'game_bet', { game: 'slot' }); // 先按设定概率决定结果，再排出对应的图案（玩家长期约拿回 70%）
+      const od = c.odds || { three: 0.10, two: 0.55 }; const x = rng(); const kind = x < od.three ? 'three' : x < od.three + od.two ? 'two' : 'none';
+      const syms = Object.keys(c.weights); const pickS = ex => { const l = syms.filter(k => !ex.includes(k)); return l[Math.floor(rng() * l.length) % l.length]; };
+      let reels; if (kind === 'three') { const a1 = pickS([]); reels = [a1, a1, a1]; } else if (kind === 'two') { const a1 = pickS([]), b1 = pickS([a1]); reels = [a1, a1, b1]; const p = Math.floor(rng() * 3) % 3; [reels[p], reels[2]] = [reels[2], reels[p]]; } else { const a1 = pickS([]), b1 = pickS([a1]); reels = [a1, b1, pickS([a1, b1])]; } const reward = Math.floor(bet * c.mult[kind]); const p1 = reward ? pay(u, reward, 'game_reward', { game: 'slot' }) : p0;
       if (kind === 'three') gameNotice({ game: 'slot', style: 'plain', uid: u, value: reward, text: { zh: `🎰 恭喜「${S.users[u].nickname}」在克拉欢乐机赢得${reward.toLocaleString('en-US')}币币！`, en: `🎰 Congrats ${S.users[u].nickname} on winning ${reward.toLocaleString('en-US')} coins on Carat Fun!` } });
       return gameRecord({ uid: u, game: 'slot', cost: bet, result: { reels, kind }, rewardType: 'coin', reward, before: p0.before, after: p1.after, cfgVer: G.cfg.ver }); }));
   }
@@ -1533,8 +1535,9 @@
     Object.values(S.users).forEach(u => { const es = S.ledger.filter(e => e.userId === u.id && e.wallet === 'rm'); if (es.length === 1 && es[0].cat === 'init') postEntry(u, 'rm', 50000 - old, 'init', { note: 'new_user_bonus_adjust' }); }); return true;
   }
   function migrateSlotV2() { const G = ensureGames(); if (G.slotV2) return false; G.slotV2 = true; G.cfg.slot.mult = { three: 1.5, two: 1, none: 0 }; return true; }
+  function migrateSlotV3() { const G = ensureGames(); if (G.slotV3) return false; G.slotV3 = true; G.cfg.slot.odds = { three: 0.10, two: 0.55 }; return true; } // 玩家长期约拿回 70%
   function migrateGamesLive() { const G = ensureGames(); if (G.liveV1) return false; G.liveV1 = true; G.cfg.dww.open = true; G.cfg.dww.chips = [100, 500, 1000, 5000]; delete G.cfg.dww.chipsPending; G.cfg.yyj.open = false; return true; } // 童话奇遇记正式开放（真币币）；星月奇遇做好但先关闭
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）

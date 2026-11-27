@@ -51,6 +51,8 @@ function init() {
     await db()`create table if not exists carat_state (id int primary key, version bigint not null, data text not null, updated_at timestamptz not null default now())`;
     await db()`alter table carat_state enable row level security`; // 只有服务器能读写，网页直接查不到
     await db()`create table if not exists carat_meta (key text primary key, at timestamptz not null default now())`;
+    await db()`create table if not exists carat_img (id text primary key, mime text not null, data bytea not null, created_at timestamptz not null default now())`;
+    await db()`alter table carat_img enable row level security`;
     await db()`alter table carat_meta enable row level security`;
     // 一次性全部清空（2026-11-27 应要求：删除所有账号与记录，重新开始）。只执行一次，执行过就记在 carat_meta
     // 童话奇遇记开奖密钥：只存在数据库，网页看不到，所以没人能预知结果
@@ -93,12 +95,35 @@ async function writeState(fn, inQueue) {
         if (!r) { cur = null; C.reset(); await t`insert into carat_state (id, version, data) values (1, 1, ${cur}) on conflict (id) do nothing`; curV = -1; [r] = await t`select version from carat_state where id = 1 for update`; }
         if (+r.version !== curV) { const [d] = await t`select data from carat_state where id = 1`; cur = d.data; curV = +r.version; C.load(); }
         const before = cur; const out = fn();
+        await externalizeImages(t);
         if (cur !== before) { await t`update carat_state set version = ${curV + 1}, data = ${cur}, updated_at = now() where id = 1`; curV += 1; }
         return out;
       });
     } catch (e) { curV = -1; throw e; } // 出错时下次重新读数据库，避免内存和数据库不一致
   };
   return inQueue ? run() : queue(run);
+}
+
+/* ---------- 图片：从共享数据里搬出去，单独存放，按需下载 ---------- */
+const IMG_RE = /^(img:)?data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/;
+async function externalizeImages(t) {
+  if (!cur || cur.indexOf('data:image') < 0) return false;
+  const S = JSON.parse(cur); let n = 0;
+  const walk = async o => {
+    for (const k of Object.keys(o)) {
+      const v = o[k];
+      if (typeof v === 'string') {
+        if (v.length < 200) continue; const m = v.match(IMG_RE); if (!m) continue;
+        const buf = Buffer.from(m[3], 'base64'); if (buf.length > 4 * 1024 * 1024) { o[k] = ''; continue; } // 太大的图片不保存
+        const id = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 24);
+        await t`insert into carat_img (id, mime, data) values (${id}, ${m[2]}, ${buf}) on conflict (id) do nothing`;
+        o[k] = (m[1] || '') + '/api/index?op=img&id=' + id; n++;
+      } else if (v && typeof v === 'object') await walk(v);
+    }
+  };
+  await walk(S);
+  if (n) { cur = JSON.stringify(S); C.load(); }
+  return n > 0;
 }
 
 /* ---------- 登录身份（Supabase Auth） ---------- */
@@ -170,6 +195,13 @@ const stateResp = (me, extra) => `{"v":${curV},"me":${JSON.stringify(me)}${extra
 module.exports = async (req, res) => {
   const url = new URL(req.url, 'http://x'); const op = url.searchParams.get('op') || '';
   try {
+    if (op === 'img') {
+      const id = String(url.searchParams.get('id') || '').replace(/[^a-f0-9]/g, '').slice(0, 40);
+      await init(); const [r] = id ? await db()`select mime, data from carat_img where id = ${id}` : [];
+      if (!r) { res.statusCode = 404; return res.end(''); }
+      res.statusCode = 200; res.setHeader('Content-Type', r.mime); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      return res.end(Buffer.from(r.data));
+    }
     if (op === 'keepalive') { // 每天由 Vercel Cron 调用：查一次数据库 + 调一次 Supabase API，避免免费项目因闲置被暂停
       await init(); const [r] = await db()`select version, now() as at from carat_state where id = 1`;
       let api = 0; try { api = (await fetch(SUPA_URL + '/auth/v1/health', { headers: { apikey: SUPA_KEY } })).status; } catch (e) { /* 记录在结果里 */ }
