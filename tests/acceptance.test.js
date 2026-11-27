@@ -338,15 +338,15 @@ console.log('\n[五大游戏：测试币币环境]');
   ok('测试币币独立初始余额', sim0 === C.gameCfg().simStart);
   // 克拉欢乐机
   C.setRng(() => 0.1); const s1 = C.slotSpin(u, 1000, 'g5sl1');
-  ok('欢乐机三个相同 → 5 倍（含本金）', s1.result.kind === 'three' && s1.reward === 5000 && C.S.users[u].coins === real0 - 1000 + 5000);
+  ok('欢乐机三个相同 → 1.5 倍（赚 50%）', s1.result.kind === 'three' && s1.reward === 1500 && C.S.users[u].coins === real0 - 1000 + 1500);
   const nt = C.S.games.notices.slice(-1)[0]; ok('欢乐机三连：公屏游戏类别纯文字通报，不发全服横幅', nt.game === 'slot' && nt.style === 'plain' && !C.S.broadcasts.some(b => b.kind === 'game' && b.game === 'slot'));
-  let seq = [0.1, 0.1, 0.9]; C.setRng(() => seq.shift()); const s2 = C.slotSpin(u, 100, 'g5sl2'); ok('两个相同 → 0.5 倍', s2.result.kind === 'two' && s2.reward === 50);
+  let seq = [0.1, 0.1, 0.9]; C.setRng(() => seq.shift()); const s2 = C.slotSpin(u, 100, 'g5sl2'); ok('两个相同 → 拿回本金', s2.result.kind === 'two' && s2.reward === 100);
   seq = [0.1, 0.5, 0.9]; C.setRng(() => seq.shift()); const s3 = C.slotSpin(u, 100, 'g5sl3'); ok('三个不同 → 0', s3.result.kind === 'none' && s3.reward === 0);
   const s1b = C.slotSpin(u, 1000, 'g5sl1'); ok('同一操作不重复结算', s1b.duplicate === true);
-  ok('开放后游戏使用真实币币', C.S.users[u].coins === real0 + 3850 && C.simBal(u) === sim0);
+  ok('开放后游戏使用真实币币', C.S.users[u].coins === real0 + 400 && C.simBal(u) === sim0);
   C.setGameOpen(SUPER, 'slot', false); ok('未开放：普通玩家不能玩', throws(() => C.slotSpin(u, 100, 'g5t1'), 'GAME_CLOSED') === true);
   const sb0 = C.simBal(SUPER), sc0 = C.S.users[SUPER].coins, nb0 = C.S.games.notices.length; C.setRng(() => 0.1); C.slotSpin(SUPER, 1000, 'g5t2');
-  ok('未开放：Super Admin 用测试币币测试，不影响真实币币、不发通报', C.simBal(SUPER) === sb0 + 4000 && C.S.users[SUPER].coins === sc0 && C.S.games.notices.length === nb0);
+  ok('未开放：Super Admin 用测试币币测试，不影响真实币币、不发通报', C.simBal(SUPER) === sb0 + 500 && C.S.users[SUPER].coins === sc0 && C.S.games.notices.length === nb0);
   C.setGameOpen(SUPER, 'slot', true);
   // 克兔挖萝卜
   C.setRng(() => 0.999); const d1 = C.digCarrot(u, 10, 'g5cd1');

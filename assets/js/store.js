@@ -1335,7 +1335,7 @@
       treasure: { open: false, gemPrice: 100, luckyShare: 0.05,
         normalTpl: [{ zh: '🎉 恭喜「{name}」成功夺得「{gift}」，价值{value}币币！', en: '🎉 Congrats {name} on winning "{gift}", worth {value} coins!' }],
         luckyTpl: [{ zh: '🍀 离谱！「{name}」居然只用了{gems}颗克拉宝石，就抱走了价值{value}币币的「{gift}」！', en: '🍀 Unbelievable! {name} won "{gift}" worth {value} coins with just {gems} Carat Gem(s)!' }, { zh: '🐰 克兔都看傻了！「{name}」仅投入{gems}颗克拉宝石，就成功夺得价值{value}币币的「{gift}」！', en: '🐰 Ketu is stunned! {name} put in only {gems} Carat Gem(s) and won "{gift}" worth {value} coins!' }] },
-      slot: { open: false, bets: [100, 1000, 10000], mult: { three: 5, two: 0.5, none: 0 }, weights: { cara: 1, carao: 1, ketu: 1 } } // 【测试参数】符号权重，非正式概率
+      slot: { open: false, bets: [100, 1000, 10000], mult: { three: 1.5, two: 1, none: 0 }, weights: { cara: 1, carao: 1, ketu: 1 } } // 2026-11-27：两个相同 = 拿回本金；三个相同 = 1.5 倍
     };
   }
   function ensureGames() {
@@ -1532,8 +1532,9 @@
     if (S.meta.rm500) return false; S.meta.rm500 = true; const old = S.config.newUserRmCents; S.config.newUserRmCents = 50000; if (old >= 50000) return true;
     Object.values(S.users).forEach(u => { const es = S.ledger.filter(e => e.userId === u.id && e.wallet === 'rm'); if (es.length === 1 && es[0].cat === 'init') postEntry(u, 'rm', 50000 - old, 'init', { note: 'new_user_bonus_adjust' }); }); return true;
   }
+  function migrateSlotV2() { const G = ensureGames(); if (G.slotV2) return false; G.slotV2 = true; G.cfg.slot.mult = { three: 1.5, two: 1, none: 0 }; return true; }
   function migrateGamesLive() { const G = ensureGames(); if (G.liveV1) return false; G.liveV1 = true; G.cfg.dww.open = true; G.cfg.dww.chips = [100, 500, 1000, 5000]; delete G.cfg.dww.chipsPending; G.cfg.yyj.open = false; return true; } // 童话奇遇记正式开放（真币币）；星月奇遇做好但先关闭
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); return r5 || rm0 || ym || i5 || a || b || c || gl; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）

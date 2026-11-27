@@ -64,10 +64,12 @@
   function enqueue(job) { q.push(job); pending++; if (q.length === 1) next(); }
   function next() {
     const job = q[0]; if (!job) return;
+    const { resolve, reject } = job; delete job.resolve; delete job.reject;
     api('act', job).then(j => {
-      if (j.ok === false && j.code) say(errText({ code: j.code, extra: j.extra }));
+      if (j.ok === false && j.code) { if (reject) reject(Object.assign(new Error(j.code), { code: j.code, extra: j.extra })); else say(errText({ code: j.code, extra: j.extra })); }
+      else if (resolve) resolve(j.result);
       job.res = j;
-    }).catch(e => { say(errText(e)); job.res = null; }).finally(() => {
+    }).catch(e => { if (reject) reject(e); else say(errText(e)); job.res = null; }).finally(() => {
       q.shift(); pending--;
       if (!q.length) { // 所有动作都送出后，用服务器的最终结果
         if (job.res && job.res.state) apply(job.res); else pull();
@@ -102,6 +104,12 @@
     };
     const apr = C.addPwRequest;
     C.addPwRequest = (q0, note) => { if (!required) return apr(q0, note); fetch('/api/index?op=pwreq', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: q0, note }) }).catch(() => {}); return true; };
+  }
+
+  // 随机结果（盲盒、抽奖）：不在本机先开，直接用服务器开出的结果 → 自己和别人看到的一样
+  function remote(fn, ...args) {
+    if (!live) { try { return Promise.resolve(C[fn](...args)); } catch (e) { return Promise.reject(e); } }
+    return new Promise((resolve, reject) => enqueue({ fn, args: JSON.parse(JSON.stringify(args)), t: Date.now(), resolve, reject }));
   }
 
   /* ---------- 账号 ---------- */
@@ -177,5 +185,5 @@
   }
   if (sb) setTimeout(boot, 50);
 
-  G.CaratCloud = { on: !off, required, changePassword, signIn, signUp, signOut, pull, get live() { return live; }, get me() { return meId; } };
+  G.CaratCloud = { on: !off, required, changePassword, signIn, signUp, signOut, pull, remote, get live() { return live; }, get me() { return meId; } };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -600,15 +600,22 @@
   function playSound(g) { if (!g.sound || !soundOn()) return; Promise.resolve(window.ImgStore ? window.ImgStore.resolve(g.sound) : g.sound).then(src => { if (!src) return; const a = new Audio(src); a.volume = .8; return a.play(); }).catch(() => {}); }
   /* 线上：别人在我所在的房间送了有特效的礼物 → 我这边也播放（自己送的已经在本机播过） */
   const seenGift = {};
+  function markSeen(rid) { const msgs = (S().roomMsgs || {})[rid] || []; if (msgs.length) seenGift[rid] = msgs[msgs.length - 1].id; } // 自己送的不再重播
   function checkRemoteGifts() {
     const r = parse(); if (r.name !== 'room') return; const rid = r.arg; const msgs = (S().roomMsgs || {})[rid] || [];
     const last = msgs.length ? msgs[msgs.length - 1].id : null;
     if (!(rid in seenGift)) { seenGift[rid] = last; return; }
     if (seenGift[rid] === last) return;
     const i = msgs.findIndex(m => m.id === seenGift[rid]); const fresh = msgs.slice(i + 1); seenGift[rid] = last;
-    const done = new Set();
+    const done = new Set(); const boxes = {};
+    fresh.forEach(m => { // 盲盒：同一次送出的奖品合在一起，播放开盒动画
+      if (m.kind !== 'gift' || !m.box || m.uid === App.me || C.now() - m.at > 30000) return;
+      const k = m.uid + '|' + m.box + '|' + Math.floor(m.at / 3000); const b = boxes[k] = boxes[k] || [];
+      for (let n = 0; n < Math.min(m.qty || 1, 50); n++) b.push({ to: m.to, prize: m.giftId });
+    });
+    Object.keys(boxes).forEach(k => boxFx(boxes[k], user(k.split('|')[0])));
     fresh.forEach(m => {
-      if (m.kind !== 'gift' || m.uid === App.me || C.now() - m.at > 30000) return;
+      if (m.kind !== 'gift' || m.box || m.uid === App.me || C.now() - m.at > 30000) return;
       const g = gift(m.giftId); if (!g || !(g.anim && g.price >= (S().config.animMinPrice || 5200))) return;
       const k = m.uid + '|' + m.giftId + '|' + m.qty + '|' + Math.floor(m.at / 3000); if (done.has(k)) return; done.add(k);
       const fu = user(m.uid), tu = user(m.to); enqueueAnim(g, `${esc(fu ? fu.nickname : '')} → ${esc(tu ? tu.nickname : '')} ×${m.qty}`);
@@ -687,6 +694,14 @@
   act.sendGift = () => {
     const G0 = ui.gift; const g = gift(G0.giftId); const n = G0.tos.length; const q = qtyValid(G0);
     if (!q) return toast(I.errMsg({ code: 'BAD_QTY' }), 'err');
+    const CL = window.CaratCloud;
+    if (g.box && CL && CL.live) { // 盲盒：以服务器开出的奖品为准（同房间所有人看到同一个结果）
+      if (ui.giftBusy) return; ui.giftBusy = true;
+      CL.remote('sendGift', App.me, G0.tos.slice(), G0.giftId, q, G0.rid, rid(), G0.cat === 'bag')
+        .then(r => { if (r && r.draws && r.draws.length) { markSeen(G0.rid); closeAll(); boxFx(r.draws); } })
+        .catch(e => toast(I.errMsg(e), 'err')).finally(() => { ui.giftBusy = false; });
+      return;
+    }
     const ok = once(() => C.sendGift(App.me, G0.tos.slice(), G0.giftId, q, G0.rid, rid(), G0.cat === 'bag'));
     if (ok && ok.draws && ok.draws.length) { closeAll(); boxFx(ok.draws); return; }
     if (ok) {
@@ -775,7 +790,7 @@
    * ===================================================================== */
   const SW = 'assets/gifts/sweet/';
   function fxLayer() { let l = document.getElementById('fx-global'); if (!l) { l = document.createElement('div'); l.id = 'fx-global'; document.body.appendChild(l); } return l; }
-  function boxFx(draws) {
+  function boxFx(draws, sender) {
     const layer = fxLayer(); const box = gift('g_box_sweet');
     const prizes = draws.map(d => ({ to: d.to, g: gift(d.prize) }));
     const best = prizes.slice().sort((a, b) => b.g.price - a.g.price)[0];
@@ -788,7 +803,7 @@
       el.classList.add('revealed');
       el.innerHTML = `<div class="bo-reveal"><img class="bo-burst" src="${SW}fx_confetti.png" alt=""><img class="bo-prize" src="${best.g.art.slice(4)}" alt="">
         <b class="bo-name">${esc(T(best.g.name))}</b><span class="bo-val">${icon('diamond')} ${num(best.g.price)}</span>
-        <div class="bo-to">${L('送给 ', 'To ')}${esc(who(best.to))}${prizes.length > 1 ? L(` 等 ${prizes.length} 份`, ` + ${prizes.length - 1} more`) : ''}</div>
+        <div class="bo-to">${sender ? esc(sender.nickname) + ' ' : ''}${L('送给 ', 'To ')}${esc(who(best.to))}${prizes.length > 1 ? L(` 等 ${prizes.length} 份`, ` + ${prizes.length - 1} more`) : ''}</div>
         ${prizes.length > 1 ? `<div class="bo-list">${Object.keys(agg).map(k => `<span>${A.giftArt(gift(k).art, 30)}×${agg[k]}</span>`).join('')}</div>` : ''}
         ${best.g.fx === 'pendant' ? `<div class="bo-note">${L(`小兔会趴在 ${who(best.to)} 的头像上 60 秒`, `The bunny sits on ${who(best.to)}'s avatar for 60s`)}</div>` : ''}</div>`;
       setTimeout(() => {

@@ -643,6 +643,8 @@
     modal({ id: 'bagRes', cls: 'open-res', title: L(`开启 ${rec.count} 个`, `Opened ${rec.count}`), body: `<div class="or-grid">${list.map(({ g, n }, i) => `<div class="or-item" style="--d:${i * 90}ms">${A.giftArt(g.art, 64)}<b>${esc(T(g.name))}</b><span class="tiny">×${n} · ${icon('diamond')}${num(g.price)}</span></div>`).join('')}</div><p class="small muted center">${L('奖品已放入背包', 'Prizes added to your backpack')}</p>`, foot: `<button class="btn block" data-a="closeModal">${L('好的', 'OK')}</button>` });
   }
   function doOpen(id, n) {
+    const CL = window.CaratCloud;
+    if (CL && CL.live) { if (ui.boxBusy) return; ui.boxBusy = true; CL.remote('openBox', App.me, id, n, rid()).then(rec => { if (rec && !rec.duplicate) { refreshBag(); showOpenResult(rec); } }).catch(e => App.toast(I.errMsg(e), 'err')).finally(() => { ui.boxBusy = false; }); return; }
     const rec = once(() => C.openBox(App.me, id, n, rid())); if (!rec || rec.duplicate) return;
     refreshBag(); showOpenResult(rec);
   }
