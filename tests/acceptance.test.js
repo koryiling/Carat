@@ -349,7 +349,7 @@ console.log('\n[五大游戏：测试币币环境]');
   ok('未开放：Super Admin 用测试币币测试，不影响真实币币、不发通报', C.simBal(SUPER) === sb0 + 500 && C.S.users[SUPER].coins === sc0 && C.S.games.notices.length === nb0);
   C.setGameOpen(SUPER, 'slot', true);
   // 克兔挖萝卜
-  C.setRng(() => 0.999); const d1 = C.digCarrot(u, 10, 'g5cd1');
+  C.setRng(() => 0.99999); const d1 = C.digCarrot(u, 10, 'g5cd1');
   ok('挖 10 次扣 1,000、奖励全部为币币并汇总', d1.cost === 1000 && d1.rewardType === 'coin' && Object.values(d1.gifts).reduce((a, b) => a + b, 0) === 10);
   ok('七彩萝卜 ≥5,000 → 全服横幅', C.S.broadcasts.some(b => b.kind === 'game' && b.game === 'carrot' && b.total >= 5000));
   C.tx(() => { C.S.games.carrot.harvest[u] = { pct: 95, day: C.mytDay(C.now()) - 1 }; }); ok('丰收值每日扣 10 个百分点', C.harvestOf(u).pct === 85);

@@ -1407,9 +1407,9 @@
         jackpot: { enabled: false, threshold: 0, total: 0 } }, // 全服大奖：释放门槛 / 数量待确认
       carrot: { open: false, prices: { 1: 100, 10: 1000, 100: 10000 },
         rewards: { c_normal: 20, c_jade: 50, c_emerald: 80, c_sakura: 120, c_star: 200, c_amethyst: 400, c_gold: 1000, c_diamond: 3000, c_rainbow: 8000 },
-        weights: { c_normal: 3600, c_jade: 2400, c_emerald: 1600, c_sakura: 1100, c_star: 700, c_amethyst: 380, c_gold: 160, c_diamond: 50, c_rainbow: 10 },
-        goldenWeights: { c_normal: 2600, c_jade: 2200, c_emerald: 1800, c_sakura: 1300, c_star: 900, c_amethyst: 600, c_gold: 400, c_diamond: 150, c_rainbow: 50 },
-        harvestPerDig: 1, decayPct: 10, chest: [[300, 60], [800, 25], [2000, 10], [6000, 4], [20000, 1]],
+        weights: { c_normal: 4700, c_jade: 2600, c_emerald: 1300, c_sakura: 700, c_star: 400, c_amethyst: 200, c_gold: 70, c_diamond: 25, c_rainbow: 5 }, // 普通田约 81%（含宝箱）
+        goldenWeights: { c_normal: 4037, c_jade: 2600, c_emerald: 1600, c_sakura: 900, c_star: 500, c_amethyst: 250, c_gold: 80, c_diamond: 25, c_rainbow: 8 }, // 黄金田约 92%（含宝箱）
+        harvestPerDig: 1, decayPct: 10, chest: [[200, 60], [500, 25], [1000, 10], [3000, 4], [10000, 1]],
         golden: { slots: ['00:00', '06:00', '12:00', '18:00'], minutes: 10 }, superHarvest: { enabled: false, chance: 0.002, mode: 'allNine' } }, // 超级大丰收：规则未确认，暂不启用
       treasure: { open: false, gemPrice: 100, luckyShare: 0.05,
         normalTpl: [{ zh: '🎉 恭喜「{name}」成功夺得「{gift}」，价值{value}币币！', en: '🎉 Congrats {name} on winning "{gift}", worth {value} coins!' }],
@@ -1673,6 +1673,7 @@
   }
   function migrateCarrotV2() { const G = ensureGames(); if (G.carrotV2) return false; G.carrotV2 = true; G.cfg.carrot.superHarvest.enabled = false; return true; } // 超级大丰收暂不启用
   function migrateSlotV2() { const G = ensureGames(); if (G.slotV2) return false; G.slotV2 = true; G.cfg.slot.mult = { three: 1.5, two: 1, none: 0 }; return true; }
+  function migrateCarrotV3() { const G = ensureGames(); if (G.carrotV3) return false; G.carrotV3 = true; const c = G.cfg.carrot; c.weights = { c_normal: 4700, c_jade: 2600, c_emerald: 1300, c_sakura: 700, c_star: 400, c_amethyst: 200, c_gold: 70, c_diamond: 25, c_rainbow: 5 }; c.goldenWeights = { c_normal: 4037, c_jade: 2600, c_emerald: 1600, c_sakura: 900, c_star: 500, c_amethyst: 250, c_gold: 80, c_diamond: 25, c_rainbow: 8 }; c.chest = [[200, 60], [500, 25], [1000, 10], [3000, 4], [10000, 1]]; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; } // 回报率调低：原本普通 124% / 黄金 223%（平台亏钱）→ 约 81% / 92%
   function migrateSlotV3() { const G = ensureGames(); if (G.slotV3) return false; G.slotV3 = true; G.cfg.slot.odds = { three: 0.10, two: 0.55 }; return true; } // 玩家长期约拿回 70%
   function migrateGamesLive() { const G = ensureGames(); if (G.liveV1) return false; G.liveV1 = true; G.cfg.dww.open = true; G.cfg.dww.chips = [100, 500, 1000, 5000]; delete G.cfg.dww.chipsPending; G.cfg.yyj.open = false; return true; } // 童话奇遇记正式开放（真币币）；星月奇遇做好但先关闭
   function migrateCollection() {
@@ -1683,7 +1684,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
