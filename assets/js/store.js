@@ -37,7 +37,9 @@
   const T0 = () => fixedT != null ? fixedT : Date.now() + skew;
   function withTime(ms, fn) { const p = fixedT; fixedT = ms; try { return fn(); } finally { fixedT = p; } }
   function now() { return seedClock != null ? seedClock : T0() + ((S && S.meta && S.meta.timeOffset) || 0); }
+  let evSalt = null, evCtr = 0; // 事件里生成的 id：只看「时间 + 事件编号」，每台设备都一样
   function uid(prefix) {
+    if (evSalt) return prefix + T0().toString(36).toUpperCase().slice(-6) + evSalt + (evCtr++).toString(36).toUpperCase();
     S.meta.seq = (S.meta.seq || 0) + 1;
     return prefix + T0().toString(36).toUpperCase().slice(-5) + S.meta.seq.toString(36).toUpperCase().padStart(4, '0');
   }
@@ -365,7 +367,7 @@
   /* ---------- users ---------- */
   /* 用户 ID：随机 5 位数、不重复、看不出注册先后；避开 11111、12345 这类易记号（可留作靓号） */
   const prettyId = n => { const d = String(n); return /^(d){3,}/.test(d) || /(d){3}$/.test(d) || '0123456789'.includes(d) || '9876543210'.includes(d) || /^(dd)/.test(d) && d[4] === d[0]; };
-  function nextUserId() { const used = new Set(Object.values(S.users).map(u => u.displayId)); for (let k = 0; k < 1000; k++) { const n = 10000 + Math.floor(Math.random() * 90000); if (!used.has(String(n)) && !prettyId(n)) return String(n); } throw new BizError('ID_EXHAUSTED'); }
+  function nextUserId() { const used = new Set(Object.values(S.users).map(u => u.displayId)); for (let k = 0; k < 1000; k++) { const n = 10000 + Math.floor(rng() * 90000); if (!used.has(String(n)) && !prettyId(n)) return String(n); } throw new BizError('ID_EXHAUSTED'); }
   function createUserRaw({ username, password, nickname }) {
     const id = 'U' + (Object.keys(S.users).length + 1).toString().padStart(4, '0');
     const u = { id, username, displayId: nextUserId(), pw: hashPw(password), nickname: nickname || username,
@@ -1182,7 +1184,7 @@
   function createCode(actor, cfg) {
     return tx(() => {
       need(actor, 'code.create');
-      const code = String(cfg.code || ('C' + Math.random().toString(36).slice(2, 8))).trim().toUpperCase(); if (!/^[A-Z0-9_-]{3,24}$/.test(code)) fail('BAD_CODE');
+      const code = String(cfg.code || ('C' + Math.floor(rng() * 2176782336).toString(36))).trim().toUpperCase(); if (!/^[A-Z0-9_-]{3,24}$/.test(code)) fail('BAD_CODE');
       if (S.redeemCodes.some(c => c.code === code)) fail('CODE_EXISTS');
       const rewards = (cfg.rewards || []).map(r => ({ type: r.type, itemId: r.itemId || null, amount: +r.amount || 0, days: r.days == null ? 0 : +r.days }));
       if (!rewards.length) fail('NO_REWARD'); rewards.forEach(checkReward);
@@ -1414,10 +1416,18 @@
   // 连续点的多笔下注合并成一次（list = [[人物, 金额], …]），整批同时判断是否还在下注时间
   /* 线上快速通道：下注先记在服务器的下注表，开奖时整轮一次结算（rows = [{uid, char, amount, test}]，按下注先后）
      余额不够的注（例如下注后把币币花在别处）按先后顺序自动作废，不扣款 */
-  function dwwSettleRound(no, rows) {
+  function dwwPeek(no) { // 只计算，不写入（服务器用来把结果放进结算事件）
+    const G = ensureGames(); if (G.dww.results[no]) return G.dww.results[no]; const c = G.cfg.dww; const r = dwwDraw ? dwwDraw(no) : seeded(no); const x = r(); let res;
+    if (x < c.special.all) res = { type: 'all', win: DWW_CHARS.map(ch => ch.id) };
+    else if (x < c.special.all + c.special.forest) res = { type: 'forest', win: DWW_CHARS.filter(ch => ch.series === 'forest').map(ch => ch.id) };
+    else if (x < c.special.all + c.special.forest + c.special.dream) res = { type: 'dream', win: DWW_CHARS.filter(ch => ch.series === 'dream').map(ch => ch.id) };
+    else res = { type: 'single', win: [pickW(c.weights, r)] };
+    res.cfgVer = G.cfg.ver; return res;
+  }
+  function dwwSettleRound(no, rows, given) {
     return tx(() => {
       const G = ensureGames(); if (G.dww.settled[no]) return false;
-      const res = dwwResult(no); if (!res) return false; G.dww.results[no] = res;
+      const res = given || dwwResult(no); if (!res) return false; G.dww.results[no] = res;
       const by = {}; (rows || []).forEach(r => { if (!S.users[r.uid] || !DWW_CHARS.some(x => x.id === r.char)) return; const k = r.uid + (r.test ? '|t' : ''); (by[k] = by[k] || { uid: r.uid, test: !!r.test, list: [] }).list.push({ charId: r.char, amount: +r.amount }); });
       Object.values(by).forEach(o => {
         gTest = o.test; const u = o.uid; let avail = gTest ? simBal(u) : S.users[u].coins; const ok = [];
@@ -1767,6 +1777,20 @@
   function ackPopup(userId) { return tx(() => { (S.popups[userId] || []).shift(); return true; }); }
   function readNotifs(userId, which) { return tx(() => { (S.notifications[userId] || []).forEach(n => { if (which === 'all' || (which === 'sys' && (n.type === 'system' || n.type === 'takedown')) || n.momentId === which) n.read = true; }); return true; }); }
   function openDm(a, b) { return tx(() => { const c = getOrCreateDm(a, b); convMeta(a, c.id).archived = false; return c.id; }); }
+  function digest() {
+    let h = 7; const add = str => { for (let i = 0; i < str.length; i++) h = (Math.imul(h, 31) + str.charCodeAt(i)) | 0; };
+    Object.keys(S.users).sort().forEach(k => { const u = S.users[k]; add(k + ':' + u.coins + ':' + u.rmCents + ':' + (u.giftSpent || 0) + ';'); });
+    (S.rooms || []).forEach(r => add(r.id + '=' + r.seats.map(x => x.uid || '-').join(',') + ';'));
+    return h;
+  }
+  // 事件重放入口：服务器与每台设备用同一个时间、同一个随机种子执行同一个动作 → 结果完全一样
+  function mulberry(a) { return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  function applyEvent(e) {
+    const prev = rng, ps = evSalt, pc = evCtr; rng = mulberry(e.seed || 1); evSalt = String(e.cid || e.seed || 'x').replace(/[^A-Za-z0-9]/g, '').slice(-5).toUpperCase(); evCtr = 0;
+    try { return withTime(e.t, () => tx(() => { if (e.me && S.users[e.me]) sweepExpired(e.me); return RAW[e.fn](...(e.args || [])); })); }
+    finally { rng = prev; evSalt = ps; evCtr = pc; }
+  }
+  function setStateQuiet(obj) { S = obj; const js = JSON.stringify(S); LS.setItem(KEY, js); lastRaw = js; } // 换成确认过的数据（不通知页面）
   function adminPatch(actor, perm, patch) { // 后台的批量修改：本机算出改动，服务器按权限套用
     return adminTx(actor, perm, s => { Object.keys(patch.top || {}).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed' || k === 'rooms') return; s[k] = patch.top[k]; });
       Object.keys(patch.items || {}).forEach(k => { const arr = s[k]; if (!Array.isArray(arr) || k === 'ledger') return; (patch.items[k] || []).forEach(it => { if (!it || !it.id) return; const i = arr.findIndex(x => x && x.id === it.id);
@@ -1792,7 +1816,7 @@
     });
   }
   G.CaratStore = {
-    get S() { return S; }, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
+    get S() { return S; }, setStateQuiet, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
@@ -1814,4 +1838,5 @@
     STICKERS, roomSticker, drawBox, setRng(fn) { rng = fn || Math.random; }, setDwwDraw, setDwwRemote,
     roomRole, roomSend, seatAction, setRoomAdmin, applyRoom, enterRoom, sumCat, anomalies, payReward
   };
+  const RAW = Object.assign({}, G.CaratStore);
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,5 +1,6 @@
 /* Carat 克拉岛 · 服务器（Vercel Function）
-   所有数据只有一份：存在 Supabase Postgres 的 carat_state 表里。
+   每个动作 = 一小笔「事件」（carat_events，按顺序编号）。服务器和每台设备都按同一顺序、同一时间、同一随机种子套用事件 → 大家看到的一模一样。
+   carat_state 只是快照（每 300 个事件存一次），用来让新打开的设备 / 新的服务器实例快速起步。
    每个动作都在服务器上用同一套规则（assets/js/store.js）执行，执行者一律取自登录身份，不能冒充别人。
    需要 Vercel 环境变量：DATABASE_URL（Supabase Transaction pooler 连接字符串） */
 const postgres = require('postgres');
@@ -11,7 +12,8 @@ const KEY = 'carat_v1_state';
 
 /* ---------- 规则引擎：在服务器上跑 store.js，localStorage 换成内存 ---------- */
 let cur = null;      // 当前状态 JSON 字符串
-let curV = -1;       // 当前状态版本
+let curV = -1;       // 当前已套用到的事件编号（快照编号 + 之后的事件）
+let snapV = -1;      // 最近一次快照的编号
 globalThis.localStorage = {
   getItem: k => (k === KEY ? cur : null),
   setItem: (k, v) => { if (k === KEY) cur = String(v); },
@@ -62,6 +64,10 @@ function init() {
     await db()`create index if not exists dww_bets_round on dww_bets (round, uid)`;
     await db()`alter table dww_bets enable row level security`;
     await db()`alter table carat_meta enable row level security`;
+    await db()`create table if not exists carat_events (seq bigserial primary key, ev text not null, at timestamptz not null default now())`;
+    await db()`alter table carat_events enable row level security`;
+    const [cnt] = await db()`select count(*)::int as n from carat_events`; // 第一次：事件编号接着快照的版本号
+    if (!cnt.n) { const [st] = await db()`select version from carat_state where id = 1`; if (st) await db()`select setval(pg_get_serial_sequence('carat_events', 'seq'), ${Math.max(1, +st.version)})`; }
     // 一次性全部清空（2026-11-27 应要求：删除所有账号与记录，重新开始）。只执行一次，执行过就记在 carat_meta
     // 童话奇遇记开奖密钥：只存在数据库，网页看不到，所以没人能预知结果
     let [sec] = await db()`select key from carat_meta where key like 'secret:%' order by at, key limit 1`;
@@ -72,6 +78,7 @@ function init() {
     if (!done) {
       await db().begin(async t => {
         await t`delete from carat_state`;
+        await t`delete from carat_events`;
         await t`delete from auth.users`; // 资料、钱包、账单、房间等旧表都随账号一起删除（on delete cascade）
         await t`insert into carat_meta (key) values (${WIPE_ID})`;
       });
@@ -85,53 +92,53 @@ function init() {
 let chain = Promise.resolve();
 function queue(fn) { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; }
 
-async function readState() {
-  return queue(async () => {
-    await init();
-    const [r] = await db()`select version from carat_state where id = 1`;
-    if (!r) return writeState(() => null, true);
-    if (+r.version !== curV) { const [d] = await db()`select version, data from carat_state where id = 1`; cur = d.data; curV = +d.version; C.load(); }
-    return null;
-  });
+async function loadSnapshot() {
+  let [r] = await db()`select version, data from carat_state where id = 1`;
+  if (!r) { cur = null; C.reset(); await db()`insert into carat_state (id, version, data) values (1, 0, ${cur}) on conflict (id) do nothing`; [r] = await db()`select version, data from carat_state where id = 1`; }
+  cur = r.data; curV = +r.version; snapV = curV; C.load();
 }
-async function writeState(fn, inQueue) {
-  const run = async () => {
-    await init();
+async function catchUp(runner) { // 套用快照之后的新事件
+  for (;;) {
+    const rows = await runner`select seq, ev from carat_events where seq > ${curV} order by seq limit 1000`;
+    rows.forEach(row => { try { C.applyEvent(JSON.parse(row.ev)); } catch (e) { console.warn('[replay]', row.seq, e.code || e.message); } curV = +row.seq; });
+    if (rows.length < 1000) return;
+  }
+}
+async function readState() {
+  return queue(async () => { await init(); try { if (curV < 0 || !cur) await loadSnapshot(); await catchUp(db()); } catch (e) { curV = -1; throw e; } return null; });
+}
+// 执行一个动作：锁住 → 补上别人的新事件 → 用服务器时间 / 随机种子执行 → 只记一小笔事件
+async function commit(fn, args, t, extra) {
+  return queue(async () => {
+    await init(); if (curV < 0 || !cur) await loadSnapshot();
     try {
-      return await db().begin(async t => {
-        let [r] = await t`select version from carat_state where id = 1 for update`;
-        if (!r) { cur = null; C.reset(); await t`insert into carat_state (id, version, data) values (1, 1, ${cur}) on conflict (id) do nothing`; curV = -1; [r] = await t`select version from carat_state where id = 1 for update`; }
-        if (+r.version !== curV) { const [d] = await t`select data from carat_state where id = 1`; cur = d.data; curV = +r.version; C.load(); }
-        const before = cur; const out = fn();
-        await externalizeImages(t);
-        if (cur !== before) { await t`update carat_state set version = ${curV + 1}, data = ${cur}, updated_at = now() where id = 1`; curV += 1; }
-        return out;
+      return await db().begin(async tx => {
+        await tx`select pg_advisory_xact_lock(4242)`;
+        await catchUp(tx);
+        const ev = Object.assign({ fn, args: args || [], t: t || Date.now(), seed: crypto.randomInt(1, 2147483646) }, extra || {});
+        const before = cur; const result = C.applyEvent(ev); // 规则不通过会直接抛出错误（不记事件）
+        if (cur === before) return { result, seq: curV };
+        const stored = Object.assign({}, ev); if (fn === 'resetUserPw') { stored.args = stored.args.slice(); stored.args[2] = '******'; } // 密码不进事件
+        const [row] = await tx`insert into carat_events (ev) values (${JSON.stringify(stored)}) returning seq`;
+        curV = +row.seq;
+        if (curV - snapV >= 300) { await tx`update carat_state set version = ${curV}, data = ${cur}, updated_at = now() where id = 1`; snapV = curV; } // 定期快照
+        return { result, seq: curV };
       });
-    } catch (e) { curV = -1; throw e; } // 出错时下次重新读数据库，避免内存和数据库不一致
-  };
-  return inQueue ? run() : queue(run);
+    } catch (e) { if (!(e instanceof C.BizError)) { curV = -1; cur = null; } throw e; } // 不是规则错误：下次重新载入，避免内存与数据库不一致
+  });
 }
 
 /* ---------- 图片：从共享数据里搬出去，单独存放，按需下载 ---------- */
 const IMG_RE = /^(img:)?data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/;
-async function externalizeImages(t) {
-  if (!cur || cur.indexOf('data:image') < 0) return false;
-  const S = JSON.parse(cur); let n = 0;
-  const walk = async o => {
-    for (const k of Object.keys(o)) {
-      const v = o[k];
-      if (typeof v === 'string') {
-        if (v.length < 200) continue; const m = v.match(IMG_RE); if (!m) continue;
-        const buf = Buffer.from(m[3], 'base64'); if (buf.length > 4 * 1024 * 1024) { o[k] = ''; continue; } // 太大的图片不保存
-        const id = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 24);
-        await t`insert into carat_img (id, mime, data) values (${id}, ${m[2]}, ${buf}) on conflict (id) do nothing`;
-        o[k] = (m[1] || '') + '/api/index?op=img&id=' + id; n++;
-      } else if (v && typeof v === 'object') await walk(v);
-    }
-  };
-  await walk(S);
-  if (n) { cur = JSON.stringify(S); C.load(); }
-  return n > 0;
+async function externArgs(v) {
+  if (typeof v === 'string') { if (v.length < 200) return v; const m = v.match(IMG_RE); if (!m) return v;
+    const buf = Buffer.from(m[3], 'base64'); if (buf.length > 4 * 1024 * 1024) return '';
+    const id = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 24);
+    await db()`insert into carat_img (id, mime, data) values (${id}, ${m[2]}, ${buf}) on conflict (id) do nothing`;
+    return (m[1] || '') + '/api/index?op=img&id=' + id; }
+  if (Array.isArray(v)) { const o = []; for (const x of v) o.push(await externArgs(x)); return o; }
+  if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = await externArgs(v[k]); return o; }
+  return v;
 }
 
 /* ---------- 登录身份（Supabase Auth） ---------- */
@@ -156,10 +163,8 @@ async function ensureUser(who) {
   if (id) return id;
   const meta = who.user.user_metadata || {}; const p = who.profile || {};
   const username = p.username || meta.username || String(who.user.email || '').split('@')[0];
-  return writeState(() => {
-    const ex = localIdOf(who.user.id); if (ex) return ex;
-    return C.upsertCloudUser({ id: who.user.id, username, nickname: p.nickname || meta.nickname || username, display_id: p.display_id, signature: p.signature, region: p.region, gender: p.gender, birthday: p.birthday, profile_done: p.profile_done, status: 'active' }, null, null);
-  });
+  const r = await commit('upsertCloudUser', [{ id: who.user.id, username, nickname: p.nickname || meta.nickname || username, display_id: p.display_id, signature: p.signature, region: p.region, gender: p.gender, birthday: p.birthday, profile_done: p.profile_done, status: 'active' }, null, null], Date.now());
+  return localIdOf(who.user.id) || r.result;
 }
 
 /* ---------- 发给每个人的数据：去掉密码、别人的私聊和隐私记录 ---------- */
@@ -198,7 +203,6 @@ async function tickGames() {
   const G = C.S && C.S.games; if (!G || !G.cfg || !G.cfg.dww || !G.dww) return;
   const rd = C.dwwRound(); const now = Date.now();
   // 旧方式留下的注（升级前）照旧结算
-  if (Object.keys(G.dww.bets).some(k => !G.dww.settled[k] && (+k < rd.no || (+k === rd.no && rd.phase !== 'bet')))) await writeState(() => C.dwwSync());
   const rounds = [];
   if (rd.phase !== 'bet' && now > rd.betEndsAt + 500 && !G.dww.settled[rd.no]) rounds.push(rd.no); // 本轮停止下注 0.5 秒后结算
   if (now - lastStraggler > 30000) { lastStraggler = now; // 补结算：之前没结算到的轮次
@@ -207,7 +211,8 @@ async function tickGames() {
     if (Math.random() < 0.1) await db()`delete from dww_bets where round < ${rd.no - 500}`; }
   for (const no of [...new Set(rounds)].sort((a, b) => a - b)) {
     const rows = await db()`select uid, char, amount, test from dww_bets where round = ${no} order by id`;
-    await writeState(() => C.dwwSettleRound(no, rows.map(r => ({ uid: r.uid, char: r.char, amount: +r.amount, test: r.test }))));
+    if (C.S.games.dww.settled[no]) continue;
+    await commit('dwwSettleRound', [no, rows.map(r => ({ uid: r.uid, char: r.char, amount: +r.amount, test: r.test })), C.dwwPeek(no)], Date.now()); // 开奖结果放进事件，大家套用同一个结果
   }
 }
 
@@ -219,7 +224,7 @@ async function sweepOffline() {
   const stale = new Set(rows.map(r => r.uid));
   const busy = Object.values(C.S.users).filter(u => stale.has(u.id) && (u.roomId || C.S.rooms.some(r => r.seats.some(s => s.uid === u.id))));
   if (!busy.length) return;
-  await writeState(() => { busy.forEach(u => { const rids = new Set([u.roomId, ...C.S.rooms.filter(r => r.seats.some(s => s.uid === u.id)).map(r => r.id)].filter(Boolean)); rids.forEach(rid => C.leaveRoom(u.id, rid)); }); });
+  for (const u of busy) { const rids = new Set([u.roomId, ...C.S.rooms.filter(r => r.seats.some(x => x.uid === u.id)).map(r => r.id)].filter(Boolean)); for (const rid of rids) await commit('leaveRoom', [u.id, rid], Date.now()); }
 }
 
 /* ---------- 童话奇遇记画面资料：倒数、我押了多少、余额、开奖、前三名 ---------- */
@@ -262,7 +267,7 @@ module.exports = async (req, res) => {
     }
     if (op === 'ping') { await readState(); return send(res, 200, { ok: true, m: maintAt(), b: BUILD, t: Date.now(), v: curV, users: Object.keys(C.S.users).length, wipedNow: wiped }); }
     if (op === 'pwreq' && req.method === 'POST') { // 忘记密码：不需要登录
-      const b = req.body || {}; await writeState(() => C.addPwRequest(String(b.username || '').slice(0, 30), String(b.note || '').slice(0, 200)));
+      const b = req.body || {}; await commit('addPwRequest', [String(b.username || '').slice(0, 30), String(b.note || '').slice(0, 200)], Date.now());
       return send(res, 200, { ok: true });
     }
     const who = await whoAmI(req);
@@ -277,7 +282,7 @@ module.exports = async (req, res) => {
     }
     if (op === 'leave' && req.method === 'POST') { // 关掉网页：马上离开房间
       await db()`update carat_seen set at = now() - interval '1 hour' where uid = ${me}`;
-      await readState(); const u = C.S.users[me]; if (u) await writeState(() => { const rids = new Set([u.roomId, ...C.S.rooms.filter(r => r.seats.some(s => s.uid === me)).map(r => r.id)].filter(Boolean)); rids.forEach(rid => C.leaveRoom(me, rid)); });
+      await readState(); const u = C.S.users[me]; if (u) { const rids = new Set([u.roomId, ...C.S.rooms.filter(r => r.seats.some(x => x.uid === me)).map(r => r.id)].filter(Boolean)); for (const rid of rids) await commit('leaveRoom', [me, rid], Date.now()); }
       return send(res, 200, { ok: true });
     }
     if (op === 'dwwbet' && req.method === 'POST') { // 下注：只在下注表加一行
@@ -297,6 +302,16 @@ module.exports = async (req, res) => {
       await readState(); await tickGames().catch(e => console.warn('[dww tick]', e.message));
       return send(res, 200, await dwwInfo(me, C.dwwRound()));
     }
+    if (op === 'ev') { // 拿新事件（很小）；太久没同步就请网页重新载入快照
+      await readState();
+      const since = +url.searchParams.get('since') || 0; if (since > curV) return send(res, 200, { reload: true, seq: curV, b: BUILD, t: Date.now(), m: maintAt() });
+      const rows = await db()`select seq, ev from carat_events where seq > ${since} and seq <= ${curV} order by seq limit 500`;
+      if (rows.length && +rows[0].seq !== since + 1) return send(res, 200, { reload: true, seq: curV, b: BUILD, t: Date.now(), m: maintAt() });
+      const am = C.adminAcct(me); const isAdm = !!(am && am.status === 'active'); // 管理员（隐私审查）看得到内容
+      const evs = rows.map(r => { const e = JSON.parse(r.ev); e.seq = +r.seq; if (e.fn === 'sendDm' && e.args && e.args[0] !== me && e.args[1] !== me && !isAdm) { e.args = e.args.slice(); e.args[2] = ''; e.args[3] = null; } return e; });
+      const last = rows.length ? +rows[rows.length - 1].seq : since;
+      return send(res, 200, { ok: true, evs, seq: last, more: last < curV, dg: last === curV ? C.digest() : null, b: BUILD, t: Date.now(), m: maintAt() });
+    }
     if (op === 'state') {
       await readState(); await tickGames(); await sweepOffline().catch(e => console.warn('[sweep]', e.message));
       const v = +url.searchParams.get('v');
@@ -309,13 +324,14 @@ module.exports = async (req, res) => {
       const idx = ACT[fn]; if (idx >= 0) args[idx] = me; // 执行者 = 登录的人
       // 游戏一律用服务器时间（防止改本机时钟在开奖后下注）；其他动作允许少许误差，好让双方生成相同的 id
       let t = +b.t || Date.now(); if (GAME_FNS.has(fn) || Math.abs(t - Date.now()) > 10000) t = Date.now();
-      let result, err = null;
-      try {
-        result = await writeState(() => C.withTime(t, () => { C.sweepExpired(me); return C[fn](...args); })); // 顺便检查到期道具
-      } catch (e) { if (e instanceof C.BizError) err = { code: e.code, extra: e.extra }; else throw e; }
-      if (!err && fn === 'resetUserPw') { const tu = C.S.users[args[1]]; if (tu && tu.cloudId && args[2]) await setCloudPassword(tu.cloudId, String(args[2])); }
-      await readState(); await tickGames();
-      return send(res, 200, null, stateResp(me, err ? `"ok":false,"code":${JSON.stringify(err.code)},"extra":${JSON.stringify(err.extra === undefined ? null : err.extra)}` : `"ok":true,"result":${JSON.stringify(result === undefined ? null : result)}`));
+      const pw = fn === 'resetUserPw' ? String(args[2] || '') : null;
+      const cleanArgs = await externArgs(args); // 图片先存好，事件里只放链接
+      let out, err = null;
+      try { out = await commit(fn, cleanArgs, t, { me, cid: String(b.cid || '').slice(0, 40) || undefined }); } // 顺便检查到期道具（me）
+      catch (e) { if (e instanceof C.BizError) err = { code: e.code, extra: e.extra }; else throw e; }
+      if (!err && pw) { const tu = C.S.users[args[1]]; if (tu && tu.cloudId) await setCloudPassword(tu.cloudId, pw); }
+      tickGames().catch(() => {});
+      return send(res, 200, err ? { ok: false, code: err.code, extra: err.extra === undefined ? null : err.extra, seq: curV, b: BUILD, t: Date.now() } : { ok: true, result: out.result === undefined ? null : out.result, seq: out.seq, b: BUILD, t: Date.now() });
     }
     return send(res, 404, { ok: false, code: 'NOT_FOUND' });
   } catch (e) {

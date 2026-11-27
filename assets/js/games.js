@@ -115,6 +115,7 @@
         .catch(e => { pend[id] -= chip; toast(I.errMsg(e), 'err'); renderGame(); });
       return;
     }
+    if (CL && CL.live) { dwwRefresh(true); return toast(L('正在载入，请稍等一下再下注', 'Loading — try again in a moment')); }
     const r = guard(() => C.dwwBet(App.me, el.dataset.id, chip, rid())); if (r) renderGame(); // 不用防连点：点几次下几次
     if (r) plus(el.dataset.id, chip);
   };

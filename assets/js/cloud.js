@@ -24,7 +24,7 @@
   }
 
   /* ---------- 服务器 ---------- */
-  let ver = 0, meId = null, live = false; const skewS = []; let build = null, updShown = false;
+  let meId = null, live = false; const skewS = []; let build = null, updShown = false;
   // 平台更新后：自动换成新版本（保留登录，不用重新登录）
   function updated() {
     if (updShown || !live) return; updShown = true;
@@ -57,95 +57,102 @@
     if (r.status >= 400 && !j.state) throw err(j.code === 'NO_DATABASE_URL' ? 'CLOUD' : (j.code || 'CLOUD'), j.code === 'NO_DATABASE_URL' ? '服务器还没设置 DATABASE_URL' : (j.message || j.code));
     return j;
   }
-  // 用服务器的数据整份替换本机（在线状态叠加上去）
-  function apply(j) {
-    if (!j || !j.state) return;
-    if (j.v < ver) return; ver = j.v; meId = j.me;
-    overlayPresence(j.state);
-    try { C.replaceState(j.state); } catch (e) { console.warn('[cloud] apply', e); } // 只写一次、通知页面重新渲染
+  /* ---------- 同步：确认过的数据（canon）+ 自己还没被确认的动作（pend） ----------
+     服务器给每个动作一个编号（事件）。每台设备按编号顺序套用同样的事件 → 大家看到的一样。
+     自己的动作先显示（不用等），服务器的事件回来后，以服务器为准。 */
+  let canon = null; let cseq = 0; const pend = []; let cidN = 0;
+  const newCid = () => 'c' + Date.now().toString(36) + (cidN++).toString(36) + Math.random().toString(36).slice(2, 5);
+  function show() { // 显示的数据 = 确认过的 + 自己还没确认的动作
+    if (canon == null) return;
+    C.setStateQuiet(JSON.parse(canon));
+    for (let i = 0; i < pend.length; i++) { const p = pend[i]; if (p.remote) continue; try { C.applyEvent(p.ev); } catch (e) { pend.splice(i--, 1); } }
+    overlayPresence(C.S); C.replaceState(C.S); // 通知页面重画一次
   }
-  let pulling = null;
-  let pullTm = 0;
-  function pullSoon() { if (pullTm) return; pullTm = setTimeout(() => { pullTm = 0; pull(); }, 500); } // 多人同时操作时合并成一次
-  function pull() {
-    if (!sb || !live) return Promise.resolve();
-    if (pending) { again = true; return Promise.resolve(); }
-    if (!pulling) pulling = api('state', null, '&v=' + ver).then(j => { if (!j.same && !pending) apply(j); }).catch(e => console.warn('[cloud] pull', e.message)).finally(() => { pulling = null; });
-    return pulling;
+  function loadState(j) { if (!j || !j.state) return; canon = JSON.stringify(j.state); cseq = j.v; meId = j.me; show(); }
+  function applyEvents(evs, dg) {
+    if (!evs.length && dg == null) return;
+    C.setStateQuiet(JSON.parse(canon)); let bad = false;
+    evs.forEach(e => { try { C.applyEvent(e); } catch (x) { bad = true; console.warn('[sync] replay', e.seq, x.code || x.message); } cseq = e.seq; if (e.cid) { const i = pend.findIndex(p => p.cid === e.cid); if (i >= 0) pend.splice(i, 1); } });
+    canon = C.rawState();
+    if (bad || (dg != null && C.digest() !== dg)) { console.warn('[sync] 校对码不一致，重新同步'); return resync(); }
+    show();
   }
+  let pulling = false, again = false, pullTm = 0;
+  function pullSoon() { if (pullTm) return; pullTm = setTimeout(() => { pullTm = 0; pull(); }, 250); } // 多人同时操作时合并成一次
+  async function pull() {
+    if (!sb || !live || canon == null) return;
+    if (pulling) { again = true; return; } pulling = true;
+    try {
+      for (let n = 0; n < 20; n++) {
+        const j = await api('ev', null, '&since=' + cseq);
+        if (j.reload) { await resync(); break; }
+        applyEvents(j.evs || [], j.dg);
+        if (!j.more) break;
+      }
+    } catch (e) { console.warn('[sync] pull', e.message); }
+    finally { pulling = false; if (again) { again = false; pull(); } }
+  }
+  async function resync() { try { const j = await api('state', null, '&v=0'); loadState(j); } catch (e) { console.warn('[sync] resync', e.message); } }
 
-  /* ---------- 所有动作：本机先跑，再交给服务器 ---------- */
+  /* ---------- 所有动作：本机先显示，再交给服务器（按顺序） ---------- */
   const ACTS = ['completeProfile', 'updateProfile', 'recharge', 'rechargePack', 'withdraw', 'sendGift', 'buyMall', 'equip', 'unequip', 'redeem', 'adminAdjust', 'settleGuild',
     'applyGuildCreate', 'applyGuildJoin', 'reviewGuildJoin', 'requestGuildExit', 'reviewGuildExit', 'setGuildRole', 'claimTask', 'toggleFollow', 'toggleBlock', 'togglePinUser',
     'sendDm', 'setConv', 'deleteConvs', 'postMoment', 'deleteMoment', 'reactMoment', 'commentMoment', 'report', 'roomStep', 'setFanMedalName', 'applyRoom', 'saveAdmin',
     'setAdminStatus', 'walletOp', 'takedownMoment', 'dismissReport', 'reviewRoomApp', 'createOfficialRoom', 'setRoomStatus', 'adminSetRoomAdmin', 'assignRoomToGuild',
     'dissolveGuild', 'updateGuildProfile', 'saveGift', 'setGiftListed', 'saveMallItem', 'setMallListed', 'setCodeActive', 'createCode', 'setUserStatus', 'resetUserPw',
-    'deleteUserPw', 'reviewGuildApp', 'guildRemoveMember', 'privacyLog', 'openBox', 'dwwBet', 'yyjBuy', 'yyjUse', 'yyjSynth', 'digCarrot', 'openCarrotChest', 'buyGems',
+    'deleteUserPw', 'reviewGuildApp', 'guildRemoveMember', 'privacyLog', 'openBox', 'yyjBuy', 'yyjUse', 'yyjSynth', 'digCarrot', 'openCarrotChest', 'buyGems',
     'joinTreasure', 'slotSpin', 'setGameOpen', 'saveTreasureItem', 'setSim', 'setGameConfig', 'setGameStatus', 'gameBagSend', 'logMomentView', 'logProfileVisit',
-    'enterRoom', 'leaveRoom', 'roomEnterMsg', 'ackPopup', 'readNotifs', 'openDm', 'reverse', 'roomSend', 'roomSticker', 'seatAction', 'setRoomAdmin', 'clearHeart',
-    'processAutoExits', 'dwwSync', 'trSweep'];
-  const q = []; let pending = 0; let again = false;
-  function enqueue(job) {
-    // 童话奇遇记：还没送出的下注合并成一笔（快速连点也只送一次，赶得上下注时间）
-    if (job.fn === 'dwwBet') {
-      const bet = [job.args[1], job.args[2]]; const last = q.length > 1 ? q[q.length - 1] : null;
-      if (last && last.fn === 'dwwBets' && !last.resolve) { last.args[1].push(bet); return; }
-      job = { fn: 'dwwBets', args: [job.args[0], [bet], 'qb' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)], t: job.t };
-    }
-    q.push(job); pending++; if (q.length === 1) next();
+    'enterRoom', 'leaveRoom', 'roomEnterMsg', 'ackPopup', 'readNotifs', 'openDm', 'reverse', 'roomSend', 'roomSticker', 'seatAction', 'setRoomAdmin', 'clearHeart', 'processAutoExits'];
+  const q = []; let sending = false;
+  function enqueue(p) { q.push(p); if (!sending) next(); }
+  async function next() {
+    const p = q.shift(); if (!p) { sending = false; return; } sending = true;
+    try {
+      const j = await api('act', { fn: p.ev.fn, args: p.ev.args, t: p.ev.t, cid: p.cid });
+      if (j.ok === false) { const e = Object.assign(new Error(j.code), { code: j.code, extra: j.extra }); drop(p); if (p.reject) p.reject(e); else say(errText(e)); }
+      else { if (p.resolve) p.resolve(j.result); notifyOthers(); }
+    } catch (e) { drop(p); if (p.reject) p.reject(e); else say(errText(e)); }
+    pull(); next();
   }
-  function next() {
-    const job = q[0]; if (!job) return;
-    const { resolve, reject } = job; delete job.resolve; delete job.reject;
-    api('act', job).then(j => {
-      if (j.ok === false && j.code) { if (reject) reject(Object.assign(new Error(j.code), { code: j.code, extra: j.extra })); else say(errText({ code: j.code, extra: j.extra })); }
-      else if (resolve) resolve(j.result);
-      job.res = j;
-    }).catch(e => { if (reject) reject(e); else say(errText(e)); job.res = null; }).finally(() => {
-      q.shift(); pending--;
-      if (!q.length) { // 所有动作都送出后，用服务器的最终结果
-        if (job.res && job.res.state) apply(job.res); else pull();
-        notifyOthers();
-        if (again) { again = false; pull(); }
-      }
-      next();
-    });
-  }
+  function drop(p) { const i = pend.indexOf(p); if (i >= 0) { pend.splice(i, 1); show(); } } // 服务器拒绝：拿掉、画面改回来
+  const syncedNow = () => Date.now() + (skewS.length ? skewS.slice().sort((a, b) => a - b)[skewS.length >> 1] || 0 : 0);
   if (sb && C) {
     ACTS.forEach(fn => {
       const orig = C[fn]; if (typeof orig !== 'function') return;
       C[fn] = (...args) => {
-        if (!live) return orig(...args);
-        const t = Date.now() + (skewS.length ? skewS[skewS.length >> 1] || 0 : 0);
-        const r = C.withTime(t, () => orig(...args)); // 出错会直接提示，不会送服务器
-        enqueue({ fn, args: JSON.parse(JSON.stringify(args === undefined ? [] : args)), t });
+        if (!live || canon == null) return orig(...args);
+        const p = { cid: newCid(), ev: { fn, args: JSON.parse(JSON.stringify(args === undefined ? [] : args)), t: syncedNow(), seed: 1 + Math.floor(Math.random() * 2e9), me: meId } };
+        p.ev.cid = p.cid;
+        const r = C.applyEvent(p.ev); // 规则不通过会直接提示，不会送出
+        pend.push(p); enqueue(p);
         return r;
       };
     });
     // 后台批量修改（adminTx 里是一段程序，不能直接送出）：比较前后差异，送出改动
     const atx = C.adminTx;
     C.adminTx = (actor, perm, fn) => {
-      if (!live) return atx(actor, perm, fn);
+      if (!live || canon == null) return atx(actor, perm, fn);
       const before = JSON.parse(C.rawState() || '{}');
       const r = atx(actor, perm, fn);
-      const after = C.S; const patch = { top: {}, users: {} };
-      patch.items = {};
+      const after = C.S; const patch = { top: {}, users: {}, items: {} };
       Object.keys(after).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed' || k === 'audit') return; if (JSON.stringify(after[k]) === JSON.stringify(before[k])) return;
         const a = after[k], b = before[k];
-        if (Array.isArray(a) && Array.isArray(b) && a.every(x => x && x.id)) { const bm = {}; b.forEach(x => { if (x && x.id) bm[x.id] = JSON.stringify(x); }); patch.items[k] = a.filter(x => bm[x.id] !== JSON.stringify(x)); } // 只送改动的那几项
+        if (Array.isArray(a) && Array.isArray(b) && a.every(x => x && x.id)) { const bm = {}; b.forEach(x => { if (x && x.id) bm[x.id] = JSON.stringify(x); }); patch.items[k] = a.filter(x => bm[x.id] !== JSON.stringify(x)); }
         else patch.top[k] = a; });
       Object.keys(after.users).forEach(id => { if (JSON.stringify(after.users[id]) !== JSON.stringify((before.users || {})[id])) patch.users[id] = after.users[id]; });
-      if (Object.keys(patch.top).length || Object.keys(patch.users).length || Object.keys(patch.items).length) enqueue({ fn: 'adminPatch', args: [actor, perm, JSON.parse(JSON.stringify(patch))], t: Date.now() });
+      if (Object.keys(patch.top).length || Object.keys(patch.users).length || Object.keys(patch.items).length) {
+        const p = { cid: newCid(), ev: { fn: 'adminPatch', args: [actor, perm, JSON.parse(JSON.stringify(patch))], t: syncedNow(), seed: 1, me: meId } }; p.ev.cid = p.cid; pend.push(p); enqueue(p);
+      }
       return r;
     };
     const apr = C.addPwRequest;
     C.addPwRequest = (q0, note) => { if (!required) return apr(q0, note); fetch('/api/index?op=pwreq', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: q0, note }) }).catch(() => {}); return true; };
   }
 
-  // 随机结果（盲盒、抽奖）：不在本机先开，直接用服务器开出的结果 → 自己和别人看到的一样
+  // 随机结果（盲盒、抽奖、老虎机）：不在本机先开，直接用服务器开出的结果 → 自己和别人看到的一样
   function remote(fn, ...args) {
-    if (!live) { try { return Promise.resolve(C[fn](...args)); } catch (e) { return Promise.reject(e); } }
-    return new Promise((resolve, reject) => enqueue({ fn, args: JSON.parse(JSON.stringify(args)), t: Date.now(), resolve, reject }));
+    if (!live || canon == null) { try { return Promise.resolve(C[fn](...args)); } catch (e) { return Promise.reject(e); } }
+    return new Promise((resolve, reject) => { const p = { cid: newCid(), remote: true, ev: { fn, args: JSON.parse(JSON.stringify(args)), t: syncedNow(), me: meId } }; p.ev.cid = p.cid; p.resolve = r => { pull(); resolve(r); }; p.reject = reject; enqueue(p); });
   }
 
   /* ---------- 童话奇遇记快速通道 ---------- */
@@ -162,8 +169,8 @@
 
   /* ---------- 账号 ---------- */
   async function connect() { // 登录后：从服务器拿数据，返回我在数据里的 id
-    live = true; ver = 0; C.setDwwRemote(true); // 游戏开奖结果只用服务器的
-    try { const j = await api('state', null, '&v=0'); apply(j); startRealtime(); for (let i = 0; i < 3; i++) await api('ping').catch(() => {}); return j.me; }
+    live = true; canon = null; cseq = 0; pend.length = 0; C.setDwwRemote(true); // 游戏开奖结果只用服务器的
+    try { const j = await api('state', null, '&v=0'); loadState(j); startRealtime(); for (let i = 0; i < 3; i++) await api('ping').catch(() => {}); return j.me; }
     catch (e) { live = false; throw e; }
   }
   async function signIn(q0, pw) {
@@ -183,11 +190,11 @@
     return connect();
   }
   async function changePassword(pw) { const r = await sb.auth.updateUser({ password: pw }); if (r.error) throw wrap(r.error); return true; }
-  async function signOut() { live = false; C.setDwwRemote(false); stopRealtime(); if (sb) await sb.auth.signOut(); }
+  async function signOut() { live = false; canon = null; pend.length = 0; C.setDwwRemote(false); stopRealtime(); if (sb) await sb.auth.signOut(); }
 
   /* ---------- 实时：有人动了数据 → 通知大家；在线名单 ---------- */
   let chan = null, pres = null, myCloud = null; let presMap = {};
-  function notifyOthers() { if (chan) chan.send({ type: 'broadcast', event: 'v', payload: { v: ver } }).catch(() => {}); }
+  function notifyOthers() { if (chan) chan.send({ type: 'broadcast', event: 'v', payload: { v: cseq + 1 } }).catch(() => {}); }
   function overlayPresence(S) { // 在线名单叠加到数据上（不另外存一次）
     if (!myCloud || !S || !S.users) return false; let ch = false;
     Object.values(S.users).forEach(u => { if (!u.cloudId || u.id === meId) return; const on = Object.prototype.hasOwnProperty.call(presMap, u.cloudId); const r = on ? presMap[u.cloudId] || null : null; if (u.online !== on || (u.roomId || null) !== r) { u.online = on; u.roomId = r; ch = true; } });
@@ -198,13 +205,13 @@
   async function startRealtime() {
     const { data } = await sb.auth.getSession(); const s = data && data.session; if (!s) return;
     myCloud = s.user.id;
-    if (!chan) chan = sb.channel('carat-sync').on('broadcast', { event: 'v' }, m => { if (m.payload && m.payload.v > ver) pullSoon(); }).subscribe();
+    if (!chan) chan = sb.channel('carat-sync').on('broadcast', { event: 'v' }, m => { if (m.payload && m.payload.v > cseq) pullSoon(); }).subscribe();
     if (!pres) {
       pres = sb.channel('online', { config: { presence: { key: myCloud } } });
       pres.on('presence', { event: 'sync' }, () => {
         const st = pres.presenceState(); presMap = {};
         Object.keys(st).forEach(k => { const metas = st[k] || []; const m = metas[metas.length - 1] || {}; presMap[k] = m.r || null; });
-        if (overlayPresence(C.S)) C.replaceState(C.S);
+        if (canon != null && overlayPresence(C.S)) C.replaceState(C.S);
       }).subscribe(status => { if (status === 'SUBSCRIBED') { lastTracked = undefined; trackRoom(); } });
     }
   }
@@ -213,7 +220,7 @@
     C.subscribe(() => setTimeout(trackRoom, 50));
     G.addEventListener('hashchange', () => setTimeout(trackRoom, 200));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pull(); });
-    setInterval(pull, 15000); // 保底：每 15 秒对一次
+    setInterval(pull, 10000); // 保底：每 10 秒对一次（只拿新事件，很小）
     setInterval(() => { if (live) api('ping').catch(() => {}); }, 30000); // 每 30 秒跟服务器对时
     // 心跳：每 20 秒告诉服务器「我还在线、在哪个房间」；超过 75 秒没心跳会被移出房间
     const hb = () => { if (!live || !meId || !C.S.users[meId]) return; api('hb', { room: C.S.users[meId].roomId || null }).catch(() => {}); };
