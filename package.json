@@ -1,0 +1,9 @@
+{
+  "name": "carat-island",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Carat 克拉岛 — static app + one Vercel function (api/index.js) holding the shared state in Supabase Postgres",
+  "dependencies": {
+    "postgres": "^3.4.5"
+  }
+}

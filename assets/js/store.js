@@ -24,10 +24,13 @@
 
   /* ---------- utilities ---------- */
   const clone = o => JSON.parse(JSON.stringify(o));
-  function now() { return seedClock != null ? seedClock : Date.now() + ((S && S.meta && S.meta.timeOffset) || 0); }
+  let fixedT = null; // 服务器与本机用同一个时间戳执行同一动作 → 生成相同的 id
+  const T0 = () => fixedT != null ? fixedT : Date.now();
+  function withTime(ms, fn) { const p = fixedT; fixedT = ms; try { return fn(); } finally { fixedT = p; } }
+  function now() { return seedClock != null ? seedClock : T0() + ((S && S.meta && S.meta.timeOffset) || 0); }
   function uid(prefix) {
     S.meta.seq = (S.meta.seq || 0) + 1;
-    return prefix + Date.now().toString(36).toUpperCase().slice(-5) + S.meta.seq.toString(36).toUpperCase().padStart(4, '0');
+    return prefix + T0().toString(36).toUpperCase().slice(-5) + S.meta.seq.toString(36).toUpperCase().padStart(4, '0');
   }
   function hashPw(pw) { // ⚠ 原型简易哈希，仅防止明文显示；生产必须使用 bcrypt/argon2 于服务端
     let h = 5381; for (let i = 0; i < pw.length; i++) h = ((h << 5) + h + pw.charCodeAt(i)) >>> 0;
@@ -1039,7 +1042,7 @@
   /* 房间：开厅审核（拒绝须原因）、官方开厅 / 关厅（关厅须原因）、任免房管（遵守公会范围） */
   function guildActive(gid) { const g = gid && S.guilds.find(x => x.id === gid); return g && g.status === 'active' ? g : null; }
   function makeRoom(name, owner, guildId) {
-    const n = S.rooms.length; const room = { id: 'R' + (n + 1) + Date.now().toString(36).slice(-3), displayId: String(100500 + n * 7), name: { zh: name, en: name }, tags: ['chat'], owner, guildId: guildId || null, cover: n % 6, cat: 'rec', admins: [], seats: Array.from({ length: 9 }, () => ({ uid: null, locked: false, muted: false })), notice: { zh: '欢迎来到新房间 ♡', en: 'Welcome to the new room ♡' }, createdAt: now(), status: 'open', hot: 0 };
+    const n = S.rooms.length; const room = { id: 'R' + (n + 1) + T0().toString(36).slice(-3), displayId: String(100500 + n * 7), name: { zh: name, en: name }, tags: ['chat'], owner, guildId: guildId || null, cover: n % 6, cat: 'rec', admins: [], seats: Array.from({ length: 9 }, () => ({ uid: null, locked: false, muted: false })), notice: { zh: '欢迎来到新房间 ♡', en: 'Welcome to the new room ♡' }, createdAt: now(), status: 'open', hot: 0 };
     room.seats[0].uid = owner; S.rooms.push(room); S.roomMsgs[room.id] = []; grantBadge(owner, 'b_owner'); return room;
   }
   function reviewRoomApp(actor, appId, approve, reason) {
@@ -1115,7 +1118,7 @@
       if (data.sound) need(actor, 'upload.sound');
       if (!(data.zh || '').trim()) fail('EMPTY'); const price = +data.price; if (!isInt(price) || price < 1) fail('NOT_INTEGER');
       if (!existing && !data.art) fail('IMAGE_REQUIRED');
-      const g = existing || { id: 'g_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), listed: false, createdAt: now() };
+      const g = existing || { id: 'g_' + T0().toString(36) + (S.meta.seq = (S.meta.seq || 0) + 1).toString(36), listed: false, createdAt: now() };
       Object.assign(g, { name: { zh: data.zh.trim(), en: (data.en || data.zh).trim() }, price, cat: data.cat || 'hot', broadcast: data.broadcast || { mode: 'none', min: 0 } });
       if (data.art) g.art = data.art; if (data.fx !== undefined) g.fx = data.fx || null; if (data.sound !== undefined) g.sound = data.sound || null;
       if (!existing) S.gifts.push(g);
@@ -1132,7 +1135,7 @@
       if (!(data.zh || '').trim()) fail('EMPTY'); if (!['voiceprint', 'frame', 'vehicle', 'entrance', 'bubble', 'taillight', 'card'].includes(data.cat)) fail('BAD_CAT');
       const prices = {}; ['d7', 'd30', 'perm'].forEach(d => { const p = +((data.prices || {})[d]); if (isInt(p) && p > 0) prices[d] = p; }); if (!Object.keys(prices).length) fail('NOT_INTEGER');
       if (!existing && !data.img) fail('IMAGE_REQUIRED');
-      const m = existing || { id: 'm_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), listed: false, createdAt: now() };
+      const m = existing || { id: 'm_' + T0().toString(36) + (S.meta.seq = (S.meta.seq || 0) + 1).toString(36), listed: false, createdAt: now() };
       Object.assign(m, { cat: data.cat, name: { zh: data.zh.trim(), en: (data.en || data.zh).trim() }, prices, color: data.color || '#C9A24B' }); if (data.img) m.img = data.img;
       if (data.listed != null) m.listed = !!data.listed;
       if (!existing) S.mall.push(m);
@@ -1202,7 +1205,7 @@
   function reviewGuildApp(actor, appId, approve, reason) {
     return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const a = S.guildApps.find(x => x.id === appId); if (!a || a.status !== 'pending') fail('NOT_FOUND');
       if (!approve && !(reason || '').trim()) fail('REASON_REQUIRED');
-      if (approve) { if (guildOf(a.uid)) fail('ALREADY_IN_GUILD'); const n = S.guilds.length + 1; const g = { id: 'G' + n + Date.now().toString(36).slice(-3), name: a.name, nameEn: a.name, displayId: String(520000 + n * 111), leader: a.uid, notice: { zh: '新公会成立啦 ♡', en: 'A new guild is born ♡' }, members: [{ uid: a.uid, role: 'leader', joinedAt: now() }], createdAt: now(), status: 'active' }; S.guilds.push(g); S.users[a.uid].guildId = g.id; grantBadge(a.uid, 'b_guild'); a.guildId = g.id; }
+      if (approve) { if (guildOf(a.uid)) fail('ALREADY_IN_GUILD'); const n = S.guilds.length + 1; const g = { id: 'G' + n + T0().toString(36).slice(-3), name: a.name, nameEn: a.name, displayId: String(520000 + n * 111), leader: a.uid, notice: { zh: '新公会成立啦 ♡', en: 'A new guild is born ♡' }, members: [{ uid: a.uid, role: 'leader', joinedAt: now() }], createdAt: now(), status: 'active' }; S.guilds.push(g); S.users[a.uid].guildId = g.id; grantBadge(a.uid, 'b_guild'); a.guildId = g.id; }
       a.status = approve ? 'approved' : 'rejected'; a.by = actor; a.rejectReason = approve ? '' : reason.trim();
       pushNotif(a.uid, { type: 'system', text: approve ? { zh: `公会「${a.name}」创建成功，你是会长！`, en: `Guild "${a.name}" created — you are the leader!` } : { zh: `公会创建申请未通过。原因：${reason.trim()}`, en: `Guild request declined. Reason: ${reason.trim()}` } });
       alog(actor, 'guilds', approve ? 'approve_guild' : 'reject_guild', appId, 'ok', { reason: approve ? '' : reason.trim() }); return true; });
@@ -1475,7 +1478,7 @@
   function setGameConfig(actor, game, obj, note) { return gameAdmin(actor, G => { if (!G.cfg[game] || !obj || typeof obj !== 'object') fail('BAD_CONFIG'); const before = JSON.stringify(G.cfg[game]); Object.keys(G.cfg[game]).forEach(k => { if (!(k in obj)) fail('BAD_CONFIG'); }); G.cfg[game] = JSON.parse(JSON.stringify(obj)); G.cfg.ver++; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before, after: JSON.stringify(obj), ver: G.cfg.ver, note: note || '', at: now() }); alog(actor, 'games', 'set_config', game, 'ok', { ver: G.cfg.ver, note }); return G.cfg.ver; }); }
   function setGameOpen(actor, game, open) { return gameAdmin(actor, G => { G.cfg[game].open = !!open; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before: String(!open), after: String(!!open), ver: G.cfg.ver, note: open ? 'open' : 'pause', at: now() }); alog(actor, 'games', open ? 'open_game' : 'pause_game', game, 'ok'); return true; }); }
   function saveTreasureItem(actor, d) { return gameAdmin(actor, G => { const v = +d.value; if (!isInt(v) || v < 100) fail('NOT_INTEGER'); if (!(d.endAt > d.startAt)) fail('BAD_TIME'); let it = d.id && G.treasure.items.find(x => x.id === d.id); let g;
-    if (!it) { const gid = 'g_tr_' + Date.now().toString(36); g = { id: gid, name: { zh: d.zh, en: d.en || d.zh }, price: v, cat: 'game', art: d.img ? 'img:' + d.img : 'asset:assets/games/treasure/' + gid + '.webp', kind: 'static', listed: false, gameOnly: true, simOnly: true, series: 'treasure', createdAt: now() }; S.gifts.push(g); it = { id: 'TR' + Date.now().toString(36), giftId: gid, createdAt: now() }; G.treasure.items.push(it); }
+    if (!it) { const gid = 'g_tr_' + T0().toString(36); g = { id: gid, name: { zh: d.zh, en: d.en || d.zh }, price: v, cat: 'game', art: d.img ? 'img:' + d.img : 'asset:assets/games/treasure/' + gid + '.webp', kind: 'static', listed: false, gameOnly: true, simOnly: true, series: 'treasure', createdAt: now() }; S.gifts.push(g); it = { id: 'TR' + Date.now().toString(36), giftId: gid, createdAt: now() }; G.treasure.items.push(it); }
     else { g = S.gifts.find(x => x.id === it.giftId); if (d.zh) g.name = { zh: d.zh, en: d.en || d.zh }; if (d.img) g.art = 'img:' + d.img; g.price = v; }
     Object.assign(it, { value: v, startAt: d.startAt, endAt: d.endAt, status: d.status || 'on' }); alog(actor, 'games', 'save_treasure', it.id, 'ok', { value: v, threshold: trThreshold(v) }); return it.id; }); }
   function setSim(actor, u, amount) { return gameAdmin(actor, G => { const d = amount - simBal(u); simPost(u, d, 'admin_set'); alog(actor, 'games', 'set_sim', u, 'ok', { after: amount }); return true; }); }
@@ -1665,6 +1668,17 @@
   function setPresence(map, meId) { // map: cloudId → roomId|null（在线名单）
     return tx(() => { Object.values(S.users).forEach(u => { if (!u.cloudId || u.id === meId) return; const on = Object.prototype.hasOwnProperty.call(map, u.cloudId); u.online = on; u.roomId = on ? (map[u.cloudId] || null) : null; }); return true; });
   }
+  /* 原本写在页面里的小动作 → 改为数据层函数（服务器可执行） */
+  function leaveRoom(userId, rid) { return tx(() => { const r = S.rooms.find(x => x.id === rid); if (r) r.seats.forEach(s => { if (s.uid === userId) s.uid = null; }); if (S.users[userId]) S.users[userId].roomId = null; return true; }); }
+  function roomEnterMsg(userId, rid, vehicle, entrance) { return tx(() => { const m = S.roomMsgs[rid]; if (!m) return false; m.push({ id: uid('RM'), kind: 'enter', uid: userId, at: now(), vehicle: vehicle || null, entrance: entrance || null }); if (m.length > 300) m.splice(0, m.length - 300); return true; }); }
+  function addPwRequest(q, note) { return tx(() => { const u = findUser(q); S.pwRequests.push({ id: uid('PW'), username: u ? u.username : String(q || '').slice(0, 30), note: String(note || '').slice(0, 200), status: 'pending', at: now() }); return true; }); }
+  function ackPopup(userId) { return tx(() => { (S.popups[userId] || []).shift(); return true; }); }
+  function readNotifs(userId, which) { return tx(() => { (S.notifications[userId] || []).forEach(n => { if (which === 'all' || (which === 'sys' && (n.type === 'system' || n.type === 'takedown')) || n.momentId === which) n.read = true; }); return true; }); }
+  function openDm(a, b) { return tx(() => { const c = getOrCreateDm(a, b); convMeta(a, c.id).archived = false; return c.id; }); }
+  function adminPatch(actor, perm, patch) { // 后台的批量修改：本机算出改动，服务器按权限套用
+    return adminTx(actor, perm, s => { Object.keys(patch.top || {}).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed') return; s[k] = patch.top[k]; });
+      Object.keys(patch.users || {}).forEach(id => { const old = s.users[id]; if (!old) return; const nu = patch.users[id]; nu.pw = old.pw; nu.cloudId = old.cloudId; nu.rmCents = old.rmCents; nu.coins = old.coins; s.users[id] = nu; }); return true; });
+  }
   function upsertCloudUser(p, adm, password) {
     return tx(() => {
       let u = Object.values(S.users).find(x => x.cloudId === p.id) || Object.values(S.users).find(x => x.username.toLowerCase() === String(p.username).toLowerCase());
@@ -1685,7 +1699,7 @@
   G.CaratStore = {
     get S() { return S; }, load, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
-    register, login, findUser, completeProfile, updateProfile, upsertCloudUser, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
+    register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,

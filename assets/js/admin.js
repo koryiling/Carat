@@ -108,7 +108,7 @@
     const CL = window.CaratCloud;
     const enter = id => { me = id; sessionStorage.setItem(AK, JSON.stringify({ uid: id, at: Date.now() })); ui.mod = 'dash'; ui.sub = {}; location.hash = ''; render(); };
     if (CL && CL.on) {
-      CL.signIn(u, p).then(r => { const id = guard(() => { C.upsertCloudUser(r.profile, r.admin, p); return C.adminLogin(u, p); }); if (id) enter(id); })
+      CL.signIn(u, p).then(id => { const a = C.adminAcct(id); if (!a) return toast(I.errMsg({ code: 'NOT_ADMIN' }), 'err'); if (a.status !== 'active') return toast(I.errMsg({ code: 'ADMIN_SUSPENDED' }), 'err'); enter(id); })
         .catch(e => toast(I.errMsg(e), 'err'));
       return;
     }

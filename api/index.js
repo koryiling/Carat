@@ -1,0 +1,180 @@
+/* Carat 克拉岛 · 服务器（Vercel Function）
+   所有数据只有一份：存在 Supabase Postgres 的 carat_state 表里。
+   每个动作都在服务器上用同一套规则（assets/js/store.js）执行，执行者一律取自登录身份，不能冒充别人。
+   需要 Vercel 环境变量：DATABASE_URL（Supabase Transaction pooler 连接字符串） */
+const postgres = require('postgres');
+
+const SUPA_URL = 'https://plkqudzorxqkoueiurix.supabase.co';
+const SUPA_KEY = 'sb_publishable_M81kgc9rsP47K3RYwDWbhQ_i3HXkAR8';
+const KEY = 'carat_v1_state';
+
+/* ---------- 规则引擎：在服务器上跑 store.js，localStorage 换成内存 ---------- */
+let cur = null;      // 当前状态 JSON 字符串
+let curV = -1;       // 当前状态版本
+globalThis.localStorage = {
+  getItem: k => (k === KEY ? cur : null),
+  setItem: (k, v) => { if (k === KEY) cur = String(v); },
+  removeItem: k => { if (k === KEY) cur = null; }
+};
+require('../assets/js/store.js');
+const C = globalThis.CaratStore;
+
+/* 每个动作中「执行者」是第几个参数（服务器会强制换成登录的人） */
+const ACT = {
+  completeProfile: 0, updateProfile: 0, recharge: 0, rechargePack: 0, withdraw: 0, sendGift: 0, buyMall: 0, equip: 0, unequip: 0,
+  redeem: 0, adminAdjust: 0, settleGuild: 0, applyGuildCreate: 0, applyGuildJoin: 0, reviewGuildJoin: 0, requestGuildExit: 0,
+  reviewGuildExit: 0, setGuildRole: 0, claimTask: 0, toggleFollow: 0, toggleBlock: 0, togglePinUser: 0, sendDm: 0, setConv: 0,
+  deleteConvs: 0, postMoment: 0, deleteMoment: 0, reactMoment: 0, commentMoment: 0, report: 0, roomStep: 0, setFanMedalName: 0,
+  applyRoom: 0, saveAdmin: 0, setAdminStatus: 0, walletOp: 0, takedownMoment: 0, dismissReport: 0, reviewRoomApp: 0,
+  createOfficialRoom: 0, setRoomStatus: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
+  saveGift: 0, setGiftListed: 0, saveMallItem: 0, setMallListed: 0, setCodeActive: 0, createCode: 0, setUserStatus: 0,
+  resetUserPw: 0, deleteUserPw: 0, reviewGuildApp: 0, guildRemoveMember: 0, privacyLog: 0, openBox: 0, dwwBet: 0, yyjBuy: 0,
+  yyjUse: 0, yyjSynth: 0, digCarrot: 0, openCarrotChest: 0, buyGems: 0, joinTreasure: 0, slotSpin: 0, setGameOpen: 0,
+  saveTreasureItem: 0, setSim: 0, setGameConfig: 0, gameBagSend: 0, logMomentView: 0, logProfileVisit: 0, sweepExpired: 0,
+  enterRoom: 0, leaveRoom: 0, roomEnterMsg: 0, ackPopup: 0, readNotifs: 0, openDm: 0, adminPatch: 0, reverse: 0,
+  roomSend: 1, roomSticker: 1, seatAction: 1, setRoomAdmin: 1, clearHeart: 1,
+  processAutoExits: -1, dwwSync: -1, trSweep: -1
+};
+
+/* ---------- 数据库 ---------- */
+let sql = null;
+function db() {
+  if (!process.env.DATABASE_URL) throw Object.assign(new Error('NO_DATABASE_URL'), { code: 'NO_DATABASE_URL' });
+  if (!sql) sql = postgres(process.env.DATABASE_URL, { prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10, ssl: 'require' });
+  return sql;
+}
+let ready = null;
+function init() {
+  if (!ready) ready = (async () => {
+    await db()`create table if not exists carat_state (id int primary key, version bigint not null, data text not null, updated_at timestamptz not null default now())`;
+    await db()`alter table carat_state enable row level security`; // 只有服务器能读写，网页直接查不到
+  })().catch(e => { ready = null; throw e; });
+  return ready;
+}
+
+/* 同一个服务器实例内排队执行；不同实例之间靠数据库行锁 */
+let chain = Promise.resolve();
+function queue(fn) { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; }
+
+async function readState() {
+  return queue(async () => {
+    await init();
+    const [r] = await db()`select version from carat_state where id = 1`;
+    if (!r) return writeState(() => null, true);
+    if (+r.version !== curV) { const [d] = await db()`select version, data from carat_state where id = 1`; cur = d.data; curV = +d.version; C.load(); }
+    return null;
+  });
+}
+async function writeState(fn, inQueue) {
+  const run = async () => {
+    await init();
+    try {
+      return await db().begin(async t => {
+        let [r] = await t`select version from carat_state where id = 1 for update`;
+        if (!r) { cur = null; C.reset(); await t`insert into carat_state (id, version, data) values (1, 1, ${cur}) on conflict (id) do nothing`; curV = -1; [r] = await t`select version from carat_state where id = 1 for update`; }
+        if (+r.version !== curV) { const [d] = await t`select data from carat_state where id = 1`; cur = d.data; curV = +r.version; C.load(); }
+        const before = cur; const out = fn();
+        if (cur !== before) { await t`update carat_state set version = ${curV + 1}, data = ${cur}, updated_at = now() where id = 1`; curV += 1; }
+        return out;
+      });
+    } catch (e) { curV = -1; throw e; } // 出错时下次重新读数据库，避免内存和数据库不一致
+  };
+  return inQueue ? run() : queue(run);
+}
+
+/* ---------- 登录身份（Supabase Auth） ---------- */
+const tokCache = new Map();
+async function whoAmI(req) {
+  const h = req.headers.authorization || ''; const tok = h.startsWith('Bearer ') ? h.slice(7) : '';
+  if (!tok) return null;
+  const c = tokCache.get(tok); if (c && c.exp > Date.now()) return c;
+  const r = await fetch(SUPA_URL + '/auth/v1/user', { headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + tok } });
+  if (!r.ok) return null;
+  const user = await r.json();
+  let profile = null;
+  try { const p = await fetch(SUPA_URL + '/rest/v1/profiles?select=*&id=eq.' + user.id, { headers: { apikey: SUPA_KEY, Authorization: 'Bearer ' + tok } }); if (p.ok) profile = (await p.json())[0] || null; } catch (e) { /* 没有资料表也可以 */ }
+  const v = { user, profile, exp: Date.now() + 5 * 60000 };
+  if (tokCache.size > 500) tokCache.clear();
+  tokCache.set(tok, v); return v;
+}
+function localIdOf(cloudId) { const u = Object.values(C.S.users).find(x => x.cloudId === cloudId); return u ? u.id : null; }
+async function ensureUser(who) {
+  await readState();
+  let id = localIdOf(who.user.id);
+  if (id) return id;
+  const meta = who.user.user_metadata || {}; const p = who.profile || {};
+  const username = p.username || meta.username || String(who.user.email || '').split('@')[0];
+  return writeState(() => {
+    const ex = localIdOf(who.user.id); if (ex) return ex;
+    return C.upsertCloudUser({ id: who.user.id, username, nickname: p.nickname || meta.nickname || username, display_id: p.display_id, signature: p.signature, region: p.region, gender: p.gender, birthday: p.birthday, profile_done: p.profile_done, status: 'active' }, null, null);
+  });
+}
+
+/* ---------- 发给每个人的数据：去掉密码、别人的私聊和隐私记录 ---------- */
+let viewCache = { v: -1, parsed: null, out: new Map() };
+function viewFor(me) {
+  if (viewCache.v !== curV) viewCache = { v: curV, parsed: JSON.parse(cur), out: new Map() };
+  if (viewCache.out.has(me)) return viewCache.out.get(me);
+  const S = viewCache.parsed; const u = S.users[me];
+  const admin = (S.adminAccts || []).some(a => a.uid === me && a.status === 'active');
+  const o = Object.assign({}, S);
+  o.users = {}; Object.keys(S.users).forEach(k => { const x = Object.assign({}, S.users[k]); x.pw = x.pw ? 'set' : null; o.users[k] = x; });
+  o.processed = {};
+  if (!admin) {
+    o.dms = (S.dms || []).filter(d => d.users.includes(me));
+    o.ledger = (S.ledger || []).filter(e => e.userId === me || e.cat === 'gift_recv' || e.cat === 'gift_send');
+    o.notifications = { [me]: (S.notifications || {})[me] || [] };
+    o.popups = { [me]: (S.popups || {})[me] || [] };
+    o.convMeta = { [me]: (S.convMeta || {})[me] || {} };
+    ['audit', 'walletOps', 'pwRequests', 'modLogs', 'privacyLogs', 'momentViews', 'profileVisits', 'reports'].forEach(k => { if (Array.isArray(S[k])) o[k] = []; });
+  }
+  const json = JSON.stringify(o); viewCache.out.set(me, json); return json;
+}
+
+/* ---------- 改云端账号密码（后台重设密码） ---------- */
+async function setCloudPassword(cloudId, pw) {
+  await db()`update auth.users set encrypted_password = extensions.crypt(${pw}, extensions.gen_salt('bf')), updated_at = now() where id = ${cloudId}`;
+}
+
+/* ---------- 请求处理 ---------- */
+function send(res, code, obj, raw) { res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(raw != null ? raw : JSON.stringify(obj)); }
+const stateResp = (me, extra) => `{"v":${curV},"me":${JSON.stringify(me)}${extra ? ',' + extra : ''},"state":${viewFor(me)}}`;
+
+module.exports = async (req, res) => {
+  const url = new URL(req.url, 'http://x'); const op = url.searchParams.get('op') || '';
+  try {
+    if (op === 'ping') { await readState(); return send(res, 200, { ok: true, v: curV }); }
+    if (op === 'pwreq' && req.method === 'POST') { // 忘记密码：不需要登录
+      const b = req.body || {}; await writeState(() => C.addPwRequest(String(b.username || '').slice(0, 30), String(b.note || '').slice(0, 200)));
+      return send(res, 200, { ok: true });
+    }
+    const who = await whoAmI(req);
+    if (!who) return send(res, 401, { ok: false, code: 'NOT_LOGGED_IN' });
+    const me = await ensureUser(who);
+    if (C.S.users[me].status === 'banned') return send(res, 403, { ok: false, code: 'BANNED' });
+
+    if (op === 'state') {
+      await readState();
+      const v = +url.searchParams.get('v');
+      if (v === curV) return send(res, 200, { v: curV, same: true, me });
+      return send(res, 200, null, stateResp(me));
+    }
+    if (op === 'act' && req.method === 'POST') {
+      const b = req.body || {}; const fn = String(b.fn || ''); const args = Array.isArray(b.args) ? b.args.slice() : [];
+      if (!(fn in ACT) || typeof C[fn] !== 'function') return send(res, 400, { ok: false, code: 'BAD_OP' });
+      const idx = ACT[fn]; if (idx >= 0) args[idx] = me; // 执行者 = 登录的人
+      let t = +b.t || Date.now(); if (Math.abs(t - Date.now()) > 5 * 60000) t = Date.now();
+      let result, err = null;
+      try {
+        result = await writeState(() => C.withTime(t, () => C[fn](...args)));
+      } catch (e) { if (e instanceof C.BizError) err = { code: e.code, extra: e.extra }; else throw e; }
+      if (!err && fn === 'resetUserPw') { const tu = C.S.users[args[1]]; if (tu && tu.cloudId && args[2]) await setCloudPassword(tu.cloudId, String(args[2])); }
+      await readState();
+      return send(res, 200, null, stateResp(me, err ? `"ok":false,"code":${JSON.stringify(err.code)},"extra":${JSON.stringify(err.extra === undefined ? null : err.extra)}` : `"ok":true,"result":${JSON.stringify(result === undefined ? null : result)}`));
+    }
+    return send(res, 404, { ok: false, code: 'NOT_FOUND' });
+  } catch (e) {
+    console.error(e);
+    return send(res, 500, { ok: false, code: e.code || 'SERVER_ERROR', message: String(e.message || e).slice(0, 200) });
+  }
+};

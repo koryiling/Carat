@@ -226,7 +226,7 @@
     if ((!CL || !CL.on) && CL && CL.required) return toast(L('连接服务器失败，请刷新页面再试', 'Cannot reach the server. Refresh and try again'), 'err');
     if (!CL || !CL.on) return guard(() => done(C.login(q, pw)));
     const btn = document.querySelector('[data-a="doLogin"]'); if (btn) btn.disabled = true;
-    CL.signIn(q, pw).then(r => guard(() => done(C.upsertCloudUser(r.profile, r.admin, pw))))
+    CL.signIn(q, pw).then(id => done(id))
       .catch(e => toast(I.errMsg(e), 'err'))
       .finally(() => { if (btn) btn.disabled = false; });
   };
@@ -242,7 +242,7 @@
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(un)) return toast(I.errMsg({ code: 'BAD_USERNAME' }), 'err');
     if (pw.length < 6) return toast(I.errMsg({ code: 'BAD_PASSWORD' }), 'err');
     const btn = document.querySelector('[data-a="doRegister"]'); if (btn) btn.disabled = true;
-    CL.signUp(un, pw, nick).then(r => guard(() => done(C.upsertCloudUser(r.profile, r.admin, pw))))
+    CL.signUp(un, pw, nick).then(id => done(id))
       .catch(e => toast(I.errMsg(e), 'err')).finally(() => { if (btn) btn.disabled = false; });
   };
   act.forgotPw = () => {
@@ -251,7 +251,7 @@
   };
   act.submitForgot = el => {
     const q = document.getElementById('fp_user').value.trim(); if (!q) return toast(L('请输入用户名或 ID', 'Enter username or ID'), 'err');
-    guard(() => C.tx(() => { const u = C.findUser(q); S().pwRequests.push({ id: C.uid('PW'), username: u ? u.username : q, note: document.getElementById('fp_note').value, status: 'pending', at: C.now() }); }));
+    guard(() => C.addPwRequest(q, document.getElementById('fp_note').value));
     act.closeModal(el); toast(L('已提交，请等待平台 Admin 处理', 'Submitted. Admin will handle it'), 'ok');
   };
 
@@ -282,7 +282,7 @@
     const p = list[0];
     modal({ id: 'popupN', closable: false, title: L('平台通知', 'Platform notice'), body: `<div class="center mb12">${A.emblem(80, 'sleep')}</div><p>${esc(T(p.text))}</p>${p.reason ? `<div class="notice-bar">${L('原因：', 'Reason: ')}${esc(p.reason)}</div>` : ''}<p class="tiny muted">${fullTime(p.at)}</p>`, foot: `<button class="btn" data-a="ackPopup">${L('我知道了', 'Got it')}</button>` });
   }
-  act.ackPopup = () => { C.tx(() => { (S().popups[App.me] || []).shift(); }); document.getElementById('popupN').remove(); showPopups(); };
+  act.ackPopup = () => { C.ackPopup(App.me); document.getElementById('popupN').remove(); showPopups(); };
 
   /* ---------- boot ---------- */
   function boot() {
@@ -422,7 +422,7 @@
         C.enterRoom(App.me, id);
         const eq = C.equippedOf(App.me);
         if (eq.vehicle || eq.entrance) setTimeout(() => entryFx(eq), 200);
-        if (ui.lastRoom !== id) { ui.lastRoom = id; C.tx(() => { S().roomMsgs[id].push({ id: C.uid('RM'), kind: 'enter', uid: App.me, at: C.now(), vehicle: eq.vehicle ? eq.vehicle.id : null, entrance: eq.entrance ? eq.entrance.id : null }); }); }
+        if (ui.lastRoom !== id) { ui.lastRoom = id; C.roomEnterMsg(App.me, id, eq.vehicle ? eq.vehicle.id : null, eq.entrance ? eq.entrance.id : null); }
       }
     }
   };
@@ -586,7 +586,7 @@
       <div class="col mt16"><button class="btn soft block" data-a="myRoomMedal" data-id="${r.id}">${icon('medal')} ${L('我的房间勋章', 'My room medal')}</button><button class="btn ghost block" data-a="reportThing" data-type="room" data-id="${r.id}">${icon('flag')} ${L('举报房间', 'Report room')}</button><button class="btn ghost block" data-a="leaveRoom">${icon('logout')} ${L('退出房间', 'Leave room')}</button></div>` });
   };
   act.myRoomMedal = () => { closeAll(); go('roommedals'); };
-  act.leaveRoom = () => { const r = roomOf(parse().arg); C.tx(() => { r.seats.forEach(s => { if (s.uid === App.me) s.uid = null; }); S().users[App.me].roomId = null; }); ui.lastRoom = null; closeAll(); go('home'); };
+  act.leaveRoom = () => { const r = roomOf(parse().arg); C.leaveRoom(App.me, r.id); ui.lastRoom = null; closeAll(); go('home'); };
 
   function entryFx(eq) {
     const fx = document.getElementById('fx-layer'); if (!fx) return;

@@ -33,7 +33,7 @@
     after(arg) {
       if (!arg && ui.chatTab === 'msg' && !ui.chatQ && !ui.batch && window.innerWidth >= 768) { const first = convList(ui.showArchived)[0]; if (first) { location.replace('#/chat/' + first.d.id); return; } }
       if (arg && arg !== 'sys') { const d = S().dms.find(x => x.id === arg); if (d) { const m = C.convMeta(App.me, d.id); if (d.msgs.some(x => x.from !== App.me && x.at > m.readAt)) C.setConv(App.me, [d.id], { readAt: C.now() }); } }
-      if (arg === 'sys') { const n = (S().notifications[App.me] || []).filter(x => (x.type === 'system' || x.type === 'takedown') && !x.read); if (n.length) C.tx(() => n.forEach(x => { const o = S().notifications[App.me].find(y => y.id === x.id); if (o) o.read = true; })); }
+      if (arg === 'sys') { const n = (S().notifications[App.me] || []).filter(x => (x.type === 'system' || x.type === 'takedown') && !x.read); if (n.length) C.readNotifs(App.me, 'sys'); }
     }
   };
   function msgPane() {
@@ -107,7 +107,7 @@
   };
   act.dmEmoji = () => { modal({ id: 'emoji', sheet: true, cls: 'wide', title: L('表情', 'Stickers'), body: '<div id="stkBody">' + App.stickerPanel('dm') + '</div>' }); };
   App.dmAutoReply = (cid, peer) => { if (peer === App.me || S().meta.clean || Math.random() > .7) return; setTimeout(() => { guard(() => C.tx(() => { const dd = S().dms.find(x => x.id === cid); if ((S().blacklist[peer] || []).includes(App.me)) return; const st = C.STICKERS[Math.floor(Math.random() * C.STICKERS.length)]; dd.msgs.push(Math.random() < .5 ? { id: C.uid('M'), from: peer, text: '', sticker: st.id, at: C.now(), auto: true } : { id: C.uid('M'), from: peer, text: REPLIES[Math.floor(Math.random() * REPLIES.length)], at: C.now(), auto: true }); })); }, 1600); };
-  act.openDm = el => { const peer = el.dataset.id; let cid; guard(() => C.tx(() => { cid = C.getOrCreateDm(App.me, peer).id; const m = C.convMeta(App.me, cid); m.archived = false; })); closeAll(); ui.chatTab = 'msg'; go('chat/' + cid); };
+  act.openDm = el => { const peer = el.dataset.id; let cid; guard(() => { cid = C.openDm(App.me, peer); }); closeAll(); ui.chatTab = 'msg'; go('chat/' + cid); };
 
   function friendsPane() {
     const me = App.me; const t = ui.friendTab;
@@ -291,8 +291,8 @@
     }
   };
   act.noticeF = el => { ui.noticeF = el.dataset.k; App.render(); };
-  act.readAll = () => C.tx(() => (S().notifications[App.me] || []).forEach(n => { n.read = true; }));
-  act.openMoment = el => { C.tx(() => (S().notifications[App.me] || []).forEach(n => { if (n.momentId === el.dataset.id) n.read = true; })); const m = S().moments.find(x => x.id === el.dataset.id); if (!m || m.status === 'deleted') return toast(L('动态已删除', 'Moment deleted')); act.momentDetail(el); };
+  act.readAll = () => C.readNotifs(App.me, 'all');
+  act.openMoment = el => { C.readNotifs(App.me, el.dataset.id); const m = S().moments.find(x => x.id === el.dataset.id); if (!m || m.status === 'deleted') return toast(L('动态已删除', 'Moment deleted')); act.momentDetail(el); };
   act.viewImg = el => { const img = el.querySelector('img'); if (img) modal({ cls: 'xwide', body: `<img src="${img.src}" style="width:100%;border-radius:16px">` }); };
 
   /* =====================================================================
