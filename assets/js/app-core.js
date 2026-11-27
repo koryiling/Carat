@@ -179,6 +179,7 @@
     const u = meU(); if (!u || u.status === 'banned') { App.logout(); return; }
     C.sweepExpired(App.me);
     const r = parse(); const page = App.pages[r.name] || App.pages.home;
+    document.body.classList.toggle('in-room', r.name === 'room'); // 手机：房间铺满一屏
     // preserve inputs / scroll
     const keep = {}; root.querySelectorAll('#main input[id], #main textarea[id]').forEach(el => { if (el.type !== 'file' && el.type !== 'checkbox') keep[el.id] = el.value; });
     const ae = document.activeElement; const focusId = ae && ae.id && root.contains(ae) ? ae.id : null;
@@ -420,7 +421,7 @@
           <div class="room-id"><span class="room-thumb">${(r.coverImg ? `<img class="room-cover-img" src="${esc(r.coverImg)}" alt="">` : A.cover(r.cover))}</span><div class="grow"><b class="ellipsis">${esc(T(r.name))}</b><span>ID: ${r.displayId}${g ? ' · ' + esc(I.lang === 'en' ? g.nameEn : g.name) : ''}</span></div></div>
           ${roomGiftBar(r)}
           <span class="room-online">${Math.max(1, Object.values(S().users).filter(x => x.online && x.roomId === r.id).length)} ${L('在线', 'online')}</span>
-          <button class="icon-btn light" data-a="shareRoom">${icon('share')}</button><button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
+          <button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
         <div class="room-body">
           <section class="room-stage">
             <div class="room-notice">${icon('bell')} ${esc(T(r.notice))}</div>
@@ -655,7 +656,7 @@
   act.roomMore = el => {
     const r = roomOf(el.dataset.id);
     modal({ id: 'rmMore', sheet: true, title: esc(T(r.name)), body: `<div class="kv"><dt>${L('房间 ID', 'Room ID')}</dt><dd>${r.displayId}</dd><dt>${L('房主', 'Owner')}</dt><dd>${esc(user(r.owner).nickname)}</dd><dt>${L('公告', 'Notice')}</dt><dd>${esc(T(r.notice))}</dd></div>
-      <div class="col mt16">${C.roomRole(r, App.me) !== 'member' || C.isSuper(App.me) ? `<button class="btn block" data-a="roomSettings" data-id="${r.id}">${icon('settings')} ${L('房间设定', 'Room settings')}</button>` : ''}<button class="btn soft block" data-a="fxToggle">${icon('sparkle')} ${fxOn() ? L('关闭礼物特效', 'Turn off gift effects') : L('开启礼物特效', 'Turn on gift effects')}</button><button class="btn soft block" data-a="myRoomMedal" data-id="${r.id}">${icon('medal')} ${L('我的房间勋章', 'My room medal')}</button><button class="btn ghost block" data-a="reportThing" data-type="room" data-id="${r.id}">${icon('flag')} ${L('举报房间', 'Report room')}</button><button class="btn ghost block" data-a="leaveRoom">${icon('logout')} ${L('退出房间', 'Leave room')}</button></div>` });
+      <div class="col mt16"><button class="btn soft block" data-a="shareRoom">${icon('share')} ${L('分享房间', 'Share room')}</button>${C.roomRole(r, App.me) !== 'member' || C.isSuper(App.me) ? `<button class="btn block" data-a="roomSettings" data-id="${r.id}">${icon('settings')} ${L('房间设定', 'Room settings')}</button>` : ''}<button class="btn soft block" data-a="fxToggle">${icon('sparkle')} ${fxOn() ? L('关闭礼物特效', 'Turn off gift effects') : L('开启礼物特效', 'Turn on gift effects')}</button><button class="btn soft block" data-a="myRoomMedal" data-id="${r.id}">${icon('medal')} ${L('我的房间勋章', 'My room medal')}</button><button class="btn ghost block" data-a="reportThing" data-type="room" data-id="${r.id}">${icon('flag')} ${L('举报房间', 'Report room')}</button><button class="btn ghost block" data-a="leaveRoom">${icon('logout')} ${L('退出房间', 'Leave room')}</button></div>` });
   };
   act.myRoomMedal = () => { closeAll(); go('roommedals'); };
   act.leaveRoom = () => { const r = roomOf(parse().arg); C.leaveRoom(App.me, r.id); ui.lastRoom = null; closeAll(); go('home'); };

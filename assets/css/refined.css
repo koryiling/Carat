@@ -840,3 +840,21 @@ html, body { max-width: 100%; overflow-x: hidden; }
 }
 /* 礼物展馆：价值 / 日期 / 送礼人分行显示，不被切掉 */
 .gh-item { min-width: 0; } .gh-meta { display: flex; flex-direction: column; align-items: center; gap: 0; white-space: normal; text-align: center; font-size: 11px; line-height: 1.35; max-width: 100%; overflow-wrap: anywhere; }
+/* ===== 手机：房间刚好一屏、铺满、不留白边；只有消息区可以滑 ===== */
+@media (max-width: 767px) {
+  body.in-room { overflow: hidden; }
+  body.in-room .tabbar { display: none; }
+  body.in-room .room-page { position: fixed; inset: 0; z-index: 60; width: 100vw; height: 100dvh; min-height: 0; margin: 0; border-radius: 0; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); box-sizing: border-box; }
+  body.in-room .room-top { flex: none; padding: 6px 8px; gap: 6px; }
+  body.in-room .room-id span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+  body.in-room .room-body { flex: 1; min-height: 0; padding: 0; }
+  body.in-room .room-stage { flex: none; padding: 0 8px; }
+  body.in-room .room-notice { margin: 2px 0 4px; padding: 5px 10px; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  body.in-room .seats { gap: 2px 0; }
+  body.in-room .seat-ring { transform: scale(.82); transform-origin: center bottom; margin-bottom: -6px; }
+  body.in-room .stage-tools { margin: 4px 0; gap: 6px; } body.in-room .stage-tools .btn { height: 34px; padding: 0 12px; font-size: 13px; } body.in-room .stage-tools .tag-sim { display: none; }
+  body.in-room .room-chat { flex: 1; min-height: 0 !important; display: flex; flex-direction: column; }
+  body.in-room .rm-tabs { flex: none; }
+  body.in-room .room-msgs { flex: 1; min-height: 0; }
+  body.in-room .room-input { flex: none; }
+}
