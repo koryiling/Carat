@@ -24,12 +24,14 @@
   }
 
   /* ---------- 服务器 ---------- */
-  let ver = 0, meId = null, live = false;
+  let ver = 0, meId = null, live = false; const skewS = [];
   async function token() { const { data } = await sb.auth.getSession(); return data && data.session ? data.session.access_token : null; }
   async function api(op, body, qs) {
     const tk = await token(); const h = { 'Content-Type': 'application/json' }; if (tk) h.Authorization = 'Bearer ' + tk;
+    const t0 = Date.now();
     const r = await fetch('/api/index?op=' + op + (qs || ''), { method: body ? 'POST' : 'GET', headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
     let j = null; try { j = await r.json(); } catch (e) { throw err('CLOUD', '服务器没有回应（' + r.status + '）'); }
+    if (j && j.t) { const est = j.t - (t0 + Date.now()) / 2; skewS.push(est); if (skewS.length > 5) skewS.shift(); C.setClockSkew(skewS.slice().sort((a, b) => a - b)[skewS.length >> 1]); } // 跟服务器对时
     if (r.status >= 400 && !j.state) throw err(j.code === 'NO_DATABASE_URL' ? 'CLOUD' : (j.code || 'CLOUD'), j.code === 'NO_DATABASE_URL' ? '服务器还没设置 DATABASE_URL' : (j.message || j.code));
     return j;
   }
@@ -84,7 +86,7 @@
       const orig = C[fn]; if (typeof orig !== 'function') return;
       C[fn] = (...args) => {
         if (!live) return orig(...args);
-        const t = Date.now();
+        const t = Date.now() + (skewS.length ? skewS[skewS.length >> 1] || 0 : 0);
         const r = C.withTime(t, () => orig(...args)); // 出错会直接提示，不会送服务器
         enqueue({ fn, args: JSON.parse(JSON.stringify(args === undefined ? [] : args)), t });
         return r;

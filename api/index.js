@@ -37,6 +37,8 @@ const ACT = {
   processAutoExits: -1, dwwSync: -1, trSweep: -1
 };
 
+const GAME_FNS = new Set(['dwwBet', 'dwwSync', 'yyjBuy', 'yyjUse', 'yyjSynth', 'digCarrot', 'openCarrotChest', 'buyGems', 'joinTreasure', 'slotSpin', 'trSweep', 'openBox', 'sendGift']);
+
 /* ---------- 数据库 ---------- */
 let sql = null;
 function db() {
@@ -190,7 +192,7 @@ async function tickGames() {
 
 /* ---------- 请求处理 ---------- */
 function send(res, code, obj, raw) { res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(raw != null ? raw : JSON.stringify(obj)); }
-const stateResp = (me, extra) => `{"v":${curV},"me":${JSON.stringify(me)}${extra ? ',' + extra : ''},"state":${viewFor(me)}}`;
+const stateResp = (me, extra) => `{"v":${curV},"t":${Date.now()},"me":${JSON.stringify(me)}${extra ? ',' + extra : ''},"state":${viewFor(me)}}`;
 
 module.exports = async (req, res) => {
   const url = new URL(req.url, 'http://x'); const op = url.searchParams.get('op') || '';
@@ -221,14 +223,15 @@ module.exports = async (req, res) => {
     if (op === 'state') {
       await readState(); await tickGames();
       const v = +url.searchParams.get('v');
-      if (v === curV) return send(res, 200, { v: curV, same: true, me });
+      if (v === curV) return send(res, 200, { v: curV, t: Date.now(), same: true, me });
       return send(res, 200, null, stateResp(me));
     }
     if (op === 'act' && req.method === 'POST') {
       const b = req.body || {}; const fn = String(b.fn || ''); const args = Array.isArray(b.args) ? b.args.slice() : [];
       if (!(fn in ACT) || typeof C[fn] !== 'function') return send(res, 400, { ok: false, code: 'BAD_OP' });
       const idx = ACT[fn]; if (idx >= 0) args[idx] = me; // 执行者 = 登录的人
-      let t = +b.t || Date.now(); if (Math.abs(t - Date.now()) > 5 * 60000) t = Date.now();
+      // 游戏一律用服务器时间（防止改本机时钟在开奖后下注）；其他动作允许少许误差，好让双方生成相同的 id
+      let t = +b.t || Date.now(); if (GAME_FNS.has(fn) || Math.abs(t - Date.now()) > 10000) t = Date.now();
       let result, err = null;
       try {
         result = await writeState(() => C.withTime(t, () => C[fn](...args)));

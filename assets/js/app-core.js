@@ -160,7 +160,7 @@
   let raf = 0;
   /* 打字时不要重画页面（别人一有动作就会更新，会打断中文输入法、清掉正在打的字）：等打完 / 离开输入框再更新 */
   let composing = false, heldRender = false;
-  const typing = () => { const ae = document.activeElement; if (!ae || !document.getElementById('app').contains(ae)) return false; if (composing) return true; const t = (ae.type || '').toLowerCase(); const field = ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit', 'range'].includes(t)); return field && !!ae.closest('[data-hold], .page.form, .edit-page') || (field && parse().name === 'edit'); };
+  const typing = () => { if (App.picking) return true; const ae = document.activeElement; if (!ae || !document.getElementById('app').contains(ae)) return false; if (composing) return true; const t = (ae.type || '').toLowerCase(); const field = ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit', 'range'].includes(t)); return field && !!ae.closest('[data-hold], .page.form, .edit-page') || (field && parse().name === 'edit'); };
   document.addEventListener('compositionstart', () => { composing = true; }, true);
   document.addEventListener('compositionend', () => { composing = false; if (heldRender) { heldRender = false; schedule(); } }, true);
   document.addEventListener('focusout', () => setTimeout(() => { if (heldRender && !typing()) { heldRender = false; schedule(); } }, 0), true);
@@ -322,7 +322,14 @@
       if (e.key === 'Escape') { const o = [...document.getElementById('modal-root').children].pop(); if (o && o.querySelector('[data-a=closeModal]')) o._close(); }
     });
     document.addEventListener('input', e => { const n = e.target.dataset && e.target.dataset.input; if (n && act[n]) act[n](e.target, e); });
-    document.addEventListener('change', e => { const n = e.target.dataset && e.target.dataset.change; if (n && act[n]) act[n](e.target, e); });
+    document.addEventListener('change', e => { if (e.target.type === 'file') return; const n = e.target.dataset && e.target.dataset.change; if (n && act[n]) act[n](e.target, e); });
+    // 选文件：直接绑在当时那个按钮上（多人在线时页面会被刷新，旧按钮被换掉也收得到），选文件期间暂停刷新页面
+    document.addEventListener('click', e => {
+      const el = e.target && e.target.closest ? e.target.closest('input[type=file][data-change]') : null; if (!el || el._bound) return;
+      el._bound = true; App.picking = true; const done = () => { App.picking = false; if (heldRender) { heldRender = false; schedule(); } };
+      el.addEventListener('change', ev => { const n = el.dataset.change; done(); if (n && act[n]) act[n](el, ev); }, { once: true });
+      const back = () => setTimeout(() => { if (!el.files || !el.files.length) { el._bound = false; done(); } }, 1500); window.addEventListener('focus', back, { once: true });
+    }, true);
     App.bindSwipe && App.bindSwipe();
   }
 

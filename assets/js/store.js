@@ -32,7 +32,9 @@
   /* ---------- utilities ---------- */
   const clone = o => JSON.parse(JSON.stringify(o));
   let fixedT = null; // 服务器与本机用同一个时间戳执行同一动作 → 生成相同的 id
-  const T0 = () => fixedT != null ? fixedT : Date.now();
+  let skew = 0; // 本机时钟与服务器的差（线上版自动对时）
+  function setClockSkew(ms) { skew = Math.round(+ms || 0); }
+  const T0 = () => fixedT != null ? fixedT : Date.now() + skew;
   function withTime(ms, fn) { const p = fixedT; fixedT = ms; try { return fn(); } finally { fixedT = p; } }
   function now() { return seedClock != null ? seedClock : T0() + ((S && S.meta && S.meta.timeOffset) || 0); }
   function uid(prefix) {
@@ -1729,7 +1731,7 @@
     });
   }
   G.CaratStore = {
-    get S() { return S; }, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
+    get S() { return S; }, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
