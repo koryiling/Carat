@@ -226,7 +226,7 @@
     if (!CL || !CL.on) return guard(() => done(C.login(q, pw)));
     const btn = document.querySelector('[data-a="doLogin"]'); if (btn) btn.disabled = true;
     CL.signIn(q, pw).then(r => guard(() => done(C.upsertCloudUser(r.profile, r.admin, pw))))
-      .catch(e => { if (e.code === 'LOGIN_FAILED') { try { return done(C.login(q, pw)); } catch (e2) { /* 本地也没有 */ } } toast(I.errMsg(e), 'err'); })
+      .catch(e => toast(I.errMsg(e), 'err'))
       .finally(() => { if (btn) btn.disabled = false; });
   };
   act.doRegister = () => {

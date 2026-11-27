@@ -109,7 +109,7 @@
     const enter = id => { me = id; sessionStorage.setItem(AK, JSON.stringify({ uid: id, at: Date.now() })); ui.mod = 'dash'; ui.sub = {}; location.hash = ''; render(); };
     if (CL && CL.on) {
       CL.signIn(u, p).then(r => { const id = guard(() => { C.upsertCloudUser(r.profile, r.admin, p); return C.adminLogin(u, p); }); if (id) enter(id); })
-        .catch(e => { if (e.code === 'LOGIN_FAILED') { const id = guard(() => C.adminLogin(u, p)); if (id) enter(id); } else toast(I.errMsg(e), 'err'); });
+        .catch(e => toast(I.errMsg(e), 'err'));
       return;
     }
     const id = guard(() => C.adminLogin(u, p)); if (!id) return;

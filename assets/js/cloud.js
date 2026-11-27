@@ -260,7 +260,13 @@
   let chan = null;
   async function boot() {
     if (!sb || !C) return;
-    const { data } = await sb.auth.getSession(); const s = data && data.session; if (!s) return;
+    const { data } = await sb.auth.getSession(); const s = data && data.session;
+    // 线上版只接受云端登录：本机旧登录（没有云端账号）一律退出，请重新登录
+    const meLocal = G.App && G.App.me ? C.S.users[G.App.me] : null;
+    if (G.App && G.App.me && (!s || !meLocal || meLocal.cloudId !== s.user.id)) { G.App.logout(); return; }
+    let adm = null; try { adm = JSON.parse(sessionStorage.getItem('carat_admin_session') || 'null'); } catch (e) {}
+    if (adm && adm.uid) { const au = C.S.users[adm.uid]; if (!s || !au || au.cloudId !== s.user.id) { sessionStorage.removeItem('carat_admin_session'); location.reload(); return; } }
+    if (!s) return;
     await pullAll(); startPresence(s.user.id);
     const u = localOf(s.user.id); if (u) syncWallet(u.id);
     // 之前只存在本机、还没送到云端的开厅申请 → 补送
