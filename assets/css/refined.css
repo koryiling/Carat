@@ -731,3 +731,6 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 .rd-banner b { display: block; font-size: 15px; } .rd-banner i { display: block; font-style: normal; font-size: 12px; opacity: .85; }
 .rd-go { flex: none; padding: 6px 12px; border-radius: 14px; background: #5C3A20; color: #FFE7A6; font-weight: 800; font-size: 13px; }
 .wallet-mini .rd-banner { margin-top: 10px; padding: 8px 10px; } .wallet-mini .rd-banner i { font-size: 11px; } .wallet-mini .rd-ic { width: 30px; height: 30px; }
+/* 手机 / 平板（没有右侧钱包栏时）：首页也显示兑换码横幅 */
+.rd-banner.rd-mobile { margin: 10px 0 6px; }
+@media (min-width: 1200px) { .rd-banner.rd-mobile { display: none; } }
