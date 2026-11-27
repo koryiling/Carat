@@ -182,9 +182,7 @@
   function seedClean() {
     S = freshState(); seedClock = null; S.meta.clean = true;
     migrateAll(); // 建立 adminyue（Super Admin，密码 1234）、礼物目录、游戏数据
-    const admin = Object.values(S.users).find(u => u.username === 'adminyue'); admin.nickname = 'AdminYue'; admin.profileDone = true;
-    const yue = createUserRaw({ username: 'yue', password: '1234', nickname: 'Yue' }); yue.profileDone = true; yue.region = 'Kuala Lumpur'; yue.online = true;
-    [['克拉岛 · 聊天厅', 'Carat Isle · Chat', 'chat'], ['克拉岛 · 音乐厅', 'Carat Isle · Music', 'music'], ['克拉岛 · 游戏厅', 'Carat Isle · Games', 'game']].forEach(([zh, en, tag]) => { const r = makeRoom(zh, admin.id, null); r.name = { zh, en }; r.tags = [tag]; r.official = true; });
+    const admin = Object.values(S.users).find(u => u.username === 'adminyue'); admin.nickname = 'Yue'; admin.region = 'Kuala Lumpur'; admin.online = true; admin.profileDone = true;
     S.meta.seededAt = Date.now(); save();
   }
   function seedDemo() {
@@ -1502,7 +1500,14 @@
     if (S.meta.idsRand) return false; S.meta.idsRand = true; S.meta.ids5 = true;
     const all = Object.values(S.users); all.forEach(u => { u.displayId = ''; }); all.forEach(u => { u.displayId = nextUserId(); }); return all.length > 0; // 全部重新随机分配
   }
-  function migrateAll() { const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); return i5 || a || b || c; }
+  function migrateRooms() { if (!S.meta.clean || S.meta.roomsCleared) return false; S.meta.roomsCleared = true; const n = S.rooms.length; S.rooms = S.rooms.filter(r => !(r.official && !(S.roomMsgs[r.id] || []).some(m => m.uid && m.kind !== 'enter'))); return S.rooms.length !== n; } // 干净模式：移除预建且无人发言的官方房间
+  function migrateYue() { // 干净模式：yue 与 adminyue 为同一账号，移除单独的 yue 玩家账号（无任何账单时）
+    if (!S.meta.clean || S.meta.yueMerged) return false; S.meta.yueMerged = true;
+    const y = Object.values(S.users).find(u => u.username === 'yue'); const a = Object.values(S.users).find(u => u.username === 'adminyue'); if (a) a.nickname = 'Yue';
+    if (y && !S.ledger.some(e => e.userId === y.id) && !C_isAdmin(y.id)) { delete S.users[y.id]; S.rooms.forEach(r => r.seats.forEach(st => { if (st.uid === y.id) st.uid = null; })); } return true;
+  }
+  function C_isAdmin(id) { return (S.adminAccts || []).some(x => x.uid === id); }
+  function migrateAll() { const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); return rm0 || ym || i5 || a || b || c; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）

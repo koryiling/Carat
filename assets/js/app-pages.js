@@ -67,7 +67,6 @@
       ${ui.showArchived ? '' : `<div class="conv-row special" data-a="openConv" data-id="sys"><span class="sp-ic green">${icon('bell')}</span><div class="grow"><div class="row between"><b>${L('系统通知', 'System')}</b><span class="tiny muted">${sysN[0] ? ago(sysN[0].at) : ''}</span></div><div class="small muted ellipsis">${sysN[0] ? App.notifText(sysN[0]) : L('暂无', 'None')}</div></div>${sysN.filter(n => !n.read).length ? `<i class="badge-n">${sysN.filter(n => !n.read).length}</i>` : ''}</div>
       <div class="conv-row special" data-a="go" data-to="notices"><span class="sp-ic peach">${icon('heart')}</span><div class="grow"><div class="row between"><b>${L('互动消息', 'Interactions')}</b><span class="tiny muted">${interN[0] ? ago(interN[0].at) : ''}</span></div><div class="small muted ellipsis">${interN[0] ? App.notifText(interN[0]) : L('暂无', 'None')}</div></div>${interN.filter(n => !n.read).length ? `<i class="badge-n">${interN.filter(n => !n.read).length}</i>` : ''}</div>`}
       <div class="conv-list">${list.map(row).join('') || `<div class="empty small">${ui.showArchived ? L('没有归档的聊天', 'No archived chats') : L('还没有聊天，去好友列表打个招呼吧', 'No chats yet — say hi from Friends')}</div>`}</div>
-      <p class="tiny muted swipe-hint only-m">${L('提示：在聊天上向右滑动可置顶 / 归档 / 删除', 'Tip: swipe a chat right to pin / archive / delete')}</p>
       ${ui.batch ? `<div class="batch-bar"><button class="btn sm ghost" data-a="batchAll">${L('全选', 'All')}</button><span class="small grow">${L(`已选 ${ui.sel.size}`, `${ui.sel.size} selected`)}</span><button class="btn sm soft" data-a="batchArchive">${icon('archive')} ${ui.showArchived ? L('取消归档', 'Unarchive') : L('归档', 'Archive')}</button><button class="btn sm danger" data-a="batchDelete">${icon('trash')} ${L('删除', 'Delete')}</button></div>` : ''}`}`;
   }
   act.chatTab = el => { ui.chatTab = el.dataset.k; App.render(); };
@@ -107,7 +106,7 @@
     }
   };
   act.dmEmoji = () => { modal({ id: 'emoji', sheet: true, cls: 'wide', title: L('表情', 'Stickers'), body: '<div id="stkBody">' + App.stickerPanel('dm') + '</div>' }); };
-  App.dmAutoReply = (cid, peer) => { if (peer === App.me || Math.random() > .7) return; setTimeout(() => { guard(() => C.tx(() => { const dd = S().dms.find(x => x.id === cid); if ((S().blacklist[peer] || []).includes(App.me)) return; const st = C.STICKERS[Math.floor(Math.random() * C.STICKERS.length)]; dd.msgs.push(Math.random() < .5 ? { id: C.uid('M'), from: peer, text: '', sticker: st.id, at: C.now(), auto: true } : { id: C.uid('M'), from: peer, text: REPLIES[Math.floor(Math.random() * REPLIES.length)], at: C.now(), auto: true }); })); }, 1600); };
+  App.dmAutoReply = (cid, peer) => { if (peer === App.me || S().meta.clean || Math.random() > .7) return; setTimeout(() => { guard(() => C.tx(() => { const dd = S().dms.find(x => x.id === cid); if ((S().blacklist[peer] || []).includes(App.me)) return; const st = C.STICKERS[Math.floor(Math.random() * C.STICKERS.length)]; dd.msgs.push(Math.random() < .5 ? { id: C.uid('M'), from: peer, text: '', sticker: st.id, at: C.now(), auto: true } : { id: C.uid('M'), from: peer, text: REPLIES[Math.floor(Math.random() * REPLIES.length)], at: C.now(), auto: true }); })); }, 1600); };
   act.openDm = el => { const peer = el.dataset.id; let cid; guard(() => C.tx(() => { cid = C.getOrCreateDm(App.me, peer).id; const m = C.convMeta(App.me, cid); m.archived = false; })); closeAll(); ui.chatTab = 'msg'; go('chat/' + cid); };
 
   function friendsPane() {
@@ -166,7 +165,7 @@
         <div class="seg feed-seg">${[['all', '全部', 'All'], ['friends', '好友', 'Friends'], ['pinned', '置顶', 'Pinned']].map(([k, zh, en]) => `<button class="${f === k ? 'on' : ''}" data-a="feedF" data-k="${k}">${L(zh, en)}</button>`).join('')}</div>
         ${f === 'pinned' ? `<p class="tiny muted">${L('「置顶」显示你置顶用户的动态，在对方主页可设置置顶；置顶用户发布新动态时会通知你。', '"Pinned" shows posts from users you pinned (set on their profile); you get notified when they post.')}</p>` : ''}
         <div class="moments">${list.map(momentCard).join('') || `<div class="empty">${A.emblem(100, 'sleep')}<div>${L('这里还没有动态', 'Nothing here yet')}</div></div>`}</div>
-        <p class="tiny muted center mt16 lock-note">${icon('lock')} ${L('普通用户与 VIP 均无法查看动态浏览者，浏览日志仅平台 Admin 可见。', 'Nobody (incl. VIP) can see who viewed a moment — view logs are Admin-only.')}</p>
+        
       </div>`;
     },
     after() { document.querySelectorAll('.moment[data-mid]').forEach(el => C.logMomentView(App.me, el.dataset.mid)); }
@@ -404,6 +403,7 @@
       const u = meU(); const g = C.guildOf(App.me); const online = isOnline(App.me);
       const quick = [['shop', 'mall', '商城', 'Mall', ''], ['crown', 'vip', 'VIP 特权', 'VIP', ''], ['eye', 'visitors', '访客', 'Visitors', ''], ['shield', 'guild', '我的公会', 'My guild', ''], g ? ['task', 'tasks', '任务中心', 'Tasks', ''] : ['badge', 'badges', '成就勋章', 'Badges', ''], ['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'q-hide-m']];
       const more = [['room', 'roommedals', '房间勋章', 'Room medals'], ['gift', 'gifts', '礼物与背包', 'Gifts & backpack'], ['settings', 'settings', '设置', 'Settings']];
+      const adm = C.adminAcct(App.me); if (adm && adm.status === 'active') more.unshift(['shield', 'admin', '管理后台', 'Admin console']); // 仅管理员可见
       return `<div class="page me2">
         <div class="me2-main">
           <section class="hero2">

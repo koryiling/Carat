@@ -73,7 +73,7 @@
   Object.assign(App, { toast, modal, closeAll, confirmBox, guard, once });
   act.closeModal = el => { const o = el.closest('.overlay'); o && o._close(); };
   act.back = () => { if (history.length > 1) history.back(); else go('home'); };
-  act.go = el => go(el.dataset.to);
+  act.go = el => { if (el.dataset.to === 'admin') { location.href = 'admin.html'; return; } go(el.dataset.to); };
   act.profile = el => { closeAll(); go('user/' + el.dataset.id); };
   act.lang = () => { I.setLang(I.lang === 'zh' ? 'en' : 'zh'); render(); toast(L('已切换为中文', 'Switched to English')); };
 
@@ -320,7 +320,7 @@
         <header class="top-h"><div class="row brand">${A.logoDiamond(28)}<b>Carat</b></div><div class="search-box">${icon('search')}<input id="homeQ" placeholder="${L('搜索房间名 / 房间 ID', 'Search rooms / ID')}" data-input="homeSearch" value="${esc(ui.homeQ || '')}"></div><div class="lang-seg only-m"><button class="${I.lang === 'zh' ? 'on' : ''}" data-a="setLang" data-l="zh">中</button><button class="${I.lang === 'en' ? 'on' : ''}" data-a="setLang" data-l="en">EN</button></div></header>
         ${packsLeft ? `<div class="banner" data-a="go" data-to="wallet"><div><h3>${L('新用户福利', 'Newcomer Perks')}</h3><p>${L(`首充配套 ${packsLeft} 档可用 · 额外返 RM3 + 礼物`, `${packsLeft} first top-up packs · +RM3 back + gift`)}</p><span class="btn sm peach">${L('去看看', 'View')} ›</span></div><div class="banner-art">${A.giftArt('wand', 92)}</div></div>` : ''}
         <div class="row between home-bar"><span class="online-n"><i></i>${L(`在线 ${num(Object.values(S().users).filter(x => x.online && x.status === 'active').length)} 人`, `${num(Object.values(S().users).filter(x => x.online && x.status === 'active').length)} online`)}</span><div class="chips">${CATS.map(([k, zh, en]) => `<button class="chip ${ui.homeCat === k ? 'on' : ''}" data-a="homeCat" data-k="${k}">${L(zh, en)}</button>`).join('')}</div><button class="btn sm soft apply-room" data-a="applyRoom">${icon('plus')} ${L('申请开房', 'Request room')}</button></div>
-        <div class="room-grid">${rooms.map(roomCard).join('') || `<div class="empty">${A.emblem(90, 'sleep')}<div>${L('没有找到房间', 'No rooms found')}</div></div>`}</div>
+        <div class="room-grid">${rooms.map(roomCard).join('') || `<div class="empty">${A.emblem(90, 'sleep')}<div>${q ? L('没有找到房间', 'No rooms found') : L('还没有房间', 'No rooms yet')}</div>${q ? '' : `<button class="btn sm mt12" data-a="applyRoom">${icon('plus')} ${L('申请开房', 'Request a room')}</button>`}</div>`}</div>
       </div>`;
     }
   };
@@ -723,7 +723,7 @@
   /* ---------- 模拟房间在线消息 ---------- */
   const BOT_LINES = ['今天也来打卡啦 ✨', '这首歌好好听 🎵', 'Hello everyone~', '有人一起玩拼图吗？', '晚上好呀 🌙', '主持人辛苦啦 ♡', '刚下班，来听听大家聊天', '💎💎💎', 'So cozy here 🌿', '一起冲榜！', '新来的朋友欢迎～', '哈哈哈笑死我了'];
   function botTick() {
-    if (!App.me || document.hidden) return; const r = parse(); if (r.name !== 'room') return;
+    if (!App.me || document.hidden || S().meta.clean) return; const r = parse(); if (r.name !== 'room') return; // 正式（干净）模式没有机器人发言
     const room = roomOf(r.arg); if (!room) return;
     const bots = room.seats.map(s => s.uid).filter(x => x && x !== App.me); if (!bots.length) return;
     const b = bots[Math.floor(Math.random() * bots.length)];

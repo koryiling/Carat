@@ -801,7 +801,8 @@
     window.addEventListener('storage', e => { if (e.key === 'carat_v1_state') { C.load(); if (me) render(); } });
     document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el) return; const fn = act[el.dataset.a]; if (!fn) return; e.preventDefault(); fn(el, e); });
     document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter && act[e.target.dataset.enter]) { e.preventDefault(); act[e.target.dataset.enter](e.target); } if (e.key === 'Escape') { const o = [...document.getElementById('modal-root').children].pop(); if (o) o._close(); else act.closeDrawer(); } });
-    let tmr; document.addEventListener('input', e => { const n = e.target.dataset && e.target.dataset.input; if (n && act[n] && !e.target.closest('.overlay')) { clearTimeout(tmr); const t = e.target; tmr = setTimeout(() => act[n](t), n.startsWith('rw') || n === 'cbF' ? 120 : 250); } });
+    const tmrs = new Map(); // 每个输入框独立防抖，快速切换输入框时不会丢失前一个框的内容
+    document.addEventListener('input', e => { const n = e.target.dataset && e.target.dataset.input; if (n && act[n] && !e.target.closest('.overlay')) { const t = e.target; const key = t.id || n; clearTimeout(tmrs.get(key)); tmrs.set(key, setTimeout(() => { tmrs.delete(key); act[n](t); }, n.startsWith('rw') || n === 'cbF' ? 120 : 250)); } });
     document.addEventListener('change', e => { const n = e.target.dataset && e.target.dataset.change; if (n && act[n] && !e.target.closest('.overlay')) act[n](e.target, e); });
     window.addEventListener('hashchange', () => { if (!me) return; const h = location.hash.replace('#', ''); if (h && h !== ui.mod && MODS.some(m => m[0] === h)) { go(h); render(); } });
     try { const s = JSON.parse(sessionStorage.getItem(AK) || 'null'); if (s && s.uid && Date.now() - s.at < 8 * 3600000) me = s.uid; } catch (e) { /* ignore */ }
