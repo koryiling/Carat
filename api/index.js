@@ -51,7 +51,7 @@ function db() {
 let ready = null;
 const WIPE_ID = 'wipe-2026-11-27-fresh-start'; let wiped = false;
 function init() {
-  if (!ready) ready = (async () => {
+  if (!ready) { const r = ready = guard((async () => {
     await db()`create table if not exists carat_state (id int primary key, version bigint not null, data text not null, updated_at timestamptz not null default now())`;
     await db()`create table if not exists carat_meta (key text primary key, at timestamptz not null default now())`;
     await db()`create table if not exists carat_img (id text primary key, mime text not null, data bytea not null, created_at timestamptz not null default now())`;
@@ -81,13 +81,16 @@ function init() {
       });
       cur = null; curV = -1; wiped = true;
     }
-  })().catch(e => { ready = null; throw e; });
+  })()); r.catch(() => { if (ready === r) ready = null; }); }
   return ready;
 }
 
 /* 同一个服务器实例内排队执行；不同实例之间靠数据库行锁 */
 let chain = Promise.resolve();
-function queue(fn) { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; }
+// 看门狗：数据库卡住超过 9 秒就断开重连，不让一个卡住的请求把整台服务器永远堵死
+function resetDb() { const old = sql; sql = null; ready = null; curV = -1; cur = null; if (old) old.end({ timeout: 0 }).catch(() => {}); }
+function guard(p, ms = 9000) { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => { resetDb(); rej(Object.assign(new Error('DB_TIMEOUT'), { code: 'DB_TIMEOUT' })); }, ms); })]).finally(() => clearTimeout(t)); }
+function queue(fn) { const run = () => guard(Promise.resolve().then(fn)); const p = chain.then(run, run); chain = p.catch(() => {}); return p; }
 
 async function loadSnapshot() {
   let [r] = await db()`select version, data from carat_state where id = 1`;
@@ -110,6 +113,7 @@ async function commit(fn, args, t, extra) {
     await init(); if (curV < 0 || !cur) await loadSnapshot();
     try {
       return await db().begin(async tx => {
+        await tx`set local statement_timeout = '8s'`; await tx`set local lock_timeout = '6s'`;
         await tx`select pg_advisory_xact_lock(4242)`;
         await catchUp(tx);
         const ev = Object.assign({ fn, args: args || [], t: t || Date.now(), seed: crypto.randomInt(1, 2147483646) }, extra || {});
