@@ -1718,7 +1718,10 @@
   function readNotifs(userId, which) { return tx(() => { (S.notifications[userId] || []).forEach(n => { if (which === 'all' || (which === 'sys' && (n.type === 'system' || n.type === 'takedown')) || n.momentId === which) n.read = true; }); return true; }); }
   function openDm(a, b) { return tx(() => { const c = getOrCreateDm(a, b); convMeta(a, c.id).archived = false; return c.id; }); }
   function adminPatch(actor, perm, patch) { // 后台的批量修改：本机算出改动，服务器按权限套用
-    return adminTx(actor, perm, s => { Object.keys(patch.top || {}).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed') return; s[k] = patch.top[k]; });
+    return adminTx(actor, perm, s => { Object.keys(patch.top || {}).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed' || k === 'rooms') return; s[k] = patch.top[k]; });
+      Object.keys(patch.items || {}).forEach(k => { const arr = s[k]; if (!Array.isArray(arr) || k === 'ledger') return; (patch.items[k] || []).forEach(it => { if (!it || !it.id) return; const i = arr.findIndex(x => x && x.id === it.id);
+        if (k === 'rooms') { if (i < 0) return; const cur = arr[i]; arr[i] = Object.assign({}, it, { seats: cur.seats, hot: cur.hot, owner: cur.owner }); return; } // 麦位 / 热度 / 房主以服务器为准
+        if (i >= 0) arr[i] = it; else arr.push(it); }); });
       Object.keys(patch.users || {}).forEach(id => { const old = s.users[id]; if (!old) return; const nu = patch.users[id]; nu.pw = old.pw; nu.cloudId = old.cloudId; nu.rmCents = old.rmCents; nu.coins = old.coins; s.users[id] = nu; }); return true; });
   }
   function upsertCloudUser(p, adm, password) {

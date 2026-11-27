@@ -192,7 +192,8 @@ async function tickGames() {
 
 /* ---------- 请求处理 ---------- */
 function send(res, code, obj, raw) { res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(raw != null ? raw : JSON.stringify(obj)); }
-const stateResp = (me, extra) => `{"v":${curV},"t":${Date.now()},"me":${JSON.stringify(me)}${extra ? ',' + extra : ''},"state":${viewFor(me)}}`;
+const BUILD = String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || 'dev').slice(0, 12); // 每次部署不同：网页发现变了就要求重新登录
+const stateResp = (me, extra) => `{"v":${curV},"b":"${BUILD}","t":${Date.now()},"me":${JSON.stringify(me)}${extra ? ',' + extra : ''},"state":${viewFor(me)}}`;
 
 module.exports = async (req, res) => {
   const url = new URL(req.url, 'http://x'); const op = url.searchParams.get('op') || '';
@@ -210,7 +211,7 @@ module.exports = async (req, res) => {
       console.log('[keepalive]', r && r.at, 'api', api);
       return send(res, 200, { ok: true, v: r ? +r.version : null, api });
     }
-    if (op === 'ping') { await readState(); return send(res, 200, { ok: true, v: curV, users: Object.keys(C.S.users).length, wipedNow: wiped }); }
+    if (op === 'ping') { await readState(); return send(res, 200, { ok: true, b: BUILD, t: Date.now(), v: curV, users: Object.keys(C.S.users).length, wipedNow: wiped }); }
     if (op === 'pwreq' && req.method === 'POST') { // 忘记密码：不需要登录
       const b = req.body || {}; await writeState(() => C.addPwRequest(String(b.username || '').slice(0, 30), String(b.note || '').slice(0, 200)));
       return send(res, 200, { ok: true });
@@ -223,7 +224,7 @@ module.exports = async (req, res) => {
     if (op === 'state') {
       await readState(); await tickGames();
       const v = +url.searchParams.get('v');
-      if (v === curV) return send(res, 200, { v: curV, t: Date.now(), same: true, me });
+      if (v === curV) return send(res, 200, { v: curV, b: BUILD, t: Date.now(), same: true, me });
       return send(res, 200, null, stateResp(me));
     }
     if (op === 'act' && req.method === 'POST') {
@@ -234,7 +235,7 @@ module.exports = async (req, res) => {
       let t = +b.t || Date.now(); if (GAME_FNS.has(fn) || Math.abs(t - Date.now()) > 10000) t = Date.now();
       let result, err = null;
       try {
-        result = await writeState(() => C.withTime(t, () => C[fn](...args)));
+        result = await writeState(() => C.withTime(t, () => { C.sweepExpired(me); return C[fn](...args); })); // 顺便检查到期道具
       } catch (e) { if (e instanceof C.BizError) err = { code: e.code, extra: e.extra }; else throw e; }
       if (!err && fn === 'resetUserPw') { const tu = C.S.users[args[1]]; if (tu && tu.cloudId && args[2]) await setCloudPassword(tu.cloudId, String(args[2])); }
       await readState(); await tickGames();

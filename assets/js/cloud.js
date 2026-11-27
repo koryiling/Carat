@@ -24,13 +24,23 @@
   }
 
   /* ---------- 服务器 ---------- */
-  let ver = 0, meId = null, live = false; const skewS = [];
+  let ver = 0, meId = null, live = false; const skewS = []; let build = null, updShown = false;
+  // 平台更新后：要求重新登录（会载入最新版本）
+  function updated() {
+    if (updShown || !live) return; updShown = true;
+    const L = (zh, en) => (G.CaratI18n ? G.CaratI18n.L(zh, en) : zh);
+    const ov = document.createElement('div'); ov.className = 'overlay'; ov.style.zIndex = 9999;
+    ov.innerHTML = '<div class="modal" role="dialog"><div class="modal-b" style="text-align:center;padding:22px 18px"><div style="font-size:34px">✨</div><h3 style="margin:6px 0 8px">' + L('平台已更新', 'Carat has been updated') + '</h3><p class="small muted" style="margin:0 0 16px">' + L('为了使用最新版本，请重新登录。', 'Please log in again to use the latest version.') + '</p><button class="btn block" id="updRelogin">' + L('重新登录', 'Log in again') + '</button></div></div>';
+    document.body.appendChild(ov);
+    ov.querySelector('#updRelogin').onclick = async () => { try { await signOut(); } catch (e) { /* ignore */ } try { localStorage.removeItem('carat_session'); sessionStorage.removeItem('carat_session'); sessionStorage.removeItem('carat_admin_session'); } catch (e) { /* ignore */ } location.reload(); };
+  }
   async function token() { const { data } = await sb.auth.getSession(); return data && data.session ? data.session.access_token : null; }
   async function api(op, body, qs) {
     const tk = await token(); const h = { 'Content-Type': 'application/json' }; if (tk) h.Authorization = 'Bearer ' + tk;
     const t0 = Date.now();
     const r = await fetch('/api/index?op=' + op + (qs || ''), { method: body ? 'POST' : 'GET', headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
     let j = null; try { j = await r.json(); } catch (e) { throw err('CLOUD', '服务器没有回应（' + r.status + '）'); }
+    if (j && j.b) { if (!build) build = j.b; else if (j.b !== build) updated(); } // 平台有新版本
     if (j && j.t) { const est = j.t - (t0 + Date.now()) / 2; skewS.push(est); if (skewS.length > 5) skewS.shift(); C.setClockSkew(skewS.slice().sort((a, b) => a - b)[skewS.length >> 1]); } // 跟服务器对时
     if (r.status >= 400 && !j.state) throw err(j.code === 'NO_DATABASE_URL' ? 'CLOUD' : (j.code || 'CLOUD'), j.code === 'NO_DATABASE_URL' ? '服务器还没设置 DATABASE_URL' : (j.message || j.code));
     return j;
@@ -59,7 +69,7 @@
     'setAdminStatus', 'walletOp', 'takedownMoment', 'dismissReport', 'reviewRoomApp', 'createOfficialRoom', 'setRoomStatus', 'adminSetRoomAdmin', 'assignRoomToGuild',
     'dissolveGuild', 'updateGuildProfile', 'saveGift', 'setGiftListed', 'saveMallItem', 'setMallListed', 'setCodeActive', 'createCode', 'setUserStatus', 'resetUserPw',
     'deleteUserPw', 'reviewGuildApp', 'guildRemoveMember', 'privacyLog', 'openBox', 'dwwBet', 'yyjBuy', 'yyjUse', 'yyjSynth', 'digCarrot', 'openCarrotChest', 'buyGems',
-    'joinTreasure', 'slotSpin', 'setGameOpen', 'saveTreasureItem', 'setSim', 'setGameConfig', 'setGameStatus', 'gameBagSend', 'logMomentView', 'logProfileVisit', 'sweepExpired',
+    'joinTreasure', 'slotSpin', 'setGameOpen', 'saveTreasureItem', 'setSim', 'setGameConfig', 'setGameStatus', 'gameBagSend', 'logMomentView', 'logProfileVisit',
     'enterRoom', 'leaveRoom', 'roomEnterMsg', 'ackPopup', 'readNotifs', 'openDm', 'reverse', 'roomSend', 'roomSticker', 'seatAction', 'setRoomAdmin', 'clearHeart',
     'processAutoExits', 'dwwSync', 'trSweep'];
   const q = []; let pending = 0; let again = false;
@@ -107,9 +117,13 @@
       const before = JSON.parse(C.rawState() || '{}');
       const r = atx(actor, perm, fn);
       const after = C.S; const patch = { top: {}, users: {} };
-      Object.keys(after).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed' || k === 'audit') return; if (JSON.stringify(after[k]) !== JSON.stringify(before[k])) patch.top[k] = after[k]; });
+      patch.items = {};
+      Object.keys(after).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed' || k === 'audit') return; if (JSON.stringify(after[k]) === JSON.stringify(before[k])) return;
+        const a = after[k], b = before[k];
+        if (Array.isArray(a) && Array.isArray(b) && a.every(x => x && x.id)) { const bm = {}; b.forEach(x => { if (x && x.id) bm[x.id] = JSON.stringify(x); }); patch.items[k] = a.filter(x => bm[x.id] !== JSON.stringify(x)); } // 只送改动的那几项
+        else patch.top[k] = a; });
       Object.keys(after.users).forEach(id => { if (JSON.stringify(after.users[id]) !== JSON.stringify((before.users || {})[id])) patch.users[id] = after.users[id]; });
-      if (Object.keys(patch.top).length || Object.keys(patch.users).length) enqueue({ fn: 'adminPatch', args: [actor, perm, JSON.parse(JSON.stringify(patch))], t: Date.now() });
+      if (Object.keys(patch.top).length || Object.keys(patch.users).length || Object.keys(patch.items).length) enqueue({ fn: 'adminPatch', args: [actor, perm, JSON.parse(JSON.stringify(patch))], t: Date.now() });
       return r;
     };
     const apr = C.addPwRequest;
@@ -125,7 +139,7 @@
   /* ---------- 账号 ---------- */
   async function connect() { // 登录后：从服务器拿数据，返回我在数据里的 id
     live = true; ver = 0; C.setDwwRemote(true); // 游戏开奖结果只用服务器的
-    try { const j = await api('state', null, '&v=0'); apply(j); startRealtime(); return j.me; }
+    try { const j = await api('state', null, '&v=0'); apply(j); startRealtime(); for (let i = 0; i < 3; i++) await api('ping').catch(() => {}); return j.me; }
     catch (e) { live = false; throw e; }
   }
   async function signIn(q0, pw) {
@@ -176,6 +190,7 @@
     G.addEventListener('hashchange', () => setTimeout(trackRoom, 200));
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pull(); });
     setInterval(pull, 15000); // 保底：每 15 秒对一次
+    setInterval(() => { if (live) api('ping').catch(() => {}); }, 30000); // 每 30 秒跟服务器对时
   }
 
   /* ---------- 打开页面 ---------- */
