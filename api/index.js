@@ -156,6 +156,12 @@ const stateResp = (me, extra) => `{"v":${curV},"me":${JSON.stringify(me)}${extra
 module.exports = async (req, res) => {
   const url = new URL(req.url, 'http://x'); const op = url.searchParams.get('op') || '';
   try {
+    if (op === 'keepalive') { // 每天由 Vercel Cron 调用：查一次数据库 + 调一次 Supabase API，避免免费项目因闲置被暂停
+      await init(); const [r] = await db()`select version, now() as at from carat_state where id = 1`;
+      let api = 0; try { api = (await fetch(SUPA_URL + '/auth/v1/health', { headers: { apikey: SUPA_KEY } })).status; } catch (e) { /* 记录在结果里 */ }
+      console.log('[keepalive]', r && r.at, 'api', api);
+      return send(res, 200, { ok: true, v: r ? +r.version : null, api });
+    }
     if (op === 'ping') { await readState(); return send(res, 200, { ok: true, v: curV, users: Object.keys(C.S.users).length, wipedNow: wiped }); }
     if (op === 'pwreq' && req.method === 'POST') { // 忘记密码：不需要登录
       const b = req.body || {}; await writeState(() => C.addPwRequest(String(b.username || '').slice(0, 30), String(b.note || '').slice(0, 200)));
