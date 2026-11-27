@@ -44,10 +44,23 @@ function db() {
   return sql;
 }
 let ready = null;
+const WIPE_ID = 'wipe-2026-11-27-fresh-start'; let wiped = false;
 function init() {
   if (!ready) ready = (async () => {
     await db()`create table if not exists carat_state (id int primary key, version bigint not null, data text not null, updated_at timestamptz not null default now())`;
     await db()`alter table carat_state enable row level security`; // 只有服务器能读写，网页直接查不到
+    await db()`create table if not exists carat_meta (key text primary key, at timestamptz not null default now())`;
+    await db()`alter table carat_meta enable row level security`;
+    // 一次性全部清空（2026-11-27 应要求：删除所有账号与记录，重新开始）。只执行一次，执行过就记在 carat_meta
+    const [done] = await db()`select key from carat_meta where key = ${WIPE_ID}`;
+    if (!done) {
+      await db().begin(async t => {
+        await t`delete from carat_state`;
+        await t`delete from auth.users`; // 资料、钱包、账单、房间等旧表都随账号一起删除（on delete cascade）
+        await t`insert into carat_meta (key) values (${WIPE_ID})`;
+      });
+      cur = null; curV = -1; wiped = true;
+    }
   })().catch(e => { ready = null; throw e; });
   return ready;
 }
@@ -143,7 +156,7 @@ const stateResp = (me, extra) => `{"v":${curV},"me":${JSON.stringify(me)}${extra
 module.exports = async (req, res) => {
   const url = new URL(req.url, 'http://x'); const op = url.searchParams.get('op') || '';
   try {
-    if (op === 'ping') { await readState(); return send(res, 200, { ok: true, v: curV }); }
+    if (op === 'ping') { await readState(); return send(res, 200, { ok: true, v: curV, users: Object.keys(C.S.users).length, wipedNow: wiped }); }
     if (op === 'pwreq' && req.method === 'POST') { // 忘记密码：不需要登录
       const b = req.body || {}; await writeState(() => C.addPwRequest(String(b.username || '').slice(0, 30), String(b.note || '').slice(0, 200)));
       return send(res, 200, { ok: true });
