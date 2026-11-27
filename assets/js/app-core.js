@@ -177,7 +177,7 @@
     root.querySelectorAll('[data-scroll]').forEach(el => { const s = scrolls[el.dataset.scroll]; const stick = el.dataset.stick === 'bottom'; if (stick && (!s || s.atBottom || routeChanged)) el.scrollTop = el.scrollHeight; else if (s && !routeChanged) el.scrollTop = s.top; });
     if (routeChanged) window.scrollTo(0, 0);
     page.after && page.after(r.arg, routeChanged);
-    checkBroadcast();
+    checkBroadcast(); checkRemoteGifts();
     document.title = (page.title ? page.title() + ' · ' : '') + 'Carat 克拉岛';
   }
   App.render = render;
@@ -598,6 +598,22 @@
   const animQ = []; let animBusy = false;
   const soundOn = () => { try { return localStorage.getItem('carat_gift_sound') !== 'off'; } catch (e) { return true; } };
   function playSound(g) { if (!g.sound || !soundOn()) return; Promise.resolve(window.ImgStore ? window.ImgStore.resolve(g.sound) : g.sound).then(src => { if (!src) return; const a = new Audio(src); a.volume = .8; return a.play(); }).catch(() => {}); }
+  /* 线上：别人在我所在的房间送了有特效的礼物 → 我这边也播放（自己送的已经在本机播过） */
+  const seenGift = {};
+  function checkRemoteGifts() {
+    const r = parse(); if (r.name !== 'room') return; const rid = r.arg; const msgs = (S().roomMsgs || {})[rid] || [];
+    const last = msgs.length ? msgs[msgs.length - 1].id : null;
+    if (!(rid in seenGift)) { seenGift[rid] = last; return; }
+    if (seenGift[rid] === last) return;
+    const i = msgs.findIndex(m => m.id === seenGift[rid]); const fresh = msgs.slice(i + 1); seenGift[rid] = last;
+    const done = new Set();
+    fresh.forEach(m => {
+      if (m.kind !== 'gift' || m.uid === App.me || C.now() - m.at > 30000) return;
+      const g = gift(m.giftId); if (!g || !(g.anim && g.price >= (S().config.animMinPrice || 5200))) return;
+      const k = m.uid + '|' + m.giftId + '|' + m.qty + '|' + Math.floor(m.at / 3000); if (done.has(k)) return; done.add(k);
+      const fu = user(m.uid), tu = user(m.to); enqueueAnim(g, `${esc(fu ? fu.nickname : '')} → ${esc(tu ? tu.nickname : '')} ×${m.qty}`);
+    });
+  }
   App.remoteGift = list => list.forEach(x => { // 其他人送的礼物：在同一个房间才播放动画
     const here = parse().name === 'room' ? parse().arg : null; if (!x.anim || !x.roomId || x.roomId !== here) return;
     const g = gift(x.giftId); if (!g) return; const fu = user(x.from); const who = x.tos.length > 1 ? L(x.tos.length + ' 人', x.tos.length + ' people') : (user(x.tos[0]) || {}).nickname || '';
