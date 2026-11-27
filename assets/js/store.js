@@ -1,0 +1,1583 @@
+/* =========================================================================
+ * CARAT 克拉岛 · V1 原型数据层 (Prototype data layer)
+ * -------------------------------------------------------------------------
+ * ⚠ 模拟说明 / SIMULATION NOTICE
+ *   - 全部数据保存在浏览器 localStorage，没有服务器。这不是生产安全机制。
+ *   - "原子交易" 通过 tx(): 重新读取 → 在副本上计算 → 校验 → 一次性写回 模拟。
+ *   - 生产环境须由 Java/Spring Boot 服务端 + 数据库事务 + 幂等键 + 鉴权实现。
+ * 金额单位：克拉金 = 整数 RM 分 (cents)；币币 = 整数币。禁止负余额。
+ * ========================================================================= */
+(function (G) {
+  'use strict';
+  const KEY = 'carat_v1_state';
+  const VERSION = 10;
+  const memStore = {};
+  const LS = (() => {
+    try { const t = '__c'; G.localStorage.setItem(t, t); G.localStorage.removeItem(t); return G.localStorage; }
+    catch (e) { return { getItem: k => (k in memStore ? memStore[k] : null), setItem: (k, v) => { memStore[k] = String(v); }, removeItem: k => { delete memStore[k]; } }; }
+  })();
+
+  const DAY = 86400000;
+  let S = null;              // current state
+  const listeners = [];
+  let seedClock = null;      // used only while seeding
+
+  /* ---------- utilities ---------- */
+  const clone = o => JSON.parse(JSON.stringify(o));
+  function now() { return seedClock != null ? seedClock : Date.now() + ((S && S.meta && S.meta.timeOffset) || 0); }
+  function uid(prefix) {
+    S.meta.seq = (S.meta.seq || 0) + 1;
+    return prefix + Date.now().toString(36).toUpperCase().slice(-5) + S.meta.seq.toString(36).toUpperCase().padStart(4, '0');
+  }
+  function hashPw(pw) { // ⚠ 原型简易哈希，仅防止明文显示；生产必须使用 bcrypt/argon2 于服务端
+    let h = 5381; for (let i = 0; i < pw.length; i++) h = ((h << 5) + h + pw.charCodeAt(i)) >>> 0;
+    return 'h$' + h.toString(16);
+  }
+  class BizError extends Error { constructor(code, extra) { super(code); this.code = code; this.extra = extra; } }
+  const fail = (code, extra) => { throw new BizError(code, extra); };
+  const isInt = n => Number.isInteger(n);
+  let rng = Math.random; // ⚠ 原型：前端随机。正式版须由服务端安全随机数抽取并留存抽奖记录
+  function drawBox(boxKey) {
+    const prizes = S.config.blindBoxes[boxKey].prizes; const sum = prizes.reduce((s, p) => s + p[1], 0);
+    let r = rng() * sum; for (const [gid, w] of prizes) { r -= w; if (r < 0) return S.gifts.find(x => x.id === gid); }
+    return S.gifts.find(x => x.id === prizes[prizes.length - 1][0]);
+  }
+
+  /* ---------- default configuration (可配置 / 部分待确认) ---------- */
+  function defaultConfig() {
+    return {
+      newUserRmCents: 15000,           // 已确认：RM150.00
+      newUserCoins: 0,                 // 已确认
+      coinsPerRm: 300,                 // 已确认：RM1 = 300 币币
+      withdrawCoinsPerRm: 600,         // 已确认：600 币币 = RM1
+      withdrawStep: 600,               // 待确认：舍入规则 → 原型要求 600 的整数倍（整 RM）
+      customRechargeMinCents: 100,     // 待确认：自定义充值最低 RM1
+      giftReceiverPct: 70,             // 已确认
+      giftPlatformPct: 30,             // 已确认
+      giftRounding: 'floor_receiver',  // 待确认：收礼方向下取整，余数归平台
+      firstPacks: [                    // 已确认：每档每人一次，单笔 > RM20，额外返 RM3
+        { id: 'FP30', rmCents: 3000, coins: 9000, bonus: 500, cashbackCents: 300, giftId: 'g_ring', giftQty: 1 },
+        { id: 'FP50', rmCents: 5000, coins: 15000, bonus: 1000, cashbackCents: 300, giftId: 'g_firework', giftQty: 1 },
+        { id: 'FP100', rmCents: 10000, coins: 30000, bonus: 2500, cashbackCents: 300, giftId: 'g_castle', giftQty: 1 }
+      ],
+      firstPackMinCents: 2001,         // "单笔超过 RM20"
+      firstPackGiftTo: 'backpack',     // 待确认：礼物入背包 / 平台直接赠送
+      level: { base: 500, exp: 2, max: 100, colorStep: 20 }, // 示例曲线：累计 = base × n^exp
+      vip: { periodDays: 30, basis: 'gift_send', tiers: [ { lv: 1, threshold: 10000 }, { lv: 2, threshold: 40000 }, { lv: 3, threshold: 100000 } ] }, // 待确认
+      vipHideRoom: false,              // 待确认：隐身是否隐藏所在房间
+      vipHideVisit: true,              // 待确认：隐身是否不留访客记录
+      reloginDays: 10,                 // 已确认
+      guild: { exitDeferDays: 3, exitAutoApprove: true, flowBasis: 'received', periodDays: 7,
+        rewardTiers: [ { flow: 20000, leaderPct: 2, memberPct: 1 }, { flow: 100000, leaderPct: 3, memberPct: 1.5 }, { flow: 300000, leaderPct: 4, memberPct: 2 } ] },
+      rewardBudgetPct: 50,             // 待确认：奖励预算 = 平台 30% 收入 × 50%
+      mallRepeat: 'stack',             // 待确认：重复购买累积时长
+      mallGifting: false,              // 待确认：商城商品赠送他人
+      rmAdjustEnabled: false,          // 待确认：Admin 调整克拉金
+      registrationOpen: true,          // 待确认：是否开放自助注册（私人圈子）
+      fanMedal: { expPerLevel: 2000, maxLevel: 20 }, // 待确认
+      games: { drawCost: 0, puzzleCost: 0, rewardCoins: 0 }, // 待确认：游戏经济规则，原型免费
+      blindBoxes: { sweet: { prizes: [ ['g_sw_cuddle', 30], ['g_sw_strawberry', 20], ['g_sw_milktea', 15], ['g_sw_pudding', 12], ['g_sw_popper', 10], ['g_sw_rich', 8], ['g_sw_love', 4], ['g_sw_carriage', 1] ] } }, // 已确认：概率；待确认：收礼方按开出礼物价值的 70% 入账，平台 = 盒价 − 入账（可为负，由平台承担）
+      pendantMs: 60000                // 已确认：「小兔赖着你」头像挂件 60 秒
+    };
+  }
+
+  /* ---------- catalogs ---------- */
+  const GIFTS = [
+    { id: 'g_star', name: { zh: '小星星', en: 'Little Star' }, price: 10, cat: 'hot', art: 'star' },
+    { id: 'g_clover', name: { zh: '幸运草', en: 'Lucky Clover' }, price: 100, cat: 'cheer', art: 'clover' },
+    { id: 'g_wand', name: { zh: '克拉棒', en: 'Carat Wand' }, price: 300, cat: 'hot', art: 'wand' },
+    { id: 'g_heart', name: { zh: '爱心气球', en: 'Heart Balloon' }, price: 500, cat: 'hot', art: 'heart' },
+    { id: 'g_cake', name: { zh: '蛋糕派对', en: 'Cake Party' }, price: 800, cat: 'cheer', art: 'cake' },
+    { id: 'g_ring', name: { zh: '水晶戒指', en: 'Crystal Ring' }, price: 1200, cat: 'cheer', art: 'ring' },
+    { id: 'g_headset', name: { zh: '小岛耳机', en: 'Isle Headset' }, price: 1500, cat: 'cheer', art: 'headset' },
+    { id: 'g_rose', name: { zh: '玫瑰花束', en: 'Rose Bouquet' }, price: 1314, cat: 'cheer', art: 'rose' },
+    { id: 'g_firework', name: { zh: '烟花', en: 'Fireworks' }, price: 2000, cat: 'effect', art: 'firework' },
+    { id: 'g_butterfly', name: { zh: '梦幻蝴蝶', en: 'Dream Butterfly' }, price: 3000, cat: 'effect', art: 'butterfly' },
+    { id: 'g_castle', name: { zh: '梦幻城堡', en: 'Dream Castle' }, price: 5000, cat: 'effect', art: 'castle' },
+    { id: 'g_cat', name: { zh: '皇冠猫猫', en: 'Crown Kitty' }, price: 6600, cat: 'effect', art: 'cat' },
+    { id: 'g_moon', name: { zh: '星月之约', en: 'Moonlit Promise' }, price: 8800, cat: 'luxury', art: 'moon' },
+    { id: 'g_car', name: { zh: '星光汽车', en: 'Starlight Car' }, price: 10000, cat: 'luxury', art: 'car' },
+    { id: 'g_jet', name: { zh: '私人飞机', en: 'Private Jet' }, price: 20000, cat: 'luxury', art: 'jet' },
+    { id: 'g_yacht', name: { zh: '海上游艇', en: 'Yacht' }, price: 50000, cat: 'luxury', art: 'yacht' },
+    /* 盲盒「甜趣日常」：100 币币，随机开出下列 8 个小兔礼物（素材裁切自 design-reference/gift-box-sweet.png） */
+    { id: 'g_box_sweet', name: { zh: '甜趣日常', en: 'Sweet Daily Box' }, price: 100, cat: 'box', art: 'img:assets/gifts/sweet/box.png', box: 'sweet' },
+    { id: 'g_sw_cuddle', name: { zh: '小兔赖着你', en: 'Bunny Cuddle' }, price: 0, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p0_cuddle.png', fx: 'pendant' },
+    { id: 'g_sw_strawberry', name: { zh: '草莓糖', en: 'Strawberry Candy' }, price: 10, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p10_strawberry.png' },
+    { id: 'g_sw_milktea', name: { zh: '奶茶续命', en: 'Milk Tea Boost' }, price: 30, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p30_milktea.png' },
+    { id: 'g_sw_pudding', name: { zh: '甜甜布丁', en: 'Sweet Pudding' }, price: 50, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p50_pudding.png' },
+    { id: 'g_sw_popper', name: { zh: '快乐加倍', en: 'Double Joy' }, price: 100, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p100_popper.png' },
+    { id: 'g_sw_rich', name: { zh: '富贵兔兔', en: 'Rich Bunny' }, price: 300, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p300_rich.png', fx: 'coins' },
+    { id: 'g_sw_love', name: { zh: '兔兔爱你', en: 'Bunny Loves You' }, price: 520, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p520_love.png', fx: 'hearts' },
+    { id: 'g_sw_carriage', name: { zh: '甜蜜童话', en: 'Sweet Fairytale' }, price: 1314, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p1314_carriage.png', fx: 'fairytale' }
+  ];
+  const MALL = [
+    { id: 'vp_star', cat: 'voiceprint', name: { zh: '星光声纹', en: 'Starlight Voiceprint' }, color: '#83AA75', prices: { d7: 600, d30: 2000, perm: 9000 } },
+    { id: 'vp_peach', cat: 'voiceprint', name: { zh: '蜜桃声纹', en: 'Peach Voiceprint' }, color: '#E9A47E', prices: { d7: 600, d30: 2000 } },
+    { id: 'fr_leaf', cat: 'frame', name: { zh: '嫩芽头像框', en: 'Sprout Frame' }, color: '#83AA75', prices: { d7: 800, d30: 2500, perm: 12000 } },
+    { id: 'fr_diamond', cat: 'frame', name: { zh: '钻石头像框', en: 'Diamond Frame' }, color: '#8FC6E8', prices: { d7: 1500, d30: 5000 } },
+    { id: 'fr_peach', cat: 'frame', name: { zh: '蜜桃头像框', en: 'Peach Frame' }, color: '#F5C9AB', prices: { d7: 800, d30: 2500 } },
+    { id: 'car_cloud', cat: 'vehicle', name: { zh: '云朵小车', en: 'Cloud Car' }, color: '#BFD3A1', prices: { d7: 2000, d30: 6000 } },
+    { id: 'car_star', cat: 'vehicle', name: { zh: '星光跑车', en: 'Star Racer' }, color: '#F2C46D', prices: { d7: 5000, d30: 15000, perm: 60000 } },
+    { id: 'en_petal', cat: 'entrance', name: { zh: '花瓣进场', en: 'Petal Entrance' }, color: '#F5C9AB', prices: { d7: 1000, d30: 3000 } },
+    { id: 'en_spark', cat: 'entrance', name: { zh: '星闪进场', en: 'Sparkle Entrance' }, color: '#83AA75', prices: { d7: 1500, d30: 4500, perm: 20000 } },
+    { id: 'bb_mint', cat: 'bubble', name: { zh: '薄荷气泡', en: 'Mint Bubble' }, color: '#DDEBC8', prices: { d7: 500, d30: 1500, perm: 6000 } },
+    { id: 'bb_peach', cat: 'bubble', name: { zh: '蜜桃气泡', en: 'Peach Bubble' }, color: '#FBE0CC', prices: { d7: 500, d30: 1500 } },
+    { id: 'tl_star', cat: 'taillight', name: { zh: '星星尾灯', en: 'Star Taillight' }, color: '#F2C46D', prices: { d7: 700, d30: 2000 } },
+    { id: 'tl_heart', cat: 'taillight', name: { zh: '爱心尾灯', en: 'Heart Taillight' }, color: '#EE8F8F', prices: { d7: 700, d30: 2000, perm: 8000 } },
+    { id: 'cd_island', cat: 'card', name: { zh: '小岛资料卡', en: 'Island Card' }, color: '#BFD3A1', prices: { d7: 1000, d30: 3000 } },
+    { id: 'cd_sunset', cat: 'card', name: { zh: '晚霞资料卡', en: 'Sunset Card' }, color: '#F5C9AB', prices: { d7: 1000, d30: 3000, perm: 15000 } }
+  ];
+  const BADGES = [
+    { id: 'b_new', name: { zh: '初登小岛', en: 'New Islander' }, icon: 'sprout' },
+    { id: 'b_gift', name: { zh: '第一份心意', en: 'First Gift' }, icon: 'heart' },
+    { id: 'b_guild', name: { zh: '公会成员', en: 'Guild Member' }, icon: 'shield' },
+    { id: 'b_owner', name: { zh: '房主', en: 'Room Owner' }, icon: 'home' },
+    { id: 'b_vip', name: { zh: 'VIP 之星', en: 'VIP Star' }, icon: 'crown' },
+    { id: 'b_lv20', name: { zh: '闪耀 20 级', en: 'Shining Lv20' }, icon: 'diamond' },
+    { id: 'b_pack', name: { zh: '首充达人', en: 'First Top-up' }, icon: 'gift' }
+  ];
+  /* 官方吉祥物「克拉 Cara」表情包（裁切自 design-reference/cara-character-sheet.png） */
+  const STICKERS = [
+    ['happy', '开心', 'Happy'], ['love', '比心', 'Love you'], ['starry', '星星眼', 'Starry eyes'], ['laugh', '大笑', 'LOL'], ['surprised', '惊讶', 'Wow'], ['confused', '疑惑', 'Huh?'],
+    ['cry', '大哭', 'Crying'], ['angry', '生气', 'Grr'], ['cool', '酷', 'Cool'], ['sleepy', '困了', 'Sleepy'], ['excited', '期待', 'Can\'t wait'], ['shy', '害羞', 'Shy'],
+    ['diamond', '送你钻石', 'Diamond for you'], ['laptop', '工作中', 'Working'], ['milktea', '喝奶茶', 'Milk tea'], ['music', '听歌', 'Music'], ['reading', '看书', 'Reading'], ['selfie', '自拍', 'Selfie']
+  ].flatMap(([k, zh, en]) => [['cara', 'png'], ['ketu', 'webp'], ['carao', 'webp']].map(([set, ext]) => ({ id: set + '_' + k, set, name: { zh, en }, src: 'assets/stickers/' + set + '_' + k + '.' + ext, group: ['diamond', 'laptop', 'milktea', 'music', 'reading', 'selfie'].includes(k) ? 'action' : 'face' })));
+  const GUILD_TASKS = [ // 待确认：任务及奖励示例
+    { id: 't_lv5', type: 'level', target: 5, reward: 300, name: { zh: '财富等级达到 Lv5', en: 'Reach Lv5' } },
+    { id: 't_lv10', type: 'level', target: 10, reward: 800, name: { zh: '财富等级达到 Lv10', en: 'Reach Lv10' } },
+    { id: 't_gift5k', type: 'weekSend', target: 5000, reward: 200, name: { zh: '本周送出礼物 5,000 币币', en: 'Send 5,000 coins of gifts this week' } },
+    { id: 't_recv10k', type: 'weekRecv', target: 10000, reward: 300, name: { zh: '本周收到礼物 10,000 币币', en: 'Receive 10,000 coins of gifts this week' } },
+    { id: 't_chat', type: 'roomMsgs', target: 20, reward: 50, name: { zh: '在公会房间发言 20 次', en: 'Post 20 messages in guild rooms' } }
+  ];
+
+  /* ---------- seed ---------- */
+  const NAMES = [
+    ['aina', 'Aina', 'F'], ['kyo', 'Kyo', 'M'], ['xiaoyu', '小鱼', 'F'], ['han', 'Han', 'M'], ['zhuzhu', '珠珠', 'F'],
+    ['yuanyuan', '圆圆', 'F'], ['jiaqi', '佳琪', 'F'], ['haoran', '浩然', 'M'], ['shishi', '诗诗', 'F'], ['mumu', '木木', 'M'],
+    ['tingting', '婷婷', 'F'], ['lele', '乐乐', 'M'], ['nana', '娜娜', 'F'], ['coco', 'Coco', 'F'], ['sunny', 'Sunny', 'M'],
+    ['momo', '默默', 'F'], ['dodo', '豆豆', 'M'], ['yiyi', '依依', 'F'], ['star', '小星', 'F'], ['ocean', '海洋', 'M'],
+    ['berry', 'Berry', 'F'], ['pino', 'Pino', 'M'], ['lulu', '露露', 'F'], ['qiqi', '琪琪', 'F'], ['ah_jun', '阿俊', 'M'],
+    ['meimei', '美美', 'F'], ['tutu', '兔兔', 'F'], ['bobo', '波波', 'M'], ['kiki', 'Kiki', 'F'], ['rui', '小睿', 'M'],
+    ['test', '新岛民', null]
+  ];
+  const REGIONS = ['Kuala Lumpur', 'Penang', 'Johor Bahru', 'Selangor', 'Ipoh', 'Melaka', 'Kuching', 'Kota Kinabalu'];
+  const SIGNS = ['今天也要闪闪发光 ✨', '小岛上的一颗钻石 💎', '喜欢听歌、喜欢晚霞', 'Very nice to meet you!', '慢慢来，比较快', '耳机里住着整个夏天 🎧', '把快乐分你一半'];
+
+  function freshState() {
+    return { meta: { version: VERSION, seq: 0, timeOffset: 0, createdAt: Date.now() }, config: defaultConfig(),
+      users: {}, rooms: [], roomMsgs: {}, roomApps: [], guilds: [], guildApps: [], guildJoinApps: [], guildExits: [],
+      follows: [], blacklist: {}, pinnedUsers: {}, dms: [], convMeta: {},
+      moments: [], momentViews: [], profileVisits: [], reports: [], notifications: {}, popups: {},
+      ledger: [], processed: {}, platform: { coins: 0, rmCents: 0, giftIncome: 0, rewardsPaid: 0 },
+      gifts: clone(GIFTS), mall: clone(MALL).map(m => ({ ...m, listed: true })), badges: clone(BADGES), guildTasks: clone(GUILD_TASKS),
+      inventory: {}, backpack: {}, userBadges: {}, fanMedals: [], roomMedals: [], taskClaims: [], guildRewards: [],
+      redeemCodes: [], activities: [], pwRequests: [], audit: [], pendants: {}, broadcasts: [],
+      admins: [ { username: 'admin', pw: hashPw('admin123'), role: 'super', name: 'Super Admin' },
+                { username: 'mod', pw: hashPw('mod123'), role: 'moderator', name: 'Moderator' },
+                { username: 'finance', pw: hashPw('fin123'), role: 'finance', name: 'Finance' } ] };
+  }
+
+  /* 初始数据：网页版默认「干净模式」——只有 adminyue（Super Admin）与 yue 两个账号 + 官方房间；自动测试或 ?demo=1 使用演示数据 */
+  function seed() { if (G.CARAT_DEMO || (G.location && /[?&]demo=1/.test(G.location.search || ''))) return seedDemo(); return seedClean(); }
+  function seedClean() {
+    S = freshState(); seedClock = null; S.meta.clean = true;
+    migrateAll(); // 建立 adminyue（Super Admin，密码 1234）、礼物目录、游戏数据
+    const admin = Object.values(S.users).find(u => u.username === 'adminyue'); admin.nickname = 'AdminYue'; admin.profileDone = true;
+    const yue = createUserRaw({ username: 'yue', password: '1234', nickname: 'Yue' }); yue.profileDone = true; yue.region = 'Kuala Lumpur'; yue.online = true;
+    [['克拉岛 · 聊天厅', 'Carat Isle · Chat', 'chat'], ['克拉岛 · 音乐厅', 'Carat Isle · Music', 'music'], ['克拉岛 · 游戏厅', 'Carat Isle · Games', 'game']].forEach(([zh, en, tag]) => { const r = makeRoom(zh, admin.id, null); r.name = { zh, en }; r.tags = [tag]; r.official = true; });
+    S.meta.seededAt = Date.now(); save();
+  }
+  function seedDemo() {
+    S = freshState();
+    const base = Date.now();
+    seedClock = base - 9 * DAY;
+    NAMES.forEach(([username, nick, gender], i) => {
+      seedClock = base - (9 - (i % 9)) * DAY + i * 3600000;
+      const u = createUserRaw({ username, password: '123456', nickname: nick });
+      u.displayId = nextUserId();
+      if (gender) { u.gender = gender; u.birthday = { m: (i % 12) + 1, d: ((i * 7) % 27) + 1 }; u.profileDone = true; }
+      u.region = REGIONS[i % REGIONS.length];
+      u.signature = SIGNS[i % SIGNS.length];
+      u.online = username === 'test' ? false : i % 3 !== 2;
+      u.avatarSeed = i;
+      if (i < 6) u.photos = [ { art: 'beach' }, { art: 'palm' }, { art: 'coffee' } ].slice(0, 3 - (i % 3));
+    });
+    const id = un => Object.values(S.users).find(u => u.username === un).id;
+    const A = id('aina'), K = id('kyo'), X = id('xiaoyu'), H = id('han'), Z = id('zhuzhu');
+    // bots get some coins via recharge (through the real ledger functions)
+    seedClock = base - 8 * DAY;
+    Object.values(S.users).forEach((u, i) => {
+      if (u.username === 'test') return;
+      seedClock += 60000;
+      recharge(u.id, 3000 + (i % 4) * 1000, null, 'seed_r_' + u.id);
+    });
+    seedClock = base - 7 * DAY;
+    rechargePack(A, 'FP100', 'seed_fp_a');
+    rechargePack(K, 'FP50', 'seed_fp_k');
+    // guilds
+    seedClock = base - 7 * DAY + 3600000;
+    const g1 = { id: 'G1', name: '克拉团', nameEn: 'Carat Crew', displayId: '520888', leader: A, notice: { zh: '欢迎来到克拉团！本周一起冲榜 ♡', en: 'Welcome to Carat Crew! Let\'s climb the ranks ♡' },
+      members: [ { uid: A, role: 'leader', joinedAt: now() }, { uid: K, role: 'vice', joinedAt: now() }, { uid: X, role: 'admin', joinedAt: now() }, { uid: Z, role: 'member', joinedAt: now() }, { uid: id('yuanyuan'), role: 'member', joinedAt: now() }, { uid: id('shishi'), role: 'member', joinedAt: now() } ],
+      createdAt: now(), status: 'active', fanMedalName: null };
+    const g2 = { id: 'G2', name: '晚霞小队', nameEn: 'Sunset Squad', displayId: '520666', leader: id('haoran'), notice: { zh: '一起看晚霞吧', en: 'Let\'s watch the sunset' },
+      members: [ { uid: id('haoran'), role: 'leader', joinedAt: now() }, { uid: id('mumu'), role: 'vice', joinedAt: now() }, { uid: id('lele'), role: 'member', joinedAt: now() }, { uid: id('coco'), role: 'member', joinedAt: now() } ],
+      createdAt: now(), status: 'active' };
+    S.guilds.push(g1, g2);
+    g1.members.forEach(m => { S.users[m.uid].guildId = 'G1'; });
+    g2.members.forEach(m => { S.users[m.uid].guildId = 'G2'; });
+    // rooms
+    const mkRoom = (rid, name, tags, owner, guildId, cover, cat) => {
+      const r = { id: rid, displayId: String(100500 + S.rooms.length * 7), name, tags, owner, guildId, cover, cat,
+        admins: [], seats: Array(9).fill(null).map(() => ({ uid: null, locked: false, muted: false })),
+        notice: { zh: '欢迎来到房间～文字交流，友善发言 ♡', en: 'Welcome! Text chat only, be kind ♡' }, createdAt: now(), status: 'open', hot: 0 };
+      r.seats[0].uid = owner; S.rooms.push(r); S.roomMsgs[rid] = []; return r;
+    };
+    const r1 = mkRoom('R1', { zh: '克拉岛 · 聊天厅', en: 'Carat Isle · Lounge' }, ['chat', 'friends'], A, 'G1', 0, 'hot');
+    const r2 = mkRoom('R2', { zh: '17 的歌单厅 ♪', en: 'Playlist 17 ♪' }, ['music', 'karaoke'], K, 'G1', 1, 'fun');
+    const r3 = mkRoom('R3', { zh: '一起玩游戏 ♪', en: 'Game Night ♪' }, ['game', 'fun'], id('haoran'), 'G2', 2, 'fun');
+    const r4 = mkRoom('R4', { zh: '晚霞树洞', en: 'Sunset Hideout' }, ['chat'], id('coco'), 'G2', 3, 'friends');
+    const r5 = mkRoom('R5', { zh: '小岛自习室', en: 'Island Study Room' }, ['study'], H, null, 4, 'rec');
+    const r6 = mkRoom('R6', { zh: '钻石茶话会', en: 'Diamond Tea Party' }, ['chat', 'friends'], X, 'G1', 5, 'friends');
+    r1.admins = [K, X];
+    const fill = (r, names) => names.forEach((n, i) => { r.seats[i + 1].uid = id(n); });
+    fill(r1, ['zhuzhu', 'kyo', 'jiaqi', 'xiaoyu', 'shishi', 'haoran', 'mumu']);
+    fill(r2, ['yuanyuan', 'lele', 'nana']);
+    fill(r3, ['coco', 'sunny', 'momo', 'dodo']);
+    fill(r4, ['yiyi', 'star']);
+    fill(r5, ['ocean']);
+    fill(r6, ['berry', 'pino', 'lulu', 'qiqi']);
+    S.rooms.forEach(r => { r.hot = r.seats.filter(s => s.uid).length * 137 + (r.id.charCodeAt(1) * 31) % 400; });
+    // gifts (through real 70/30 split)
+    seedClock = Math.max(base - 3 * DAY, periodRange(periodIndex(base))[0] + 60000);
+    const gifts = [ [A, K, 'g_castle', 2, 'R1'], [K, A, 'g_firework', 3, 'R1'], [A, Z, 'g_heart', 4, 'R1'], [X, A, 'g_wand', 10, 'R1'],
+      [id('haoran'), id('coco'), 'g_cake', 3, 'R3'], [id('jiaqi'), A, 'g_ring', 2, 'R1'], [A, X, 'g_car', 1, 'R1'], [Z, K, 'g_wand', 5, 'R2'], [A, K, 'g_jet', 1, 'R1'], [K, A, 'g_butterfly', 2, 'R1'], [X, A, 'g_rose', 3, 'R1'], [Z, A, 'g_cat', 1, 'R2'], [id('jiaqi'), A, 'g_moon', 1, 'R1'], [K, A, 'g_castle', 1, 'R1'] ];
+    gifts.forEach(([f, t, g, q, r], i) => { seedClock = Math.min(seedClock + 600000, base - 60000); sendGift(f, t, g, q, r, 'seed_g' + i); });
+    // follows
+    const fl = (a, b) => S.follows.push({ from: a, to: b, at: now() });
+    [[A, K], [K, A], [A, X], [X, A], [A, Z], [Z, A], [H, A], [id('jiaqi'), A], [id('yuanyuan'), A], [A, id('haoran')], [K, X], [X, K]].forEach(([a, b]) => fl(a, b));
+    S.blacklist[A] = [id('bobo')];
+    S.pinnedUsers[A] = [K];
+    // DMs
+    seedClock = base - 2 * DAY;
+    const dm = (a, b, list) => { const c = getOrCreateDm(a, b); list.forEach(([who, text], i) => { seedClock += 600000; c.msgs.push({ id: uid('M'), from: who === 0 ? a : b, text, at: now() }); }); };
+    dm(A, K, [[1, '好啊！几人？'], [0, '晚上一起玩游戏吗？'], [1, '我先去房间等你～']]);
+    dm(A, X, [[1, '我刚发了新动态～'], [0, '看到啦，好好看！']]);
+    dm(A, Z, [[1, '谢谢你的爱心气球 💗'], [0, '不客气呀']]);
+    // moments
+    seedClock = base - 30 * 3600000;
+    const mom = (author, text, media, extra = {}) => { seedClock += 2 * 3600000; const m = { id: uid('P'), author, text, media, mentions: [], likes: [], bads: [], comments: [], status: 'ok', createdAt: now(), ...extra }; S.moments.unshift(m); return m; };
+    const m1 = mom(A, '克拉岛的日常 🌿✨', [{ type: 'art', art: 'beach' }, { type: 'art', art: 'palm' }, { type: 'art', art: 'sunset' }, { type: 'art', art: 'coffee' }]);
+    m1.likes = [K, X, Z]; m1.comments.push({ id: uid('C'), uid: K, text: '好美！', at: now() });
+    mom(K, '今天的咖啡 ☕', [{ type: 'art', art: 'coffee' }]).likes = [A];
+    const m3 = mom(X, '和 @Aina 一起去看海啦～', [{ type: 'art', art: 'sunset' }], { mentions: [A] }); m3.likes = [A, K];
+    mom(id('haoran'), '游戏房今晚 9 点开黑，欢迎来玩！', []);
+    mom(Z, '收到了好多礼物，谢谢大家 💐', [{ type: 'art', art: 'palm' }]);
+    // moment view logs (admin only)
+    S.moments.forEach((m, i) => { [K, X, H, Z].forEach((v, j) => { if ((i + j) % 2 === 0 && v !== m.author) S.momentViews.push({ momentId: m.id, viewer: v, at: now() - j * 600000 }); }); });
+    // profile visits
+    [[A, K, 3], [A, X, 1], [A, H, 2], [A, id('jiaqi'), 1], [A, id('star'), 4], [K, A, 2]].forEach(([host, v, n]) => { for (let i = 0; i < n; i++) S.profileVisits.push({ host, visitor: v, at: now() - (i + 1) * 3 * 3600000 - v.length }); });
+    // notifications
+    pushNotif(A, { type: 'mention', from: X, momentId: m3.id });
+    pushNotif(A, { type: 'pinnedPost', from: K, momentId: S.moments.find(m => m.author === K).id });
+    pushNotif(A, { type: 'system', text: { zh: '欢迎来到克拉岛！新用户福利已发放 RM150 克拉金。', en: 'Welcome to Carat Isle! RM150 Carat Gold has been credited.' } });
+    // reports
+    S.reports.push({ id: uid('RP'), type: 'moment', targetId: S.moments.find(m => m.author === id('haoran')).id, reporter: id('lulu'), reason: 'spam', note: '疑似广告', status: 'pending', at: now() });
+    // room apps / guild apps / pw requests
+    S.roomApps.push({ id: uid('RA'), uid: id('nana'), name: '娜娜的音乐角', reason: '想和朋友们一起聊音乐', guildId: null, status: 'pending', at: now() });
+    S.guildApps.push({ id: uid('GA'), uid: id('sunny'), name: '阳光岛', reason: '希望和朋友建立公会', status: 'pending', at: now() });
+    S.guildJoinApps.push({ id: uid('GJ'), uid: id('jiaqi'), guildId: 'G1', note: '想加入克拉团！', status: 'pending', at: now() });
+    S.guildJoinApps.push({ id: uid('GJ'), uid: H, guildId: 'G1', note: 'Hi~', status: 'pending', at: now() });
+    S.guildExits.push({ id: uid('GX'), uid: id('shishi'), guildId: 'G1', reason: '最近比较忙', status: 'pending', at: now() - DAY, autoAt: now() + 2 * DAY });
+    S.pwRequests.push({ id: uid('PW'), username: 'meimei', note: '忘记密码了', status: 'pending', at: now() });
+    // redeem codes & activity
+    S.redeemCodes.push({ code: 'CARAT2026', coins: 520, maxClaims: 100, perUserOnce: true, expiresAt: base + 30 * DAY, active: true, exclusive: [], claims: [], createdBy: 'admin', createdAt: now() });
+    S.redeemCodes.push({ code: 'HELLO17', coins: 170, maxClaims: 2, perUserOnce: true, expiresAt: base + 7 * DAY, active: true, exclusive: [], claims: [], createdBy: 'admin', createdAt: now() });
+    S.activities.push({ id: 'AC1', title: { zh: '新用户首充福利', en: 'First Top-up Bonus' }, desc: { zh: '首充三档配套每档限一次，额外返 RM3 + 礼物', en: 'Three first top-up packs, once each, +RM3 cashback + gift' }, active: true, kind: 'firstPack' });
+    S.activities.push({ id: 'AC2', title: { zh: '周末充值活动（示例）', en: 'Weekend Top-up Event (demo)' }, desc: { zh: '活动规则待确认，此处仅展示配置位', en: 'Rules pending — config placeholder only' }, active: false, kind: 'rechargeEvent', bonusPct: 5 });
+    // room messages
+    seedClock = base - 3600000;
+    const rm = (r, who, text) => { seedClock += 60000; S.roomMsgs[r].push({ id: uid('RM'), uid: who, text, at: now(), kind: 'text' }); };
+    rm('R1', Z, '新歌太好听了！💎'); rm('R1', H, '今天有游戏吗？✨'); rm('R1', id('jiaqi'), '一起拼图吧～');
+    rm('R2', K, '欢迎大家来歌单厅 ♪'); rm('R3', id('haoran'), '你画我猜马上开始！');
+    // fan medals & room medals from gift history already created via sendGift
+    seedClock = null;
+    S.meta.seededAt = Date.now();
+    S.users[A].lastLoginAt = Date.now();
+    migrateAll();
+    save();
+  }
+
+  /* ---------- persistence ---------- */
+  function load() {
+    try { const raw = LS.getItem(KEY); if (raw) { const s = JSON.parse(raw); if (s.meta && s.meta.version === VERSION) { S = s; if (migrateAll()) LS.setItem(KEY, JSON.stringify(S)); return S; } } } catch (e) { /* ignore */ }
+    seed(); return S;
+  }
+  function prune() { // 仅清理非关键数据：防重复请求记录、过长的房间消息、旧通知、旧开盒记录
+    const keep = now() - DAY; Object.keys(S.processed || {}).forEach(k => { if ((S.processed[k].at || 0) < keep) delete S.processed[k]; });
+    Object.keys(S.roomMsgs || {}).forEach(k => { const m = S.roomMsgs[k]; if (m.length > 200) m.splice(0, m.length - 200); });
+    Object.keys(S.notifications || {}).forEach(k => { const n = S.notifications[k]; if (n.length > 100) n.length = 100; });
+    if (S.boxOpens && S.boxOpens.length > 300) S.boxOpens.length = 300; if (S.broadcasts && S.broadcasts.length > 30) S.broadcasts.splice(0, S.broadcasts.length - 30);
+  }
+  function save() { scheduleExternalize(); try { let js = JSON.stringify(S); if (js.length > 3500000) { prune(); js = JSON.stringify(S); } LS.setItem(KEY, js); } catch (e) { if (e && (e.name === 'QuotaExceededError' || e.code === 22)) { prune(); LS.setItem(KEY, JSON.stringify(S)); } else throw e; } listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
+  function reset() { LS.removeItem(KEY); if (G.ImgStore) G.ImgStore.clear().catch(() => {}); seed(); return S; }
+  /* 图片 / 动效 / 音效转存 IndexedDB（ImgStore）：localStorage 只保留 "idb:key" 引用，避免本地存储已满 */
+  let extTimer = null; const DATA_RE = /^(img:)?(data:(?:image|video|audio)\/[\s\S]*)$/;
+  function scheduleExternalize() {
+    if (!G.ImgStore || !G.indexedDB || extTimer) return;
+    extTimer = setTimeout(async () => {
+      extTimer = null;
+      try {
+        const found = new Set(); (function walk(o) { for (const k in o) { const v = o[k]; if (typeof v === 'string') { if (v.length > 1024 && DATA_RE.test(v)) found.add(v); } else if (v && typeof v === 'object') walk(v); } })(S);
+        if (!found.size) return; const map = {};
+        for (const v of found) { const m = v.match(DATA_RE); const key = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); await G.ImgStore.save(key, m[2], { compress: false }); map[v] = (m[1] || '') + 'idb:' + key; }
+        tx(() => { (function walk(o) { for (const k in o) { const v = o[k]; if (typeof v === 'string') { if (map[v]) o[k] = map[v]; } else if (v && typeof v === 'object') walk(v); } })(S); });
+      } catch (e) { console.warn('[ImgStore] externalize failed', e); }
+    }, 300);
+  }
+  function subscribe(fn) { listeners.push(fn); }
+  /* 原子事务模拟：从存储重新读取 → 在副本上执行 → 若抛错则整体放弃 → 成功后一次写回 */
+  function tx(fn) {
+    if (seedClock != null) return fn();
+    try { const raw = LS.getItem(KEY); if (raw) { const s = JSON.parse(raw); if (s.meta && s.meta.version === VERSION) { S = s; migrateAll(); } } } catch (e) { /* ignore */ }
+    const backup = clone(S);
+    try { const r = fn(); save(); return r; } catch (e) { S = backup; throw e; }
+  }
+  function once(reqId, fn) { // 幂等：同一请求 ID 只执行一次
+    if (reqId && S.processed[reqId]) return { duplicate: true, ...S.processed[reqId] };
+    const r = fn();
+    if (reqId) S.processed[reqId] = { ok: true, txId: r && r.txId, at: now() };
+    return r;
+  }
+
+  /* ---------- users ---------- */
+  /* 用户 ID：随机 5 位数、不重复、看不出注册先后；避开 11111、12345 这类易记号（可留作靓号） */
+  const prettyId = n => { const d = String(n); return /^(d){3,}/.test(d) || /(d){3}$/.test(d) || '0123456789'.includes(d) || '9876543210'.includes(d) || /^(dd)/.test(d) && d[4] === d[0]; };
+  function nextUserId() { const used = new Set(Object.values(S.users).map(u => u.displayId)); for (let k = 0; k < 1000; k++) { const n = 10000 + Math.floor(Math.random() * 90000); if (!used.has(String(n)) && !prettyId(n)) return String(n); } throw new BizError('ID_EXHAUSTED'); }
+  function createUserRaw({ username, password, nickname }) {
+    const id = 'U' + (Object.keys(S.users).length + 1).toString().padStart(4, '0');
+    const u = { id, username, displayId: nextUserId(), pw: hashPw(password), nickname: nickname || username,
+      gender: null, birthday: null, profileDone: false, region: '', signature: '', photos: [], avatarSeed: Object.keys(S.users).length, avatarImg: null, bgImg: null,
+      rmCents: 0, coins: 0, giftSpent: 0, status: 'active', online: true, invisible: false, guildId: null, packsUsed: [],
+      createdAt: now(), lastLoginAt: now(), equipped: {}, vipOverride: null, roomId: null };
+    S.users[id] = u;
+    postEntry(u, 'rm', S.config.newUserRmCents, 'init', { note: 'new_user_bonus' });
+    S.userBadges[id] = [{ id: 'b_new', at: now() }];
+    return u;
+  }
+  function register({ username, password, nickname }) {
+    return tx(() => {
+      if (!S.config.registrationOpen) fail('REG_CLOSED');
+      if (!/^[a-zA-Z0-9_]{3,20}$/.test(username || '')) fail('BAD_USERNAME');
+      if (!password || password.length < 6) fail('BAD_PASSWORD');
+      if (findUser(username)) fail('USERNAME_TAKEN');
+      return createUserRaw({ username, password, nickname }).id;
+    });
+  }
+  function findUser(q) { q = String(q || '').trim().toLowerCase(); return Object.values(S.users).find(u => u.username.toLowerCase() === q || u.displayId === q); }
+  function login(q, pw) {
+    return tx(() => {
+      const u = findUser(q);
+      if (!u) fail('LOGIN_FAILED');
+      if (!u.pw) fail('PW_DELETED');            // Delete Password → 不允许无密码登录
+      if (u.pw !== hashPw(pw)) fail('LOGIN_FAILED');
+      if (u.status === 'banned') fail('BANNED');
+      u.lastLoginAt = now(); u.online = true; return u.id;
+    });
+  }
+  function completeProfile(userId, { gender, m, d }) {
+    return tx(() => {
+      const u = S.users[userId]; if (u.profileDone) fail('BIRTHDAY_LOCKED');
+      if (!['M', 'F'].includes(gender)) fail('BAD_GENDER');
+      m = +m; d = +d; const max = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1];
+      if (!max || d < 1 || d > max) fail('BAD_DATE');
+      u.gender = gender; u.birthday = { m, d }; u.profileDone = true; return true;
+    });
+  }
+  function updateProfile(userId, patch) {
+    return tx(() => {
+      const u = S.users[userId]; const allowed = ['nickname', 'region', 'signature', 'photos', 'avatarImg', 'bgImg', 'invisible'];
+      Object.keys(patch).forEach(k => { if (!allowed.includes(k)) fail('FIELD_LOCKED', k); });
+      if (patch.invisible && !vipLevel(userId)) fail('VIP_ONLY');
+      if ('nickname' in patch && !String(patch.nickname).trim()) fail('EMPTY');
+      Object.assign(u, patch); return true;
+    });
+  }
+
+  /* ---------- ledger (append-only) ---------- */
+  function postEntry(u, wallet, amount, cat, meta = {}, txId) {
+    if (!isInt(amount)) fail('NOT_INTEGER');
+    const field = wallet === 'rm' ? 'rmCents' : 'coins';
+    const next = u[field] + amount;
+    if (next < 0) fail('INSUFFICIENT_' + (wallet === 'rm' ? 'RM' : 'COINS'));
+    u[field] = next;
+    const e = { id: uid('E'), txId: txId || uid('T'), userId: u.id, wallet, amount, balanceAfter: next, cat, meta, at: now() };
+    S.ledger.push(e); return e;
+  }
+  function platformEntry(amount, cat, meta, txId) {
+    const next = S.platform.coins + amount; if (next < 0) fail('PLATFORM_BUDGET');
+    S.platform.coins = next;
+    S.ledger.push({ id: uid('E'), txId, userId: 'PLATFORM', wallet: 'coin', amount, balanceAfter: next, cat, meta, at: now() });
+  }
+
+  function recharge(userId, rmCents, _unused, reqId) {
+    return tx(() => once(reqId, () => {
+      const u = S.users[userId]; if (!u) fail('NO_USER');
+      if (!isInt(rmCents) || rmCents < S.config.customRechargeMinCents) fail('MIN_RECHARGE');
+      const coins = rmCents * S.config.coinsPerRm / 100;
+      if (!isInt(coins)) fail('NOT_INTEGER');
+      const txId = uid('TX');
+      postEntry(u, 'rm', -rmCents, 'recharge', { coins }, txId);
+      postEntry(u, 'coin', coins, 'recharge', { rmCents, base: coins }, txId);
+      S.platform.rmCents += rmCents;
+      return { txId, coins };
+    }));
+  }
+  function rechargePack(userId, packId, reqId) {
+    return tx(() => once(reqId, () => {
+      const u = S.users[userId]; const p = S.config.firstPacks.find(x => x.id === packId);
+      if (!p) fail('NO_PACK');
+      if (u.packsUsed.includes(packId)) fail('PACK_USED');
+      if (p.rmCents < S.config.firstPackMinCents) fail('PACK_MIN');
+      const txId = uid('TX');
+      postEntry(u, 'rm', -p.rmCents, 'recharge', { pack: packId, coins: p.coins }, txId);
+      postEntry(u, 'coin', p.coins, 'recharge', { pack: packId, rmCents: p.rmCents, base: p.coins }, txId);
+      postEntry(u, 'coin', p.bonus, 'reward', { pack: packId, kind: 'pack_bonus', countsAsRecharge: false }, txId); // 额外赠币不计充值流水
+      postEntry(u, 'rm', p.cashbackCents, 'cashback', { pack: packId }, txId);
+      if (p.giftId) { S.backpack[userId] = S.backpack[userId] || {}; S.backpack[userId][p.giftId] = (S.backpack[userId][p.giftId] || 0) + (p.giftQty || 1); }
+      S.platform.rmCents += p.rmCents;
+      u.packsUsed.push(packId);
+      grantBadge(userId, 'b_pack');
+      return { txId };
+    }));
+  }
+  function withdraw(userId, coins, reqId) {
+    return tx(() => once(reqId, () => {
+      const u = S.users[userId]; const c = S.config;
+      if (!isInt(coins) || coins <= 0 || coins % c.withdrawStep !== 0) fail('WITHDRAW_STEP', c.withdrawStep);
+      const rm = coins * 100 / c.withdrawCoinsPerRm; if (!isInt(rm)) fail('NOT_INTEGER');
+      const txId = uid('TX');
+      postEntry(u, 'coin', -coins, 'withdraw', { rmCents: rm }, txId);
+      postEntry(u, 'rm', rm, 'withdraw', { coins }, txId);
+      return { txId, rmCents: rm };
+    }));
+  }
+  function splitGift(value) {
+    const recv = Math.floor(value * S.config.giftReceiverPct / 100);
+    return { recv, platform: value - recv };
+  }
+  /* 送礼：可送给自己；可一次送给多人（toIds 为数组）。
+   * 多人送礼在同一个事务内完成：先校验总额 / 背包总量，任何一人失败则整体不生效；所有分录共用同一个交易号，可整笔冲正。
+   * 每位收礼者：送礼者扣原价 100%，收礼者入账 70%，平台 30%（送给自己同样适用）。 */
+  function sendGift(fromId, toIds, giftId, qty, roomId, reqId, fromBackpack) {
+    return tx(() => once(reqId, () => {
+      const list = [...new Set(Array.isArray(toIds) ? toIds : [toIds])].filter(Boolean);
+      if (!list.length) fail('NO_RECIPIENT');
+      const from = S.users[fromId]; const g = S.gifts.find(x => x.id === giftId);
+      if (!from || !g || list.some(t => !S.users[t])) fail('NOT_FOUND');
+      qty = +qty; if (!isInt(qty) || qty < 1 || qty > 9999) fail('BAD_QTY');
+      const blocked = list.filter(t => t !== fromId && (S.blacklist[t] || []).includes(fromId));
+      if (blocked.length) fail('BLOCKED', blocked);
+      const value = g.price * qty; const { recv, platform } = splitGift(value);
+      const total = value * list.length;
+      if (g.boxOnly && !fromBackpack) fail('BOX_ONLY');
+      if (g.simOnly || g.treasureOnly || g.gameOnly) fail('SIM_GIFT'); // 夺宝礼物为模拟环境奖品，暂不可赠送（避免进入正式经济） // 盲盒奖品只能从背包赠送（背包开盒所得）
+      if (!fromBackpack && (g.retired || g.listed === false)) fail('GIFT_UNAVAILABLE');
+      if (g.box && fromBackpack) fail('BOX_BACKPACK_PENDING');
+      if (fromBackpack) { const bp = S.backpack[fromId] || {}; if ((bp[giftId] || 0) < qty * list.length) fail('NO_BACKPACK'); }
+      else if (from.coins < total) fail('INSUFFICIENT_COINS');
+      const txId = uid('TX'); const draws = [];
+      list.forEach(toId => {
+        const to = S.users[toId];
+        if (g.box) { // 盲盒：每个盒子独立开奖；同一收礼人同一奖品合并为一笔记录（金额与逐盒记账完全相同）
+          const by = {};
+          for (let n = 0; n < qty; n++) { const prize = drawBox(g.box); by[prize.id] = (by[prize.id] || 0) + 1; draws.push({ to: toId, prize: prize.id }); }
+          postEntry(from, 'coin', -g.price * qty, 'gift_send', { to: toId, giftId: g.id, qty, value: g.price * qty, roomId, self: toId === fromId, box: true, prizes: by }, txId);
+          from.giftSpent += g.price * qty; grantBadge(fromId, 'b_gift');
+          if (toId !== fromId) { let fm = S.fanMedals.find(f => f.holder === fromId && f.idol === toId); if (!fm) { fm = { holder: fromId, idol: toId, exp: 0, at: now() }; S.fanMedals.push(fm); } fm.exp += g.price * qty; }
+          if (roomId) { let rmd = S.roomMedals.find(r => r.uid === fromId && r.roomId === roomId); if (!rmd) { rmd = { uid: fromId, roomId, exp: 0, at: now() }; S.roomMedals.push(rmd); } rmd.exp += g.price * qty; }
+          Object.keys(by).forEach(pid => {
+            const prize = S.gifts.find(x => x.id === pid); const n = by[pid];
+            const recvAmt = Math.floor(prize.price * S.config.giftReceiverPct / 100) * n; const plat = g.price * n - recvAmt;
+            postEntry(to, 'coin', recvAmt, 'gift_recv', { from: fromId, giftId: pid, box: g.id, qty: n, value: prize.price * n, paid: g.price * n, roomId, self: toId === fromId }, txId);
+            platformEntry(plat, 'gift_commission', { from: fromId, to: toId, value: g.price * n, box: g.id, prize: pid, qty: n }, txId);
+            S.platform.giftIncome += plat;
+            if (prize.fx === 'pendant') S.pendants[toId] = { img: prize.art.slice(4), until: now() + S.config.pendantMs, from: fromId };
+            if (prize.fx === 'fairytale') { S.broadcasts.push({ id: uid('BC'), from: fromId, to: toId, giftId: pid, qty: n, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); }
+            if (roomId) addHeart(roomId, toId, prize.price * n);
+            if (roomId && S.roomMsgs[roomId]) S.roomMsgs[roomId].push({ id: uid('RM'), uid: fromId, kind: 'gift', to: toId, giftId: pid, box: g.id, qty: n, at: now() });
+          });
+          if (roomId && S.roomMsgs[roomId] && S.roomMsgs[roomId].length > 300) S.roomMsgs[roomId].splice(0, S.roomMsgs[roomId].length - 300);
+          return;
+        }
+        if (fromBackpack) { // 背包礼物（首充赠送）：待确认 — 由平台承担收礼方 70%
+          S.backpack[fromId][giftId] -= qty;
+          platformEntry(-recv, 'backpack_gift_subsidy', { from: fromId, to: toId, giftId, qty }, txId);
+          postEntry(to, 'coin', recv, 'gift_recv', { from: fromId, giftId, qty, value, backpack: true, roomId, self: toId === fromId }, txId);
+        } else {
+          postEntry(from, 'coin', -value, 'gift_send', { to: toId, giftId, qty, value, roomId, self: toId === fromId, batch: list.length }, txId);
+          postEntry(to, 'coin', recv, 'gift_recv', { from: fromId, giftId, qty, value, roomId, self: toId === fromId }, txId);
+          platformEntry(platform, 'gift_commission', { from: fromId, to: toId, value }, txId);
+          S.platform.giftIncome += platform;
+          from.giftSpent += value; // 等级只计实际送出礼物；已确认：送给自己的礼物同样计入财富等级与 VIP
+          grantBadge(fromId, 'b_gift');
+          if (toId !== fromId) { // 粉丝勋章只在送给他人时累积
+            let fm = S.fanMedals.find(f => f.holder === fromId && f.idol === toId);
+            if (!fm) { fm = { holder: fromId, idol: toId, exp: 0, at: now() }; S.fanMedals.push(fm); }
+            fm.exp += value;
+          }
+          if (roomId) { let rmd = S.roomMedals.find(r => r.uid === fromId && r.roomId === roomId); if (!rmd) { rmd = { uid: fromId, roomId, exp: 0, at: now() }; S.roomMedals.push(rmd); } rmd.exp += value; }
+        }
+        if (roomId) addHeart(roomId, toId, value);
+        if (roomId && S.roomMsgs[roomId]) S.roomMsgs[roomId].push({ id: uid('RM'), uid: fromId, kind: 'gift', to: toId, giftId, qty, at: now() });
+      });
+      if (!fromBackpack && levelOf(from.giftSpent).level >= 20) grantBadge(fromId, 'b_lv20');
+      const bc = !g.box && !g.boxOnly && g.broadcast; let bscope = null;
+      if (bc && bc.mode === 'tiered') { bscope = tierBroadcast(g, value, list.length); if (bscope) { S.broadcasts.push({ id: uid('BC'), scope: bscope, from: fromId, to: list[0], tos: list.slice(), giftId: g.id, qty, total: value * list.length, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); } }
+      else if (bc && bc.mode !== 'none' && (bc.mode === 'all' || value >= (+bc.min || 0))) list.forEach(toId => { S.broadcasts.push({ id: uid('BC'), from: fromId, to: toId, giftId: g.id, qty, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); });
+      return { txId, value, recv, platform, count: list.length, total, draws, broadcast: bscope, anim: !!(g.anim && g.price >= (S.config.animMinPrice || 5200)) };
+    }));
+  }
+
+  /* ---------- level & VIP ---------- */
+  /* 财富等级（已确认）：Lv.0–100，累计有效送礼消费，永久累计，不重置、不掉级 */
+  function levelThreshold(n) { return WEALTH_TABLE[Math.max(0, Math.min(100, n))]; }
+  function levelOf(spent) {
+    spent = spent || 0; let lv = 0;
+    while (lv < 100 && WEALTH_TABLE[lv + 1] <= spent) lv++;
+    const next = lv < 100 ? WEALTH_TABLE[lv + 1] : null;
+    return { level: lv, next, need: next == null ? 0 : next - spent, cur: WEALTH_TABLE[lv], tier: lv === 0 ? 0 : Math.ceil(lv / 20), max: lv === 100 };
+  }
+  function vipSpend(userId) {
+    const since = now() - S.config.vip.periodDays * DAY;
+    return S.ledger.filter(e => e.userId === userId && e.cat === 'gift_send' && e.at >= since).reduce((a, e) => a - e.amount, 0);
+  }
+  function vipLevel(userId) {
+    const u = S.users[userId]; if (!u) return 0;
+    if (u.vipOverride != null) return u.vipOverride;
+    const sp = vipSpend(userId); let lv = 0;
+    S.config.vip.tiers.forEach(t => { if (sp >= t.threshold) lv = Math.max(lv, t.lv); });
+    return lv;
+  }
+
+  /* ---------- mall ---------- */
+  const DUR = { d7: 7 * DAY, d30: 30 * DAY, perm: null };
+  function buyMall(userId, itemId, dur, reqId) {
+    return tx(() => once(reqId, () => {
+      const u = S.users[userId]; const it = S.mall.find(m => m.id === itemId);
+      if (!it || !it.listed) fail('NOT_FOUND');
+      const price = it.prices[dur]; if (!price) fail('BAD_DURATION');
+      const txId = uid('TX');
+      postEntry(u, 'coin', -price, 'mall', { itemId, dur }, txId);
+      S.platform.mallIncome = (S.platform.mallIncome || 0) + price;
+      const inv = S.inventory[userId] = S.inventory[userId] || [];
+      let inst = inv.find(i => i.itemId === itemId && !isExpired(i));
+      if (inst && S.config.mallRepeat === 'stack') {
+        if (inst.perm || DUR[dur] == null) { inst.perm = true; inst.remainingMs = null; }
+        else inst.remainingMs += DUR[dur];
+      } else {
+        inst = { instId: uid('I'), itemId, cat: it.cat, perm: DUR[dur] == null, remainingMs: DUR[dur], activeSince: null, equipped: false, acquiredAt: now() };
+        inv.push(inst);
+      }
+      return { txId, instId: inst.instId };
+    }));
+  }
+  function remainingOf(inst) {
+    if (inst.perm) return Infinity;
+    return Math.max(0, inst.remainingMs - (inst.activeSince != null ? now() - inst.activeSince : 0));
+  }
+  function isExpired(inst) { return !inst.perm && remainingOf(inst) <= 0; }
+  function sweepExpired(userId) { // 到期自动失效
+    const inv = S.inventory[userId] || []; let changed = false;
+    inv.forEach(i => { if (i.equipped && isExpired(i)) { i.equipped = false; i.remainingMs = 0; i.activeSince = null; changed = true; } });
+    return changed;
+  }
+  function equip(userId, instId) {
+    return tx(() => {
+      const inv = S.inventory[userId] || []; const inst = inv.find(i => i.instId === instId);
+      if (!inst) fail('NOT_FOUND'); if (isExpired(inst)) fail('EXPIRED');
+      inv.filter(i => i.cat === inst.cat && i.equipped && i !== inst).forEach(pauseInst); // 同类只能装备一件
+      inst.equipped = true; if (!inst.perm) inst.activeSince = now(); // 首次装备才开始计时；再装备继续
+      return true;
+    });
+  }
+  function pauseInst(i) { if (!i.perm && i.activeSince != null) { i.remainingMs = Math.max(0, i.remainingMs - (now() - i.activeSince)); } i.activeSince = null; i.equipped = false; }
+  function unequip(userId, instId) {
+    return tx(() => { const inst = (S.inventory[userId] || []).find(i => i.instId === instId); if (!inst) fail('NOT_FOUND'); pauseInst(inst); return true; });
+  }
+  function equippedOf(userId) {
+    const out = {}; (S.inventory[userId] || []).forEach(i => { if (i.equipped && !isExpired(i)) out[i.cat] = S.mall.find(m => m.id === i.itemId); });
+    return out;
+  }
+
+  /* ---------- redeem codes ---------- */
+  function redeem(userId, code, reqId) {
+    return tx(() => once(reqId, () => {
+      const c = S.redeemCodes.find(r => r.code.toUpperCase() === String(code || '').trim().toUpperCase());
+      if (!c) fail('CODE_INVALID');
+      if (!c.active) fail('CODE_DISABLED');
+      if (c.expiresAt && now() > c.expiresAt) fail('CODE_EXPIRED');
+      if (c.exclusive.length && !c.exclusive.includes(userId)) fail('CODE_NOT_FOR_YOU');
+      if (c.claims.some(x => x.userId === userId)) fail('CODE_CLAIMED'); // 每个账号每个兑换码限领一次
+      if (c.claims.length >= c.maxClaims) fail('CODE_SOLD_OUT');
+      const rewards = normRewards(c); rewards.forEach(checkReward); // 先全部校验，任何一项不可发放则整体不发放
+      const u = S.users[userId]; const txId = uid('TX'); let coins = 0;
+      rewards.forEach(rw => {
+        if (rw.type === 'coin') { postEntry(u, 'coin', +rw.amount, 'redeem', { code: c.code }, txId); coins += +rw.amount; }
+        else if (rw.type === 'rm') postEntry(u, 'rm', +rw.amount, 'redeem', { code: c.code }, txId);
+        else if (rw.type === 'gift' || rw.type === 'box') { const bp = S.backpack[userId] = S.backpack[userId] || {}; bp[rw.itemId] = (bp[rw.itemId] || 0) + (+rw.amount); }
+        else if (['frame', 'vehicle', 'bubble'].includes(rw.type)) grantItem(userId, S.mall.find(m => m.id === rw.itemId), +rw.days || 0);
+        else if (rw.type === 'badge') grantBadge(userId, rw.itemId);
+      });
+      c.claims.push({ userId, at: now(), txId, rewards: rewards.map(x => Object.assign({}, x)) });
+      return { txId, coins, rewards };
+    }));
+  }
+
+  /* ---------- admin finance ---------- */
+  function audit(admin, action, target, reason, detail) {
+    S.audit.unshift({ id: uid('AU'), admin, action, target, reason: reason || '', detail: detail || null, at: now() });
+  }
+  function adminAdjust(admin, userId, wallet, delta, reason, reqId) {
+    return tx(() => once(reqId, () => {
+      if (!reason || !reason.trim()) fail('REASON_REQUIRED');
+      if (!isInt(delta) || delta === 0) fail('NOT_INTEGER');
+      if (wallet === 'rm' && !S.config.rmAdjustEnabled) fail('PENDING_FEATURE');
+      const txId = uid('TX');
+      postEntry(S.users[userId], wallet, delta, 'admin_adjust', { admin, reason }, txId);
+      audit(admin, 'adjust_' + wallet, userId, reason, { delta, txId });
+      return { txId };
+    }));
+  }
+  function reverse(admin, entryTxId, reason, reqId) { // 冲正：追加反向分录，不删除历史
+    return tx(() => once(reqId, () => {
+      if (!reason || !reason.trim()) fail('REASON_REQUIRED');
+      const entries = S.ledger.filter(e => e.txId === entryTxId && !e.meta.reversalOf);
+      if (!entries.length) fail('NOT_FOUND');
+      if (S.ledger.some(e => e.meta && e.meta.reversalOf === entryTxId)) fail('ALREADY_REVERSED');
+      const txId = uid('RV');
+      entries.forEach(e => {
+        if (e.userId === 'PLATFORM') platformEntry(-e.amount, 'reversal', { reversalOf: entryTxId, admin, reason }, txId);
+        else postEntry(S.users[e.userId], e.wallet, -e.amount, 'reversal', { reversalOf: entryTxId, admin, reason, origCat: e.cat }, txId);
+        if (e.cat === 'gift_send') S.users[e.userId].giftSpent = Math.max(0, S.users[e.userId].giftSpent + e.amount);
+        if (e.cat === 'gift_commission') S.platform.giftIncome -= e.amount;
+      });
+      audit(admin, 'reversal', entryTxId, reason, { txId });
+      return { txId };
+    }));
+  }
+  function rewardBudget() {
+    const cap = Math.floor(S.platform.giftIncome * S.config.rewardBudgetPct / 100);
+    return { cap, paid: S.platform.rewardsPaid, left: Math.max(0, cap - S.platform.rewardsPaid), platformCoins: S.platform.coins };
+  }
+  function payReward(userId, coins, kind, meta, txId) { // 所有奖励由平台 30% 承担，不可超预算
+    if (!isInt(coins) || coins <= 0) fail('NOT_INTEGER');
+    if (rewardBudget().left < coins) fail('REWARD_BUDGET');
+    platformEntry(-coins, 'reward_out', { to: userId, kind, ...meta }, txId);
+    postEntry(S.users[userId], 'coin', coins, 'reward', { kind, ...meta }, txId);
+    S.platform.rewardsPaid += coins;
+  }
+
+  /* ---------- guild ---------- */
+  function guildOf(userId) { const u = S.users[userId]; return u && u.guildId ? S.guilds.find(g => g.id === u.guildId && g.status === 'active') : null; }
+  function guildRole(userId) { const g = guildOf(userId); if (!g) return null; const m = g.members.find(x => x.uid === userId); return m && m.role; }
+  const canManageGuild = r => ['leader', 'vice', 'admin'].includes(r);
+  function periodIndex(ts) { return Math.floor(ts / (S.config.guild.periodDays * DAY)); }
+  function periodRange(idx) { const p = S.config.guild.periodDays * DAY; return [idx * p, (idx + 1) * p]; }
+  function memberFlow(userId, idx) {
+    const [a, b] = periodRange(idx); const cat = S.config.guild.flowBasis === 'sent' ? 'gift_send' : 'gift_recv';
+    return S.ledger.filter(e => e.userId === userId && e.cat === cat && e.at >= a && e.at < b).reduce((s, e) => s + (e.meta.value || Math.abs(e.amount)), 0);
+  }
+  function guildFlow(gid, idx) {
+    const g = S.guilds.find(x => x.id === gid); if (!g) return { total: 0, members: [] };
+    const members = g.members.map(m => ({ uid: m.uid, role: m.role, flow: memberFlow(m.uid, idx) })).sort((a, b) => b.flow - a.flow);
+    return { total: members.reduce((s, m) => s + m.flow, 0), members };
+  }
+  function guildRanking(idx) {
+    return S.guilds.filter(g => g.status === 'active').map(g => ({ g, ...guildFlow(g.id, idx) })).sort((a, b) => b.total - a.total);
+  }
+  function tierFor(flow) { let t = null; S.config.guild.rewardTiers.forEach(x => { if (flow >= x.flow) t = x; }); return t; }
+  function nextTier(flow) { return S.config.guild.rewardTiers.find(x => x.flow > flow) || null; }
+  function guildRewardPreview(gid, idx) {
+    const f = guildFlow(gid, idx); const t = tierFor(f.total); if (!t) return { tier: null, items: [], total: 0, flow: f };
+    const g = S.guilds.find(x => x.id === gid);
+    const items = [{ uid: g.leader, kind: 'leader', coins: Math.floor(f.total * t.leaderPct / 100) }];
+    f.members.forEach(m => { const c = Math.floor(m.flow * t.memberPct / 100); if (c > 0) items.push({ uid: m.uid, kind: 'member', coins: c }); });
+    return { tier: t, items, total: items.reduce((s, i) => s + i.coins, 0), flow: f };
+  }
+  function settleGuild(admin, gid, idx, reqId) {
+    return tx(() => once(reqId, () => {
+      if (S.guildRewards.some(r => r.gid === gid && r.period === idx)) fail('ALREADY_SETTLED');
+      const p = guildRewardPreview(gid, idx); if (!p.tier) fail('NO_TIER');
+      if (rewardBudget().left < p.total) fail('REWARD_BUDGET');
+      const txId = uid('GR');
+      p.items.forEach(i => payReward(i.uid, i.coins, 'guild_' + i.kind, { gid, period: idx }, txId));
+      S.guildRewards.push({ gid, period: idx, total: p.total, items: p.items, txId, admin, at: now() });
+      audit(admin, 'guild_settle', gid, 'period ' + idx, { total: p.total });
+      return { txId, total: p.total };
+    }));
+  }
+  function applyGuildCreate(userId, name, reason) {
+    return tx(() => {
+      if (guildOf(userId)) fail('ALREADY_IN_GUILD');
+      if (S.guildApps.some(a => a.uid === userId && a.status === 'pending')) fail('ALREADY_APPLIED');
+      if (!name || !name.trim()) fail('EMPTY');
+      S.guildApps.push({ id: uid('GA'), uid: userId, name: name.trim(), reason, status: 'pending', at: now() }); return true;
+    });
+  }
+  function applyGuildJoin(userId, gid, note) {
+    return tx(() => {
+      if (guildOf(userId)) fail('ALREADY_IN_GUILD'); // 每人仅一个公会
+      if (S.guildJoinApps.some(a => a.uid === userId && a.guildId === gid && a.status === 'pending')) fail('ALREADY_APPLIED');
+      S.guildJoinApps.push({ id: uid('GJ'), uid: userId, guildId: gid, note: note || '', status: 'pending', at: now() }); return true;
+    });
+  }
+  function reviewGuildJoin(actorId, appId, approve) {
+    return tx(() => {
+      const a = S.guildJoinApps.find(x => x.id === appId); if (!a || a.status !== 'pending') fail('NOT_FOUND');
+      const g = S.guilds.find(x => x.id === a.guildId);
+      const ag = guildOf(actorId);
+      if (!(ag && ag.id === g.id && canManageGuild(guildRole(actorId)))) fail('NO_PERMISSION');
+      if (approve) {
+        if (guildOf(a.uid)) { a.status = 'void'; fail('ALREADY_IN_GUILD'); }
+        g.members.push({ uid: a.uid, role: 'member', joinedAt: now() }); S.users[a.uid].guildId = g.id; grantBadge(a.uid, 'b_guild');
+        S.guildJoinApps.filter(x => x.uid === a.uid && x.status === 'pending' && x !== a).forEach(x => { x.status = 'void'; });
+        pushNotif(a.uid, { type: 'system', text: { zh: `你已加入公会「${g.name}」`, en: `You joined guild "${g.nameEn || g.name}"` } });
+      } else pushNotif(a.uid, { type: 'system', text: { zh: `公会「${g.name}」拒绝了你的申请`, en: `Guild "${g.nameEn || g.name}" declined your request` } });
+      a.status = approve ? 'approved' : 'rejected'; a.reviewer = actorId; a.reviewedAt = now(); return true;
+    });
+  }
+  function requestGuildExit(userId, reason) {
+    return tx(() => {
+      const g = guildOf(userId); if (!g) fail('NOT_IN_GUILD');
+      if (g.leader === userId) fail('LEADER_CANNOT_EXIT');
+      if (S.guildExits.some(x => x.uid === userId && x.status === 'pending')) fail('ALREADY_APPLIED');
+      S.guildExits.push({ id: uid('GX'), uid: userId, guildId: g.id, reason: reason || '', status: 'pending', at: now(), autoAt: null }); return true;
+    });
+  }
+  function removeMember(g, userId) { g.members = g.members.filter(m => m.uid !== userId); S.users[userId].guildId = null; }
+  function reviewGuildExit(actorId, exitId, action) { // action: approve | defer
+    return tx(() => {
+      const x = S.guildExits.find(e => e.id === exitId); if (!x || x.status !== 'pending') fail('NOT_FOUND');
+      const g = S.guilds.find(q => q.id === x.guildId);
+      if (g.leader !== actorId) fail('NO_PERMISSION'); // 退出申请由会长处理
+      if (action === 'approve') { removeMember(g, x.uid); x.status = 'approved'; pushNotif(x.uid, { type: 'system', text: { zh: `会长已批准你退出「${g.name}」`, en: `Your exit from "${g.nameEn || g.name}" was approved` } }); }
+      else if (action === 'defer') { x.autoAt = now() + S.config.guild.exitDeferDays * DAY; x.deferred = true; }
+      x.reviewer = actorId; return true;
+    });
+  }
+  function processAutoExits() { // 待确认：暂缓 3 天后自动批准
+    if (!S.config.guild.exitAutoApprove) return;
+    let changed = false;
+    S.guildExits.forEach(x => { if (x.status === 'pending' && x.autoAt && now() >= x.autoAt) { const g = S.guilds.find(q => q.id === x.guildId); if (g) removeMember(g, x.uid); x.status = 'auto_approved'; changed = true; } });
+    if (changed) save();
+  }
+  function setGuildRole(actorId, gid, targetId, role) {
+    return tx(() => {
+      const g = S.guilds.find(x => x.id === gid); if (g.leader !== actorId) fail('NO_PERMISSION');
+      if (!['vice', 'admin', 'member'].includes(role)) fail('BAD_ROLE');
+      const m = g.members.find(x => x.uid === targetId); if (!m || m.role === 'leader') fail('NO_PERMISSION');
+      m.role = role; return true;
+    });
+  }
+  function weekTaskProgress(userId, t) {
+    const [a, b] = periodRange(periodIndex(now()));
+    if (t.type === 'level') return levelOf(S.users[userId].giftSpent).level;
+    if (t.type === 'weekSend') return S.ledger.filter(e => e.userId === userId && e.cat === 'gift_send' && e.at >= a && e.at < b).reduce((s, e) => s - e.amount, 0);
+    if (t.type === 'weekRecv') return S.ledger.filter(e => e.userId === userId && e.cat === 'gift_recv' && e.at >= a && e.at < b).reduce((s, e) => s + (e.meta.value || 0), 0);
+    if (t.type === 'roomMsgs') { const g = guildOf(userId); if (!g) return 0; const rids = S.rooms.filter(r => r.guildId === g.id).map(r => r.id); return rids.reduce((s, r) => s + (S.roomMsgs[r] || []).filter(m => m.uid === userId && m.kind === 'text').length, 0); }
+    return 0;
+  }
+  function claimTask(userId, taskId, reqId) {
+    return tx(() => once(reqId, () => {
+      if (!guildOf(userId)) fail('GUILD_ONLY'); // 任务中心仅公会成员
+      const t = S.guildTasks.find(x => x.id === taskId); if (!t) fail('NOT_FOUND');
+      const key = t.type === 'level' ? 'once' : String(periodIndex(now()));
+      if (S.taskClaims.some(c => c.uid === userId && c.taskId === taskId && c.key === key)) fail('TASK_CLAIMED');
+      if (weekTaskProgress(userId, t) < t.target) fail('TASK_INCOMPLETE');
+      const txId = uid('TK');
+      payReward(userId, t.reward, 'task', { taskId }, txId);
+      S.taskClaims.push({ uid: userId, taskId, key, at: now(), txId });
+      return { txId };
+    }));
+  }
+
+  /* ---------- social ---------- */
+  const isFollowing = (a, b) => S.follows.some(f => f.from === a && f.to === b);
+  const isFriend = (a, b) => isFollowing(a, b) && isFollowing(b, a);
+  function toggleFollow(a, b) { return tx(() => { if (a === b) fail('SELF'); const i = S.follows.findIndex(f => f.from === a && f.to === b); if (i >= 0) S.follows.splice(i, 1); else { if ((S.blacklist[b] || []).includes(a)) fail('BLOCKED'); S.follows.push({ from: a, to: b, at: now() }); pushNotif(b, { type: 'follow', from: a }); } return i < 0; }); }
+  function toggleBlock(a, b) { return tx(() => { const l = S.blacklist[a] = S.blacklist[a] || []; const i = l.indexOf(b); if (i >= 0) l.splice(i, 1); else { l.push(b); S.follows = S.follows.filter(f => !(f.from === a && f.to === b) && !(f.from === b && f.to === a)); } return i < 0; }); }
+  function togglePinUser(a, b) { return tx(() => { const l = S.pinnedUsers[a] = S.pinnedUsers[a] || []; const i = l.indexOf(b); if (i >= 0) l.splice(i, 1); else l.push(b); return i < 0; }); }
+  function pushNotif(userId, n) { (S.notifications[userId] = S.notifications[userId] || []).unshift({ id: uid('N'), read: false, at: now(), ...n }); }
+  function pushPopup(userId, p) { (S.popups[userId] = S.popups[userId] || []).push({ id: uid('PU'), at: now(), ...p }); }
+
+  function dmKey(a, b) { return [a, b].sort().join('|'); }
+  function getOrCreateDm(a, b) { const k = dmKey(a, b); let c = S.dms.find(d => d.key === k); if (!c) { c = { id: uid('D'), key: k, users: [a, b], msgs: [] }; S.dms.push(c); } return c; }
+  function sendDm(a, b, text, sticker) {
+    return tx(() => {
+      text = String(text || '').trim(); if (sticker && !STICKERS.some(x => x.id === sticker)) fail('NOT_FOUND'); if (!text && !sticker) fail('EMPTY'); if (text.length > 500) fail('TOO_LONG');
+      if ((S.blacklist[b] || []).includes(a)) fail('BLOCKED');
+      if ((S.blacklist[a] || []).includes(b)) fail('YOU_BLOCKED');
+      const c = getOrCreateDm(a, b); const m = { id: uid('M'), from: a, text: sticker ? '' : text, at: now() }; if (sticker) m.sticker = sticker; c.msgs.push(m);
+      [a, b].forEach(x => { const meta = convMeta(x, c.id); meta.archived = false; meta.deletedBefore = meta.deletedBefore || 0; });
+      return c.id;
+    });
+  }
+  function convMeta(userId, cid) { const all = S.convMeta[userId] = S.convMeta[userId] || {}; return all[cid] = all[cid] || { pinned: false, archived: false, deletedBefore: 0, readAt: 0 }; }
+  function setConv(userId, cids, patch) { return tx(() => { cids.forEach(cid => Object.assign(convMeta(userId, cid), patch)); return true; }); }
+  function deleteConvs(userId, cids) { return tx(() => { cids.forEach(cid => { const m = convMeta(userId, cid); m.deletedBefore = now() + 1; m.pinned = false; m.archived = false; }); return true; }); }
+
+  function postMoment(userId, text, media, mentions) {
+    return tx(() => {
+      text = String(text || '').trim(); if (!text && !(media && media.length)) fail('EMPTY');
+      const m = { id: uid('P'), author: userId, text, media: media || [], mentions: mentions || [], likes: [], bads: [], comments: [], status: 'ok', createdAt: now() };
+      S.moments.unshift(m);
+      m.mentions.forEach(x => pushNotif(x, { type: 'mention', from: userId, momentId: m.id }));
+      Object.keys(S.pinnedUsers).forEach(owner => { if (S.pinnedUsers[owner].includes(userId)) pushNotif(owner, { type: 'pinnedPost', from: userId, momentId: m.id }); });
+      return m.id;
+    });
+  }
+  function deleteMoment(userId, mid) { return tx(() => { const m = S.moments.find(x => x.id === mid); if (!m || m.author !== userId) fail('NO_PERMISSION'); m.status = 'deleted'; m.deletedAt = now(); return true; }); }
+  function reactMoment(userId, mid, kind) {
+    return tx(() => { const m = S.moments.find(x => x.id === mid); if (!m) fail('NOT_FOUND');
+      const other = kind === 'likes' ? 'bads' : 'likes';
+      const i = m[kind].indexOf(userId); if (i >= 0) m[kind].splice(i, 1); else { m[kind].push(userId); m[other] = m[other].filter(x => x !== userId); }
+      return true; });
+  }
+  function commentMoment(userId, mid, text) { return tx(() => { text = String(text || '').trim(); if (!text) fail('EMPTY'); const m = S.moments.find(x => x.id === mid); m.comments.push({ id: uid('C'), uid: userId, text, at: now() }); if (m.author !== userId) pushNotif(m.author, { type: 'comment', from: userId, momentId: mid }); return true; }); }
+  function report(userId, type, targetId, reason, note) { return tx(() => { if (S.reports.some(r => r.reporter === userId && r.targetId === targetId && r.status === 'pending')) fail('ALREADY_REPORTED'); S.reports.push({ id: uid('RP'), type, targetId, reporter: userId, reason, note: note || '', status: 'pending', at: now() }); return true; }); }
+  function logMomentView(userId, mid) { // 仅 Admin 可查看浏览日志
+    const last = S.momentViews.findLast ? S.momentViews.findLast(v => v.momentId === mid && v.viewer === userId) : null;
+    if (last && now() - last.at < 600000) return;
+    S.momentViews.push({ momentId: mid, viewer: userId, at: now() }); LS.setItem(KEY, JSON.stringify(S));
+  }
+  function logProfileVisit(visitor, host) {
+    if (visitor === host) return;
+    const u = S.users[visitor];
+    if (u.invisible && vipLevel(visitor) && S.config.vipHideVisit) return; // 待确认：隐身不留访客记录
+    S.profileVisits.push({ host, visitor, at: now() }); LS.setItem(KEY, JSON.stringify(S));
+  }
+  function grantBadge(userId, bid) { const l = S.userBadges[userId] = S.userBadges[userId] || []; if (!l.some(b => b.id === bid)) l.push({ id: bid, at: now() }); }
+
+  /* ---------- rooms ---------- */
+  function roomRole(r, userId) { if (r.owner === userId) return 'owner'; if (r.admins.includes(userId)) return 'admin'; return 'member'; }
+  const hourKey = t => Math.floor(t / 3600000);
+  function addHeart(rid, toId, v) { const R = S.roomHeart = S.roomHeart || {}; const m = R[rid] = R[rid] || {}; const h = hourKey(now()); if (!m[toId] || m[toId].h !== h) m[toId] = { v: 0, h }; m[toId].v += v; }
+  function heartOf(rid, userId) { const o = ((S.roomHeart || {})[rid] || {})[userId]; return o && o.h === hourKey(now()) ? o.v : 0; }
+  function clearHeart(rid, actor, target) {
+    return tx(() => { const r = S.rooms.find(x => x.id === rid); if (!r) fail('NOT_FOUND'); const role = roomRole(r, actor); if (role !== 'owner' && role !== 'admin') fail('NO_PERMISSION');
+      const m = (S.roomHeart || {})[rid] || {}; if (target) delete m[target]; else Object.keys(m).forEach(k => delete m[k]); return true; });
+  }
+  /* 踩房：通过个人主页进入对方所在房间 */
+  function roomStep(userId, hostId, rid) { return tx(() => { const msgs = S.roomMsgs[rid]; if (!msgs || !S.users[hostId]) fail('NOT_FOUND'); msgs.push({ id: uid('RM'), kind: 'step', uid: userId, host: hostId, at: now() }); if (msgs.length > 300) msgs.splice(0, msgs.length - 300); return true; }); }
+  /* 粉丝牌名称：最多 6 字，仅中英文与数字，不可重复 */
+  function setFanMedalName(userId, name) {
+    return tx(() => { name = String(name || '').trim(); if (!/^[\u3400-\u9fffA-Za-z0-9]{1,6}$/.test(name)) fail('FM_NAME_BAD');
+      if (Object.values(S.users).some(u => u.id !== userId && (u.fanMedalName || '').toLowerCase() === name.toLowerCase())) fail('FM_NAME_TAKEN');
+      S.users[userId].fanMedalName = name; return name; });
+  }
+  function roomSend(rid, userId, text, replyId) {
+    return tx(() => { text = String(text || '').trim(); if (!text) fail('EMPTY'); if (text.length > 200) fail('TOO_LONG');
+      const msgs = S.roomMsgs[rid];
+      const mentions = Object.values(S.users).filter(u => u.id !== userId && text.includes('@' + u.nickname)).sort((a, b) => b.nickname.length - a.nickname.length).map(u => u.id);
+      const m = { id: uid('RM'), uid: userId, text, at: now(), kind: 'text' }; if (mentions.length) m.mentions = mentions;
+      const rp = replyId && msgs.find(x => x.id === replyId); if (rp) m.replyTo = { id: rp.id, uid: rp.uid, text: String(rp.text || (rp.sticker ? '[表情]' : '')).slice(0, 40) };
+      msgs.push(m);
+      if (msgs.length > 300) msgs.splice(0, msgs.length - 300); return true; });
+  }
+  function roomSticker(rid, userId, sticker) {
+    return tx(() => { if (!STICKERS.some(x => x.id === sticker)) fail('NOT_FOUND');
+      const msgs = S.roomMsgs[rid]; msgs.push({ id: uid('RM'), uid: userId, kind: 'sticker', sticker, text: '', at: now() });
+      if (msgs.length > 300) msgs.splice(0, msgs.length - 300); return true; });
+  }
+  function seatAction(rid, actorId, idx, action, targetId) {
+    return tx(() => {
+      const r = S.rooms.find(x => x.id === rid); const role = roomRole(r, actorId); const seat = r.seats[idx];
+      const isMgr = role === 'owner' || role === 'admin';
+      const sys = (zh, en) => S.roomMsgs[rid].push({ id: uid('RM'), kind: 'sys', text: { zh, en }, at: now() });
+      const nm = id => S.users[id].nickname;
+      if (action === 'take') { if (seat.uid || seat.locked) fail('SEAT_BUSY'); if (idx === 0 && role !== 'owner') fail('NO_PERMISSION'); r.seats.forEach(s => { if (s.uid === actorId) s.uid = null; }); seat.uid = actorId; sys(`${nm(actorId)} 上了 ${idx + 1} 号麦`, `${nm(actorId)} took seat ${idx + 1}`); }
+      else if (action === 'leave') { if (seat.uid !== actorId) fail('NO_PERMISSION'); seat.uid = null; sys(`${nm(actorId)} 下麦了`, `${nm(actorId)} left the seat`); }
+      else if (action === 'kick') { if (!isMgr || !seat.uid || seat.uid === r.owner) fail('NO_PERMISSION'); if (role === 'admin' && r.admins.includes(seat.uid)) fail('NO_PERMISSION'); sys(`${nm(seat.uid)} 被抱下麦`, `${nm(seat.uid)} was moved off the seat`); seat.uid = null; }
+      else if (action === 'invite') { if (!isMgr) fail('NO_PERMISSION'); if (seat.uid) fail('SEAT_BUSY'); r.seats.forEach(s => { if (s.uid === targetId) s.uid = null; }); seat.uid = targetId; sys(`${nm(targetId)} 被邀请上 ${idx + 1} 号麦`, `${nm(targetId)} was invited to seat ${idx + 1}`); }
+      else if (action === 'lock') { if (!isMgr || idx === 0) fail('NO_PERMISSION'); seat.locked = !seat.locked; if (seat.locked) seat.uid = null; }
+      else if (action === 'mute') { if (!isMgr) fail('NO_PERMISSION'); seat.muted = !seat.muted; }
+      return true;
+    });
+  }
+  function setRoomAdmin(rid, actorId, targetId, on) {
+    return tx(() => { const r = S.rooms.find(x => x.id === rid); if (r.owner !== actorId) fail('NO_PERMISSION'); r.admins = r.admins.filter(x => x !== targetId); if (on) r.admins.push(targetId); return true; });
+  }
+  function applyRoom(userId, name, reason) {
+    return tx(() => { if (!name || !name.trim()) fail('EMPTY'); if (S.roomApps.some(a => a.uid === userId && a.status === 'pending')) fail('ALREADY_APPLIED');
+      const g = guildOf(userId); S.roomApps.push({ id: uid('RA'), uid: userId, name: name.trim(), reason: reason || '', guildId: g && canManageGuild(guildRole(userId)) ? g.id : null, status: 'pending', at: now() }); return true; });
+  }
+  function enterRoom(userId, rid) { const u = S.users[userId]; if (u.roomId !== rid) { u.roomId = rid; const r = S.rooms.find(x => x.id === rid); if (r) r.hot += 1; LS.setItem(KEY, JSON.stringify(S)); } }
+
+  /* =====================================================================
+   * Admin 权限、钱包操作、审核、房间 / 公会、礼物商城、兑换码、审计
+   * ⚠ 原型：权限在本机数据层校验，不是服务器鉴权。正式后端须对每次操作独立验证权限与管理范围。
+   * ===================================================================== */
+  const PERM_GROUPS = [
+    ['user', '用户管理', 'User management', [['user.view', '查看用户资料', 'View user profiles'], ['user.suspend', '停用用户账号', 'Suspend accounts'], ['user.restore', '恢复用户账号', 'Restore accounts'], ['user.pwreset', '重设密码', 'Reset passwords']]],
+    ['wallet', '钱包与财务', 'Wallet & finance', [['wallet.view', '查看用户钱包余额', 'View wallet balances'], ['wallet.recharge', '代充操作', 'Agent top-up'], ['wallet.coin.add', '增加币币', 'Add coins'], ['wallet.coin.deduct', '扣除币币', 'Deduct coins'], ['wallet.rm.add', '增加克拉金', 'Add Carat Gold'], ['wallet.rm.deduct', '扣除克拉金', 'Deduct Carat Gold'], ['finance.recharge', '查看充值记录', 'View top-up records'], ['finance.tx', '查看交易记录', 'View transactions'], ['finance.stats', '查看财务统计', 'View finance stats'], ['finance.settle', '财务结算', 'Settlement', 'pending']]],
+    ['room', '房间与公会', 'Rooms & guilds', [['room.review', '审核开厅申请', 'Review room requests'], ['room.create', '创建房间', 'Create rooms'], ['room.close', '关闭房间', 'Close rooms'], ['room.admins', '任免房间管理员', 'Appoint room mods'], ['guild.flow', '查看所属公会流水', 'View own guild flow'], ['guild.members', '管理所属公会成员', 'Manage own guild members'], ['guild.rooms', '管理所属公会旗下房间', 'Manage own guild rooms']]],
+    ['event', '活动与奖励', 'Events & rewards', [['code.create', '创建兑换码', 'Create codes'], ['code.manage', '管理兑换码', 'Manage codes'], ['code.disable', '停用兑换码', 'Disable codes'], ['reward.grant', '发放活动奖励', 'Grant event rewards', 'pending'], ['reward.log', '查看奖励发放记录', 'View reward logs'], ['rank.rewards', '管理排行榜奖励', 'Manage ranking rewards', 'pending']]],
+    ['gift', '礼物与商城', 'Gifts & mall', [['gift.view', '查看礼物', 'View gifts'], ['gift.add', '新增礼物', 'Add gifts'], ['gift.edit', '修改礼物', 'Edit gifts'], ['gift.list', '上架及下架礼物', 'List / unlist gifts'], ['shop.manage', '管理商城商品', 'Manage mall items'], ['upload.image', '上传图片', 'Upload images'], ['upload.fx', '上传动态特效', 'Upload effects'], ['upload.sound', '上传音效', 'Upload sounds']]],
+    ['content', '内容与系统', 'Content & system', [['report.view', '查看举报', 'View reports'], ['report.handle', '处理举报', 'Handle reports'], ['moment.takedown', '下架动态', 'Take down moments'], ['feedback.handle', '处理用户反馈', 'Handle feedback', 'pending'], ['notice.send', '发送平台通知', 'Send platform notices', 'pending'], ['release.notice', '管理版本公告', 'Manage release notes', 'pending']]]
+  ];
+  const SUPER_ONLY = [['admin.manage', '任命及撤销管理员、分配权限', 'Appoint admins & permissions'], ['econ.rules', '修改平台经济规则', 'Edit economy rules'], ['econ.rate', '修改充值汇率', 'Edit top-up rate'], ['econ.withdraw', '修改内部提现汇率', 'Edit withdraw rate'], ['econ.split', '修改礼物分成', 'Edit gift split'], ['privacy.view', '查看隐私日志', 'View privacy logs'], ['chat.audit', '审查聊天记录', 'Audit chats'], ['guild.assignRoom', '分配房间给公会', 'Assign rooms to guilds'], ['guild.dissolve', '解散公会', 'Dissolve guilds'], ['release.decide', '决定正式版本发布时间', 'Decide release timing']].map(x => x[0]);
+  const SUPER_ONLY_META = { 'admin.manage': ['任命及撤销管理员、分配权限', 'Appoint admins & assign permissions'], 'econ.rules': ['修改平台经济规则', 'Edit economy rules'], 'econ.rate': ['修改充值汇率', 'Edit top-up rate'], 'econ.withdraw': ['修改内部提现汇率', 'Edit withdraw rate'], 'econ.split': ['修改礼物分成', 'Edit gift split'], 'privacy.view': ['查看隐私日志', 'View privacy logs'], 'chat.audit': ['审查聊天记录', 'Audit chats'], 'guild.assignRoom': ['分配房间给公会', 'Assign rooms to guilds'], 'guild.dissolve': ['解散公会', 'Dissolve guilds'], 'release.decide': ['决定正式版本发布时间', 'Decide release timing'] };
+  const ROLES = [
+    ['super', '超级管理员', 'Super Admin', []],
+    ['recharge', '代充管理员', 'Recharge Admin', ['user.view', 'wallet.recharge']],
+    ['finance', '财务管理员', 'Finance Admin', ['user.view', 'wallet.view', 'finance.recharge', 'finance.tx', 'finance.stats', 'finance.settle']],
+    ['guild_leader', '公会长', 'Guild Leader', ['guild.flow', 'guild.members', 'guild.rooms', 'room.admins']],
+    ['room_admin', '房间管理员', 'Room Admin', ['room.admins']],
+    ['operations', '运营管理员', 'Operations Admin', ['code.create', 'code.manage', 'code.disable', 'reward.grant', 'reward.log', 'rank.rewards', 'notice.send']],
+    ['asset', '素材管理员', 'Asset Admin', ['gift.view', 'gift.add', 'gift.edit', 'gift.list', 'shop.manage', 'upload.image', 'upload.fx', 'upload.sound']],
+    ['content', '内容管理员', 'Content Admin', ['report.view', 'report.handle', 'moment.takedown']],
+    ['cs', '客服管理员', 'Customer Service Admin', ['user.view', 'user.suspend', 'user.restore', 'user.pwreset', 'feedback.handle']],
+    ['custom', '自定义管理员', 'Custom Admin', []]
+  ];
+  const ALL_PERMS = PERM_GROUPS.flatMap(g => g[3].map(p => p[0]));
+  const PENDING_PERMS = PERM_GROUPS.flatMap(g => g[3].filter(p => p[3] === 'pending').map(p => p[0]));
+  function adminAcct(uidv) { return (S.adminAccts || []).find(a => a.uid === uidv); }
+  function isSuper(uidv) { const a = adminAcct(uidv); return !!(a && a.status === 'active' && a.roles.includes('super')); }
+  function hasPerm(uidv, perm) {
+    const a = adminAcct(uidv); if (!a || a.status !== 'active') return false;
+    if (a.roles.includes('super')) return true;
+    if (SUPER_ONLY.includes(perm)) return false; // 专属权限不可分配
+    return a.perms.includes(perm);
+  }
+  const need = (actor, perm) => { if (!hasPerm(actor, perm)) fail('NO_PERMISSION'); };
+  function permsFromRoles(roles) { return [...new Set(roles.flatMap(r => (ROLES.find(x => x[0] === r) || [, , , []])[3]))]; }
+  /* 管理员操作日志 */
+  function alog(actor, module, action, target, result, extra) {
+    S.audit.unshift(Object.assign({ id: uid('AU'), admin: actor, module, action, target: target == null ? '' : target, result: result || 'ok', at: now() }, extra || {}));
+    if (S.audit.length > 3000) S.audit.length = 3000;
+  }
+  function adminLogin(q, pw) {
+    return tx(() => {
+      const u = findUser(q); if (!u || !u.pw || u.pw !== hashPw(pw)) fail('LOGIN_FAILED');
+      const a = adminAcct(u.id); if (!a) fail('NOT_ADMIN'); if (a.status !== 'active') fail('ADMIN_SUSPENDED');
+      if (u.status === 'banned') fail('BANNED');
+      alog(u.id, 'auth', 'login', u.id); return u.id;
+    });
+  }
+  function validateScope(roles, scope, uidv) {
+    const sc = { guildId: null, roomIds: [] };
+    if (roles.includes('guild_leader')) { const g = S.guilds.find(x => x.leader === uidv && x.status === 'active'); if (!g) fail('NOT_GUILD_LEADER'); sc.guildId = g.id; }
+    if (roles.includes('room_admin')) { const ids = (scope && scope.roomIds) || []; ids.forEach(rid => { const r = S.rooms.find(x => x.id === rid); if (!r) fail('NOT_FOUND'); if (r.guildId && (S.guilds.find(g => g.id === r.guildId) || {}).status === 'active') fail('GUILD_ROOM_SCOPE'); }); sc.roomIds = ids.slice(); }
+    return sc;
+  }
+  function saveAdmin(actor, uidv, roles, perms, scope) {
+    return tx(() => {
+      need(actor, 'admin.manage');
+      if (!S.users[uidv]) fail('NOT_FOUND');
+      roles = [...new Set(roles || [])].filter(r => ROLES.some(x => x[0] === r)); if (!roles.length) fail('NO_ROLE');
+      const finalPerms = [...new Set(perms || permsFromRoles(roles))].filter(p => ALL_PERMS.includes(p)); // 专属权限自动剔除
+      const sc = validateScope(roles, scope, uidv);
+      let a = adminAcct(uidv); const before = a ? { roles: a.roles.slice(), perms: a.perms.slice(), scope: a.scope } : null;
+      if (a && a.roles.includes('super') && !roles.includes('super') && (S.adminAccts.filter(x => x.roles.includes('super') && x.status === 'active').length <= 1)) fail('LAST_SUPER');
+      if (!a) { a = { uid: uidv, roles, perms: finalPerms, scope: sc, status: 'active', addedBy: actor, at: now() }; S.adminAccts.push(a); }
+      else Object.assign(a, { roles, perms: finalPerms, scope: sc });
+      alog(actor, 'admins', before ? 'update_admin' : 'add_admin', uidv, 'ok', { before, after: { roles, perms: finalPerms, scope: sc } });
+      return true;
+    });
+  }
+  function setAdminStatus(actor, uidv, status) {
+    return tx(() => {
+      need(actor, 'admin.manage'); const a = adminAcct(uidv); if (!a) fail('NOT_FOUND');
+      if (uidv === actor) fail('SELF');
+      const before = a.status; if (status === 'revoked') { if (a.roles.includes('super') && S.adminAccts.filter(x => x.roles.includes('super') && x.status === 'active').length <= 1) fail('LAST_SUPER'); S.adminAccts = S.adminAccts.filter(x => x !== a); }
+      else a.status = status; // active / suspended：立即生效
+      alog(actor, 'admins', status === 'revoked' ? 'revoke_admin' : status === 'suspended' ? 'suspend_admin' : 'restore_admin', uidv, 'ok', { before: { status: before }, after: { status } });
+      return true;
+    });
+  }
+
+  /* 钱包操作：代充 / 增加 / 扣除，独立权限；手动发放计入正式充值流水 */
+  function walletOp(actor, userId, wallet, op, amount, note, reqId) {
+    return tx(() => once(reqId, () => {
+      const permMap = { recharge: wallet === 'coin' ? 'wallet.recharge' : null, add: wallet === 'coin' ? 'wallet.coin.add' : 'wallet.rm.add', deduct: wallet === 'coin' ? 'wallet.coin.deduct' : 'wallet.rm.deduct' };
+      const perm = permMap[op]; if (!perm) fail('BAD_OP'); need(actor, perm);
+      const u = S.users[userId]; if (!u) fail('NOT_FOUND');
+      if (!isInt(amount) || amount <= 0) fail('NOT_INTEGER');
+      const field = wallet === 'rm' ? 'rmCents' : 'coins'; const before = u[field];
+      const txId = uid('AW');
+      if (op === 'deduct') postEntry(u, wallet, -amount, 'admin_deduct', { admin: actor, note: note || '', op }, txId);
+      else postEntry(u, wallet, amount, 'recharge', { admin: actor, manual: true, op, note: note || '', countsAsRecharge: true }, txId);
+      const after = u[field];
+      const rec = { id: uid('WO'), admin: actor, userId, wallet, op, amount, before, after, note: note || '', txId, at: now() };
+      S.walletOps.unshift(rec);
+      alog(actor, 'wallet', op + '_' + wallet, userId, 'ok', { amount, before, after, wallet, txId });
+      return { txId, before, after };
+    }));
+  }
+
+  /* 内容审核：下架 / 驳回无需原因 */
+  function takedownMoment(actor, mid, note) {
+    return tx(() => {
+      need(actor, 'moment.takedown'); const m = S.moments.find(x => x.id === mid); if (!m) fail('NOT_FOUND'); if (m.status !== 'ok') fail('ALREADY_HANDLED');
+      m.status = 'removed'; m.removedBy = actor; m.removedAt = now();
+      const reps = S.reports.filter(r => r.targetId === mid && r.status === 'pending');
+      reps.forEach(r => { r.status = 'resolved'; r.result = 'takedown'; r.handledBy = actor; r.handledAt = now(); });
+      pushNotif(m.author, { type: 'takedown', momentId: mid, reason: note || '' });
+      pushPopup(m.author, { text: { zh: '你的一条动态因违反社区规范已被平台下架。', en: 'One of your moments was removed for violating community rules.' }, reason: note || '' });
+      S.modLogs.unshift({ id: uid('ML'), action: 'takedown', momentId: mid, author: m.author, content: (m.text || '').slice(0, 200), reportIds: reps.map(r => r.id), proactive: !reps.length, admin: actor, note: note || '', at: now() });
+      alog(actor, 'content', 'takedown', mid, 'ok', { reports: reps.length, proactive: !reps.length });
+      return true;
+    });
+  }
+  function dismissReport(actor, rid, note) {
+    return tx(() => {
+      need(actor, 'report.handle'); const r = S.reports.find(x => x.id === rid); if (!r || r.status !== 'pending') fail('NOT_FOUND');
+      r.status = 'dismissed'; r.result = 'dismissed'; r.handledBy = actor; r.handledAt = now();
+      S.modLogs.unshift({ id: uid('ML'), action: 'dismiss', reportId: rid, targetId: r.targetId, admin: actor, note: note || '', at: now() });
+      alog(actor, 'content', 'dismiss_report', rid, 'ok'); return true;
+    });
+  }
+
+  /* 房间：开厅审核（拒绝须原因）、官方开厅 / 关厅（关厅须原因）、任免房管（遵守公会范围） */
+  function guildActive(gid) { const g = gid && S.guilds.find(x => x.id === gid); return g && g.status === 'active' ? g : null; }
+  function makeRoom(name, owner, guildId) {
+    const n = S.rooms.length; const room = { id: 'R' + (n + 1) + Date.now().toString(36).slice(-3), displayId: String(100500 + n * 7), name: { zh: name, en: name }, tags: ['chat'], owner, guildId: guildId || null, cover: n % 6, cat: 'rec', admins: [], seats: Array.from({ length: 9 }, () => ({ uid: null, locked: false, muted: false })), notice: { zh: '欢迎来到新房间 ♡', en: 'Welcome to the new room ♡' }, createdAt: now(), status: 'open', hot: 0 };
+    room.seats[0].uid = owner; S.rooms.push(room); S.roomMsgs[room.id] = []; grantBadge(owner, 'b_owner'); return room;
+  }
+  function reviewRoomApp(actor, appId, approve, reason) {
+    return tx(() => {
+      need(actor, 'room.review'); const a = S.roomApps.find(x => x.id === appId); if (!a || a.status !== 'pending') fail('NOT_FOUND');
+      if (!approve && !(reason || '').trim()) fail('REASON_REQUIRED');
+      let room = null; if (approve) room = makeRoom(a.name, a.uid, a.guildId && guildActive(a.guildId) ? a.guildId : null);
+      a.status = approve ? 'approved' : 'rejected'; a.by = actor; a.reviewedAt = now(); a.rejectReason = approve ? '' : reason.trim(); if (room) a.roomId = room.id;
+      pushNotif(a.uid, { type: 'system', text: approve ? { zh: `你的开厅申请「${a.name}」已通过，房间已创建！`, en: `Your room "${a.name}" was approved and created!` } : { zh: `你的开厅申请「${a.name}」未通过。原因：${reason.trim()}`, en: `Your room request "${a.name}" was declined. Reason: ${reason.trim()}` } });
+      alog(actor, 'rooms', approve ? 'approve_room' : 'reject_room', appId, 'ok', { reason: approve ? '' : reason.trim(), roomId: room && room.id });
+      return room ? room.id : true;
+    });
+  }
+  function createOfficialRoom(actor, name, ownerUid) {
+    return tx(() => { need(actor, 'room.create'); if (!(name || '').trim()) fail('EMPTY'); if (!S.users[ownerUid]) fail('NOT_FOUND');
+      const room = makeRoom(name.trim(), ownerUid, null); room.official = true;
+      pushNotif(ownerUid, { type: 'system', text: { zh: `官方为你开设了房间「${room.name.zh}」`, en: `An official room "${room.name.en}" was opened for you` } });
+      alog(actor, 'rooms', 'create_room', room.id, 'ok', { owner: ownerUid }); return room.id; });
+  }
+  function setRoomStatus(actor, rid, open, reason) {
+    return tx(() => {
+      need(actor, open ? 'room.create' : 'room.close'); const r = S.rooms.find(x => x.id === rid); if (!r) fail('NOT_FOUND');
+      if (guildActive(r.guildId)) fail('GUILD_ROOM'); // 公会旗下房间由公会自行管理
+      if (!open && !(reason || '').trim()) fail('REASON_REQUIRED');
+      r.status = open ? 'open' : 'closed'; r.closeReason = open ? '' : reason.trim();
+      if (!open) { r.seats.forEach(s => { if (s.uid !== r.owner) s.uid = null; }); pushNotif(r.owner, { type: 'system', text: { zh: `你的房间「${r.name.zh}」已被平台关闭。原因：${reason.trim()}`, en: `Your room "${r.name.en}" was closed by the platform. Reason: ${reason.trim()}` } }); }
+      else pushNotif(r.owner, { type: 'system', text: { zh: `你的房间「${r.name.zh}」已重新开放`, en: `Your room "${r.name.en}" has reopened` } });
+      alog(actor, 'rooms', open ? 'open_room' : 'close_room', rid, 'ok', { reason: open ? '' : reason.trim() }); return true;
+    });
+  }
+  function canAdminRoom(actor, r) {
+    if (!hasPerm(actor, 'room.admins')) return false;
+    const g = guildActive(r.guildId);
+    if (g) return g.leader === actor && hasPerm(actor, 'guild.rooms'); // 公会房间：只有该公会会长
+    const a = adminAcct(actor); return isSuper(actor) || (a && a.scope && (a.scope.roomIds || []).includes(r.id));
+  }
+  function adminSetRoomAdmin(actor, rid, targetId, on) {
+    return tx(() => { const r = S.rooms.find(x => x.id === rid); if (!r) fail('NOT_FOUND'); if (!canAdminRoom(actor, r)) fail(guildActive(r.guildId) ? 'GUILD_ROOM' : 'NO_PERMISSION');
+      if (!S.users[targetId] || targetId === r.owner) fail('NOT_FOUND');
+      r.admins = r.admins.filter(x => x !== targetId); if (on) r.admins.push(targetId);
+      pushNotif(targetId, { type: 'system', text: on ? { zh: `你已被任命为房间「${r.name.zh}」的管理员`, en: `You are now a mod of "${r.name.en}"` } : { zh: `你已不再是房间「${r.name.zh}」的管理员`, en: `You are no longer a mod of "${r.name.en}"` } });
+      alog(actor, 'rooms', on ? 'appoint_room_admin' : 'revoke_room_admin', rid, 'ok', { target: targetId }); return true; });
+  }
+  function assignRoomToGuild(actor, rid, gid) {
+    return tx(() => { need(actor, 'guild.assignRoom'); const r = S.rooms.find(x => x.id === rid); const g = guildActive(gid); if (!r || !g) fail('NOT_FOUND'); if (guildActive(r.guildId)) fail('GUILD_ROOM');
+      r.guildId = g.id; r.admins = []; S.adminAccts.forEach(a => { if (a.scope && a.scope.roomIds) a.scope.roomIds = a.scope.roomIds.filter(x => x !== rid); });
+      pushNotif(g.leader, { type: 'system', text: { zh: `官方已将房间「${r.name.zh}」分配给公会「${g.name}」，由公会自行管理`, en: `Room "${r.name.en}" was assigned to your guild "${g.nameEn || g.name}"` } });
+      alog(actor, 'guilds', 'assign_room', rid, 'ok', { guild: gid }); return true; });
+  }
+  function dissolveGuild(actor, gid, reason) {
+    return tx(() => { need(actor, 'guild.dissolve'); const g = S.guilds.find(x => x.id === gid); if (!g || g.status !== 'active') fail('NOT_FOUND'); if (!(reason || '').trim()) fail('REASON_REQUIRED');
+      g.status = 'dissolved'; g.dissolvedAt = now(); g.dissolvedBy = actor; g.dissolveReason = reason.trim(); // 不删除成员、房间、流水记录；处理规则待确认
+      S.guildJoinApps.forEach(a => { if (a.guildId === gid && a.status === 'pending') a.status = 'void'; });
+      S.guildExits.forEach(x => { if (x.guildId === gid && x.status === 'pending') x.status = 'void'; });
+      g.members.forEach(m => pushNotif(m.uid, { type: 'system', text: { zh: `公会「${g.name}」已被平台解散。原因：${reason.trim()}`, en: `Guild "${g.nameEn || g.name}" was dissolved. Reason: ${reason.trim()}` } }));
+      S.adminAccts.forEach(a => { if (a.scope && a.scope.guildId === gid) a.status = 'suspended'; });
+      alog(actor, 'guilds', 'dissolve_guild', gid, 'ok', { reason: reason.trim(), members: g.members.length }); return true; });
+  }
+  function updateGuildProfile(actor, gid, patch) {
+    return tx(() => { const g = guildActive(gid); if (!g || g.leader !== actor || !hasPerm(actor, 'guild.members')) fail('NO_PERMISSION');
+      if (patch.notice != null) g.notice = { zh: String(patch.notice).slice(0, 80), en: String(patch.notice).slice(0, 80) };
+      alog(actor, 'guilds', 'update_profile', gid, 'ok'); return true; });
+  }
+
+  /* 礼物与商城 */
+  function saveGift(actor, data) {
+    return tx(() => {
+      const existing = data.id && S.gifts.find(x => x.id === data.id);
+      need(actor, existing ? 'gift.edit' : 'gift.add');
+      if (existing && (existing.box || existing.boxOnly)) fail('BOX_LOCKED'); // 盲盒及盲盒礼物本轮不可修改
+      if (data.art && data.art.startsWith('img:data:')) need(actor, 'upload.image');
+      if (data.fx && data.fx.src) need(actor, 'upload.fx');
+      if (data.sound) need(actor, 'upload.sound');
+      if (!(data.zh || '').trim()) fail('EMPTY'); const price = +data.price; if (!isInt(price) || price < 1) fail('NOT_INTEGER');
+      if (!existing && !data.art) fail('IMAGE_REQUIRED');
+      const g = existing || { id: 'g_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), listed: false, createdAt: now() };
+      Object.assign(g, { name: { zh: data.zh.trim(), en: (data.en || data.zh).trim() }, price, cat: data.cat || 'hot', broadcast: data.broadcast || { mode: 'none', min: 0 } });
+      if (data.art) g.art = data.art; if (data.fx !== undefined) g.fx = data.fx || null; if (data.sound !== undefined) g.sound = data.sound || null;
+      if (!existing) S.gifts.push(g);
+      alog(actor, 'shop', existing ? 'edit_gift' : 'add_gift', g.id, 'ok', { price, name: g.name.zh }); return g.id;
+    });
+  }
+  function setGiftListed(actor, gid, listed) {
+    return tx(() => { need(actor, 'gift.list'); const g = S.gifts.find(x => x.id === gid); if (!g || g.retired) fail('NOT_FOUND'); if (g.box || g.boxOnly) fail('BOX_LOCKED');
+      g.listed = !!listed; alog(actor, 'shop', listed ? 'list_gift' : 'unlist_gift', gid, 'ok'); return true; });
+  }
+  function saveMallItem(actor, data) {
+    return tx(() => { need(actor, 'shop.manage'); if (data.img) need(actor, 'upload.image');
+      const existing = data.id && S.mall.find(x => x.id === data.id);
+      if (!(data.zh || '').trim()) fail('EMPTY'); if (!['voiceprint', 'frame', 'vehicle', 'entrance', 'bubble', 'taillight', 'card'].includes(data.cat)) fail('BAD_CAT');
+      const prices = {}; ['d7', 'd30', 'perm'].forEach(d => { const p = +((data.prices || {})[d]); if (isInt(p) && p > 0) prices[d] = p; }); if (!Object.keys(prices).length) fail('NOT_INTEGER');
+      if (!existing && !data.img) fail('IMAGE_REQUIRED');
+      const m = existing || { id: 'm_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), listed: false, createdAt: now() };
+      Object.assign(m, { cat: data.cat, name: { zh: data.zh.trim(), en: (data.en || data.zh).trim() }, prices, color: data.color || '#C9A24B' }); if (data.img) m.img = data.img;
+      if (data.listed != null) m.listed = !!data.listed;
+      if (!existing) S.mall.push(m);
+      alog(actor, 'shop', existing ? 'edit_item' : 'add_item', m.id, 'ok', { prices }); return m.id; });
+  }
+  function setMallListed(actor, mid, listed) { return tx(() => { need(actor, 'shop.manage'); const m = S.mall.find(x => x.id === mid); if (!m || m.retired) fail('NOT_FOUND'); m.listed = !!listed; alog(actor, 'shop', listed ? 'list_item' : 'unlist_item', mid, 'ok'); return true; }); }
+
+  /* 兑换码：多奖励组合；原因选填；每账号每码一次；全部到账或全部不到账 */
+  const REWARD_TYPES = [['coin', '币币', 'Coins', true], ['rm', '克拉金', 'Carat Gold', true], ['gift', '礼物', 'Gift', true], ['box', '盲盒', 'Blind box', true], ['vip', 'VIP', 'VIP', false], ['frame', '头像框', 'Avatar frame', true], ['vehicle', '座驾', 'Vehicle', true], ['bubble', '聊天气泡框', 'Chat bubble', true], ['roombg', '房间背景', 'Room background', false], ['badge', '徽章', 'Badge', true]];
+  function checkReward(rw) {
+    const t = REWARD_TYPES.find(x => x[0] === rw.type); if (!t) fail('BAD_REWARD'); if (!t[3]) fail('REWARD_UNAVAILABLE');
+    const n = +rw.amount;
+    if (rw.type === 'coin' || rw.type === 'rm') { if (!isInt(n) || n <= 0) fail('NOT_INTEGER'); return; }
+    if (rw.type === 'gift' || rw.type === 'box') { const g = S.gifts.find(x => x.id === rw.itemId); if (!g || g.boxOnly || (rw.type === 'box') !== !!g.box) fail('BAD_REWARD'); if (!isInt(n) || n <= 0) fail('NOT_INTEGER'); return; }
+    if (['frame', 'vehicle', 'bubble'].includes(rw.type)) { const m = S.mall.find(x => x.id === rw.itemId); if (!m || m.cat !== rw.type) fail('BAD_REWARD'); const d = +rw.days; if (!isInt(d) || d < 0) fail('NOT_INTEGER'); return; }
+    if (rw.type === 'badge') { if (!S.badges.some(b => b.id === rw.itemId)) fail('BAD_REWARD'); return; }
+  }
+  function normRewards(c) { return c.rewards || [{ type: 'coin', amount: c.coins }]; }
+  function createCode(actor, cfg) {
+    return tx(() => {
+      need(actor, 'code.create');
+      const code = String(cfg.code || ('C' + Math.random().toString(36).slice(2, 8))).trim().toUpperCase(); if (!/^[A-Z0-9_-]{3,24}$/.test(code)) fail('BAD_CODE');
+      if (S.redeemCodes.some(c => c.code === code)) fail('CODE_EXISTS');
+      const rewards = (cfg.rewards || []).map(r => ({ type: r.type, itemId: r.itemId || null, amount: +r.amount || 0, days: r.days == null ? 0 : +r.days }));
+      if (!rewards.length) fail('NO_REWARD'); rewards.forEach(checkReward);
+      const max = +cfg.maxClaims; if (!isInt(max) || max < 1) fail('NOT_INTEGER');
+      const days = +cfg.days || 0; if (!isInt(days) || days < 0) fail('NOT_INTEGER');
+      const exclusive = (cfg.exclusive || []).filter(x => S.users[x]);
+      const c = { code, rewards, maxClaims: max, perUserOnce: true, expiresAt: days ? now() + days * DAY : null, active: true, exclusive, claims: [], createdBy: actor, createdAt: now(), reason: (cfg.reason || '').trim() };
+      S.redeemCodes.push(c);
+      alog(actor, 'events', 'create_code', code, 'ok', { rewards, maxClaims: max, days, exclusive: exclusive.length, reason: c.reason }); return code;
+    });
+  }
+  function setCodeActive(actor, code, active) {
+    return tx(() => { need(actor, active ? 'code.manage' : 'code.disable'); const c = S.redeemCodes.find(x => x.code === code); if (!c) fail('NOT_FOUND'); c.active = !!active; c.disabledAt = active ? null : now(); alog(actor, 'events', active ? 'enable_code' : 'disable_code', code, 'ok'); return true; });
+  }
+  function codeBudget(rewards, max) { const out = {}; rewards.forEach(r => { const k = r.type + (r.itemId ? ':' + r.itemId : ''); out[k] = (out[k] || 0) + (r.type === 'badge' ? 1 : (r.type === 'frame' || r.type === 'vehicle' || r.type === 'bubble') ? 1 : (+r.amount || 0)) * max; }); return out; }
+  function grantItem(userId, item, days) {
+    const inv = S.inventory[userId] = S.inventory[userId] || []; const ms = days ? days * DAY : null;
+    let inst = inv.find(i => i.itemId === item.id && !isExpired(i));
+    if (inst && S.config.mallRepeat === 'stack') { if (inst.perm || ms == null) { inst.perm = true; inst.remainingMs = null; } else inst.remainingMs += ms; }
+    else { inst = { instId: uid('I'), itemId: item.id, cat: item.cat, perm: ms == null, remainingMs: ms, activeSince: null, equipped: false, acquiredAt: now(), source: 'redeem' }; inv.push(inst); }
+  }
+
+  /* 通用受控事务：先在数据层校验权限，再执行（perm = 'super' 表示仅 Super Admin） */
+  function adminTx(actor, perm, fn) {
+    return tx(() => { if (perm === 'super') { if (!isSuper(actor)) fail('NO_PERMISSION'); } else need(actor, perm); return fn(S); });
+  }
+  /* 用户账号：停用 / 恢复 / 重设密码 / 删除密码（独立权限） */
+  function setUserStatus(actor, userId, status, note) {
+    return tx(() => { need(actor, status === 'banned' ? 'user.suspend' : 'user.restore'); const u = S.users[userId]; if (!u) fail('NOT_FOUND');
+      if (status === 'banned' && adminAcct(userId) && adminAcct(userId).roles.includes('super')) fail('NO_PERMISSION');
+      const before = u.status; u.status = status; if (status === 'banned') u.online = false;
+      alog(actor, 'users', status === 'banned' ? 'suspend_user' : 'restore_user', userId, 'ok', { before: { status: before }, after: { status }, note: note || '' }); return true; });
+  }
+  function resetUserPw(actor, userId, pw) {
+    return tx(() => { need(actor, 'user.pwreset'); const u = S.users[userId]; if (!u) fail('NOT_FOUND'); if (!pw || pw.length < 6) fail('BAD_PASSWORD');
+      if (adminAcct(userId) && adminAcct(userId).roles.includes('super') && actor !== userId && !isSuper(actor)) fail('NO_PERMISSION');
+      u.pw = hashPw(pw); S.pwRequests.filter(p => p.username === u.username && p.status === 'pending').forEach(p => { p.status = 'resolved'; p.by = actor; });
+      alog(actor, 'users', 'reset_password', userId, 'ok'); return true; });
+  }
+  function deleteUserPw(actor, userId) {
+    return tx(() => { need(actor, 'user.pwreset'); const u = S.users[userId]; if (!u) fail('NOT_FOUND'); if (adminAcct(userId)) fail('NO_PERMISSION');
+      u.pw = null; alog(actor, 'users', 'delete_password', userId, 'ok'); return true; });
+  }
+  /* 公会创建审核（平台层面，Super Admin）：通过无需原因，拒绝须原因 */
+  function reviewGuildApp(actor, appId, approve, reason) {
+    return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const a = S.guildApps.find(x => x.id === appId); if (!a || a.status !== 'pending') fail('NOT_FOUND');
+      if (!approve && !(reason || '').trim()) fail('REASON_REQUIRED');
+      if (approve) { if (guildOf(a.uid)) fail('ALREADY_IN_GUILD'); const n = S.guilds.length + 1; const g = { id: 'G' + n + Date.now().toString(36).slice(-3), name: a.name, nameEn: a.name, displayId: String(520000 + n * 111), leader: a.uid, notice: { zh: '新公会成立啦 ♡', en: 'A new guild is born ♡' }, members: [{ uid: a.uid, role: 'leader', joinedAt: now() }], createdAt: now(), status: 'active' }; S.guilds.push(g); S.users[a.uid].guildId = g.id; grantBadge(a.uid, 'b_guild'); a.guildId = g.id; }
+      a.status = approve ? 'approved' : 'rejected'; a.by = actor; a.rejectReason = approve ? '' : reason.trim();
+      pushNotif(a.uid, { type: 'system', text: approve ? { zh: `公会「${a.name}」创建成功，你是会长！`, en: `Guild "${a.name}" created — you are the leader!` } : { zh: `公会创建申请未通过。原因：${reason.trim()}`, en: `Guild request declined. Reason: ${reason.trim()}` } });
+      alog(actor, 'guilds', approve ? 'approve_guild' : 'reject_guild', appId, 'ok', { reason: approve ? '' : reason.trim() }); return true; });
+  }
+  /* 会长移除本公会成员（仅限所属公会） */
+  function guildRemoveMember(actor, gid, targetId) {
+    return tx(() => { const g = guildActive(gid); if (!g || g.leader !== actor || !hasPerm(actor, 'guild.members')) fail('NO_PERMISSION'); if (targetId === g.leader || !g.members.some(m => m.uid === targetId)) fail('NO_PERMISSION');
+      removeMember(g, targetId); pushNotif(targetId, { type: 'system', text: { zh: `你已被移出公会「${g.name}」`, en: `You were removed from guild "${g.nameEn || g.name}"` } });
+      alog(actor, 'guilds', 'remove_member', targetId, 'ok', { guild: gid }); return true; });
+  }
+  /* 隐私查询审计（不弹原因） */
+  function privacyLog(actor, category, target) {
+    return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); alog(actor, 'privacy', 'query_' + category, target || '', 'ok', { category }); return true; });
+  }
+
+  /* =====================================================================
+   * 玩家端 V3：41 款直送礼物、首充限定礼物「克拉初遇」、财富等级、背包开盒、礼物动画与飘屏分级
+   * 素材：正式图片放入 assets/gifts/direct/dNN.png、assets/gifts/firstpack/*.png；缺失时显示中性占位，不冒充正式素材。
+   * ===================================================================== */
+  const DIRECT_GIFTS = [ // [编号, 中文, English, 价值, 动画秒数(0 = 静态)]
+    [1, '啵一个', 'A Little Kiss', 1, 0], [2, '给你花花', 'Flowers for You', 10, 0], [3, '捏捏脸', 'Cheek Squish', 30, 0], [4, '晚安啦', 'Good Night', 50, 0],
+    [5, '超级喜欢', 'Super Like', 100, 0], [6, '粉丝卡', 'Fan Card', 100, 0], [7, '给你充电', 'Power Up', 300, 0], [8, '养你呀', "I've Got You", 500, 0],
+    [9, '心里有你', "You're in My Heart", 520, 0], [10, '幸运降临', 'Lucky Clover', 660, 0], [11, '鲜花使者', 'Flower Messenger', 1000, 0], [12, '永不分离', 'Never Apart', 1314, 0],
+    [13, '财运滚滚', 'Fortune Rolls In', 1888, 0], [14, '带你兜风', 'Joyride', 2500, 0], [15, '克兔小屋', "Ketu's Cottage", 2888, 0], [16, '专属陪伴', 'Just Us Two', 3344, 0],
+    [17, '克兔乐园', 'Ketu Land', 5000, 0],
+    [18, '心动气球', 'Heart Balloon', 5200, 3], [19, '生日蛋糕', 'Birthday Cake', 5200, 3], [20, '猫猫列车', 'Kitty Express', 10000, 5], [21, '偏偏喜欢你', 'Only You', 13140, 6],
+    [22, '奶油小镇', 'Cream Town', 15000, 6], [23, '好运派送员', 'Lucky Courier', 18880, 6], [24, '海底奇遇', 'Undersea Adventure', 20000, 6], [25, '花花世界', 'Blossom World', 25000, 6],
+    [26, '桃桃乐园', 'Peach Paradise', 28880, 6], [27, '四季有你', 'Four Seasons with You', 33440, 6], [28, '心动摩天轮', 'Ferris Wheel of Love', 52000, 6], [29, '星星邮局', 'Star Post Office', 68880, 7],
+    [30, '月亮船', 'Moon Boat', 99000, 7], [31, '极光之旅', 'Aurora Journey', 100000, 9], [32, '只为你心动', 'My Heart Beats for You', 131400, 9], [33, '云端城堡', 'Castle in the Clouds', 150000, 9],
+    [34, '喵星王国', 'Kingdom of Meow', 188880, 9], [35, '梦境巡游', 'Dream Parade', 200000, 10], [36, '岁岁年年', 'Year After Year', 334400, 10], [37, '星河漫游', 'Galaxy Voyage', 500000, 10],
+    [38, '浪漫婚礼', 'Romantic Wedding', 520000, 13], [39, '神奇魔法学院', 'Magic Academy', 666600, 13], [40, '万物为你盛开', 'All Blooms for You', 888800, 13],
+    [41, '克拉岛之梦·世纪婚礼', 'Carat Island Dream · Wedding of the Century', 1000000, 15]
+  ];
+  const FIRSTPACK_GIFTS = [ // 克拉初遇：仅首充获得，不在商城售卖
+    ['g_fp_ketu', '克兔迎新', "Ketu's Welcome", 500, 'FP30', 'fp_ketu'], ['g_fp_carao', '心动初遇', 'First Heartbeat', 1000, 'FP50', 'fp_carao'], ['g_fp_cara', '一见倾心', 'Love at First Sight', 2500, 'FP100', 'fp_cara']
+  ];
+  const giftCatOf = (n, price) => n <= 9 ? 'hot' : price < 5200 ? 'cheer' : price < 131400 ? 'effect' : 'luxury';
+  function makeDirectGift([n, zh, en, price, dur]) {
+    const nn = String(n).padStart(2, '0');
+    return { id: 'g_d' + nn, name: { zh, en }, price, cat: giftCatOf(n, price), art: 'asset:assets/gifts/direct/d' + nn + '.webp', kind: dur ? 'dynamic' : 'static',
+      anim: dur ? { dur, src: null, type: null } : null, sound: null, listed: true, broadcast: { mode: 'tiered' }, sort: n, series: 'direct', createdAt: now() };
+  }
+  /* 财富等级：Lv.0–100，按确认节点线性插值（整数，严格递增） */
+  const WEALTH_NODES = [[0, 0], [1, 100], [5, 1000], [10, 5000], [15, 15000], [20, 30000], [25, 60000], [30, 120000], [35, 200000], [40, 300000], [45, 500000], [50, 750000], [55, 1000000], [60, 1500000], [65, 2000000], [70, 3000000], [75, 4500000], [80, 6000000], [85, 9000000], [90, 12000000], [95, 18000000], [100, 30000000]];
+  const WEALTH_TABLE = (() => { const t = []; for (let i = 0; i < WEALTH_NODES.length - 1; i++) { const [a, va] = WEALTH_NODES[i], [b, vb] = WEALTH_NODES[i + 1]; for (let n = a; n < b; n++) t[n] = va + (vb - va) * (n - a) / (b - a); } t[100] = 30000000; return t; })();
+  /* 魅力等级（已确认）：Lv.0–100，累计收到礼物原价（不计自己送给自己），节点间线性插值 */
+  const CHARM_NODES = [[0, 0], [1, 200], [20, 50000], [40, 500000], [60, 2500000], [80, 10000000], [100, 50000000]];
+  const CHARM_TABLE = (() => { const t = []; for (let i = 0; i < CHARM_NODES.length - 1; i++) { const [a, va] = CHARM_NODES[i], [b, vb] = CHARM_NODES[i + 1]; for (let n = a; n < b; n++) t[n] = Math.round(va + (vb - va) * (n - a) / (b - a)); } t[100] = 50000000; return t; })();
+  const CHARM_TIERS = [['', '未升级', 'Unranked'], ['sakura', '初绽 · 樱粉', 'Bloom · Sakura Pink'], ['lilac', '心悦 · 薰紫', 'Delight · Lilac'], ['rose', '倾心 · 玫红', 'Devotion · Rose'], ['champagne', '璀璨 · 香槟金', 'Radiance · Champagne'], ['iris', '绝世 · 幻彩蓝', 'Peerless · Iris Blue']];
+  function charmValue(userId) { return S.ledger.filter(e => e.userId === userId && e.cat === 'gift_recv').reduce((a, e) => a + (e.meta.value || 0), 0); }
+  function charmOf(v) { v = v || 0; let lv = 0; while (lv < 100 && CHARM_TABLE[lv + 1] <= v) lv++; const next = lv < 100 ? CHARM_TABLE[lv + 1] : null; return { level: lv, next, need: next == null ? 0 : next - v, cur: CHARM_TABLE[lv], tier: lv === 0 ? 0 : Math.ceil(lv / 20), max: lv === 100, value: v }; }
+  const WEALTH_TIERS = [['', '未升级', 'Unranked'], ['emerald', '初阶 · 翠绿', 'Novice · Emerald'], ['ice', '进阶 · 冰蓝', 'Advanced · Ice Blue'], ['violet', '精英 · 梦紫', 'Elite · Dream Violet'], ['gold', '尊贵 · 耀金', 'Noble · Radiant Gold'], ['rose', '巅峰 · 星粉', 'Apex · Star Pink']];
+
+  /* 背包开盒：扣库存 → 抽奖 → 奖品进入背包；保留开启记录；幂等防重复 */
+  function openBox(userId, boxId, count, reqId) {
+    return tx(() => once(reqId, () => {
+      const g = S.gifts.find(x => x.id === boxId); if (!g || !g.box) fail('NOT_FOUND');
+      count = +count; const max = S.config.boxOpenMax || 99;
+      if (!isInt(count) || count < 1) fail('BAD_QTY'); if (count > max) fail('OPEN_MAX', max);
+      const bp = S.backpack[userId] = S.backpack[userId] || {}; if ((bp[boxId] || 0) < count) fail('NO_BACKPACK');
+      bp[boxId] -= count; const prizes = [];
+      for (let i = 0; i < count; i++) { const p = drawBox(g.box); bp[p.id] = (bp[p.id] || 0) + 1; prizes.push(p.id); }
+      const rec = { id: uid('BO'), userId, boxId, count, prizes, at: now() };
+      S.boxOpens = S.boxOpens || []; S.boxOpens.unshift(rec); if (S.boxOpens.length > 2000) S.boxOpens.length = 2000;
+      return rec;
+    }));
+  }
+  /* 飘屏分级：单次单款赠送总价值（多接收者合并方式待确认，默认按合计） */
+  function tierBroadcast(g, value, count) {
+    const c = S.config.giftBroadcast; const total = c.basis === 'perRecipient' ? value : value * count;
+    return total >= c.globalMin ? 'global' : total >= c.roomMin ? 'room' : null;
+  }
+
+  function migratePlayerV3() {
+    if (S.meta.playerV3) { // 素材改为 webp（本机已迁移的数据同步修正）
+      if (S.meta.playerV3b) return false;
+      S.gifts.forEach(g => { if (g.art && g.art.startsWith('asset:assets/gifts/') && g.art.endsWith('.png') && (g.series === 'direct' || g.series === 'firstpack')) g.art = g.art.slice(0, -4) + '.webp'; });
+      S.meta.playerV3b = true; return true;
+    }
+    S.meta.playerV3b = true;
+    DIRECT_GIFTS.forEach(d => { const g = makeDirectGift(d); if (!S.gifts.some(x => x.id === g.id)) S.gifts.push(g); });
+    FIRSTPACK_GIFTS.forEach(([id, zh, en, price, pack, file]) => { if (!S.gifts.some(x => x.id === id)) S.gifts.push({ id, name: { zh, en }, price, cat: 'pack', art: 'asset:assets/gifts/firstpack/' + file + '.webp', kind: 'static', anim: null, sound: null, listed: false, packOnly: true, series: 'firstpack', broadcast: { mode: 'tiered' }, createdAt: now() });
+      const p = S.config.firstPacks.find(x => x.id === pack); if (p) { p.giftId = id; p.giftQty = 1; } });
+    S.config.giftBroadcast = S.config.giftBroadcast || { roomMin: 10000, globalMin: 500000, basis: 'total', merge: true }; // 多接收者合并方式待确认
+    S.config.animMinPrice = S.config.animMinPrice || 5200;
+    S.config.boxOpenMax = S.config.boxOpenMax || 99; // 批量开启上限待确认
+    S.boxOpens = S.boxOpens || [];
+    S.meta.playerV3 = true;
+    return true;
+  }
+
+  /* =====================================================================
+   * 五大游戏（V1.0 第一阶段框架）：童话奇遇记 DWW / 星月奇遇 YYJ / 克兔挖萝卜 / 夺宝乐园 / 克拉欢乐机
+   * ⚠ 测试环境：使用独立「测试币币」（不可充值、不可兑现、与真实币币分开），游戏奖品进入独立的「游戏背包（测试）」。
+   * ⚠ 所有概率、奖池、档位标记为【测试参数，待确认】，可在 Admin 修改并留版本日志；不代表正式上线参数。
+   * ⚠ localStorage 原型：DWW 全服回合由时间推导（同一设备内一致），真正的全服同步、事务与防重复需后端。
+   * ===================================================================== */
+  const MYT = 8 * 3600000;
+  const mytDay = t => Math.floor((t + MYT) / DAY);
+  const GEPOCH = Date.UTC(2026, 0, 1) - MYT;
+  const CARROTS = [['c_normal', '普通橙萝卜', 'Orange Carrot', '#F28C38'], ['c_jade', '白玉萝卜', 'White Jade', '#EFE8D6'], ['c_emerald', '翡翠萝卜', 'Emerald', '#3FAE6A'], ['c_sakura', '樱花萝卜', 'Sakura', '#F7A8C4'], ['c_star', '星空萝卜', 'Starry', '#5B7FE0'], ['c_amethyst', '紫晶萝卜', 'Amethyst', '#9B6BE0'], ['c_gold', '黄金萝卜', 'Golden', '#E8B530'], ['c_diamond', '钻石萝卜', 'Diamond', '#BFE3FF'], ['c_rainbow', '七彩萝卜', 'Rainbow', '#FF9EC3']].map(([id, zh, en, color]) => ({ id, name: { zh, en }, color }));
+  const DWW_CHARS = [['red', '小红帽', 'Little Red', 'forest', 5, '#E0525A'], ['prince', '小王子', 'Little Prince', 'forest', 5, '#E8B530'], ['snow', '白雪公主', 'Snow White', 'forest', 5, '#5B7FE0'], ['jack', '杰克', 'Jack', 'forest', 5, '#3FAE6A'], ['cinder', '灰姑娘', 'Cinderella', 'dream', 10, '#8FC4F2'], ['rapunzel', '长发公主', 'Rapunzel', 'dream', 15, '#C79BE8'], ['mermaid', '美人鱼', 'Mermaid', 'dream', 25, '#4FC3C8'], ['fairy', '魔法仙子', 'Magic Fairy', 'dream', 45, '#FF9EC3']].map(([id, zh, en, series, mult, color]) => ({ id, name: { zh, en }, series, mult, color }));
+  const SLOT_SYMS = [['cara', '克拉', 'Cara', 'assets/stickers/cara_happy.png'], ['carao', '克拉男孩', 'Carao', 'assets/stickers/carao_happy.webp'], ['ketu', '克兔', 'Ketu', 'assets/stickers/ketu_happy.webp']].map(([id, zh, en, img]) => ({ id, name: { zh, en }, img }));
+  const TREASURE_GIFTS = [['g_tr_flower', '花间精灵', 'Flower Sprite', 5200], ['g_tr_ocean', '海洋之心', 'Heart of the Ocean', 10000], ['g_tr_forest', '森林秘境', 'Secret Forest', 20000], ['g_tr_dream', '甜梦仙境', 'Sweet Dreamland', 30000], ['g_tr_star', '星辰女神', 'Star Goddess', 50000], ['g_tr_moon', '月夜王子', 'Moonlight Prince', 80000], ['g_tr_phoenix', '凤凰之梦', 'Phoenix Dream', 100000], ['g_tr_isle', '永恒之岛', 'Eternal Isle', 200000]];
+  const YYJ_SYNTH = [['g_yyj_s1', '星星糖果屋', 'Star Candy House', 5200], ['g_yyj_s2', '月光精灵', 'Moonlight Sprite', 10000], ['g_yyj_s3', '星愿信笺', 'Star Wish Letter', 13140], ['g_yyj_s4', '月兔花园', 'Moon Bunny Garden', 16600], ['g_yyj_s5', '星辰八音盒', 'Star Music Box', 18800], ['g_yyj_s6', '星月之约', 'Star & Moon Promise', 33440], ['g_yyj_s7', '银河恋曲', 'Galaxy Love Song', 52000], ['g_yyj_s8', '永恒星月', 'Eternal Star & Moon', 99990]]; // 名称暂定，价值已确认
+  const trThreshold = v => Math.ceil(v * 1.05 / 100) * 100;
+  function defaultGameConfig() {
+    return { ver: 1, simStart: 1000000, broadcastMin: 5000,
+      dww: { open: false, roundSec: 35, betSec: 30, chips: [100, 1000, 10000], chipsPending: true, // 下注档位待确认
+        weights: { red: 1900, prince: 1900, snow: 1900, jack: 1900, cinder: 950, rapunzel: 630, mermaid: 380, fairy: 210 }, // 【测试参数】普通人物权重
+        special: { forest: 0.0005, dream: 0.0005, all: 0.00025 } }, // 【测试参数】特殊结果概率（文档暂定值）
+      yyj: { open: false, starPrice: 200, moonPrice: 500, qtys: [1, 10, 30],
+        starPool: [['g_d02', 3000], ['g_d03', 2400], ['g_d04', 1800], ['g_d05', 1200], ['g_d07', 700], ['g_d08', 450], ['g_d09', 300], ['g_d10', 150]], starNewSlots: 4, // 候选礼物 + 4 款新礼物待定
+        moonPool: [['g_d11', 2600], ['g_d12', 2000], ['g_d13', 1600], ['g_d14', 1200], ['g_d15', 900], ['g_d16', 700], ['g_d17', 500], ['g_d18', 300]], moonNewSlots: 4,
+        synth: { targets: YYJ_SYNTH.map(x => x[0]), k: 0.9, reuseProducts: false }, // 【测试公式】成功率 = min(1, k × 材料总价值 ÷ 目标价值)；合成产物能否再合成待确认
+        jackpot: { enabled: false, threshold: 0, total: 0 } }, // 全服大奖：释放门槛 / 数量待确认
+      carrot: { open: false, prices: { 1: 100, 10: 1000, 100: 10000 },
+        rewards: { c_normal: 20, c_jade: 50, c_emerald: 80, c_sakura: 120, c_star: 200, c_amethyst: 400, c_gold: 1000, c_diamond: 3000, c_rainbow: 8000 },
+        weights: { c_normal: 3600, c_jade: 2400, c_emerald: 1600, c_sakura: 1100, c_star: 700, c_amethyst: 380, c_gold: 160, c_diamond: 50, c_rainbow: 10 },
+        goldenWeights: { c_normal: 2600, c_jade: 2200, c_emerald: 1800, c_sakura: 1300, c_star: 900, c_amethyst: 600, c_gold: 400, c_diamond: 150, c_rainbow: 50 },
+        harvestPerDig: 1, decayPct: 10, chest: [[300, 60], [800, 25], [2000, 10], [6000, 4], [20000, 1]],
+        golden: { slots: ['00:00', '06:00', '12:00', '18:00'], minutes: 10 }, superHarvest: { enabled: true, chance: 0.002, mode: 'allNine' } },
+      treasure: { open: false, gemPrice: 100, luckyShare: 0.05,
+        normalTpl: [{ zh: '🎉 恭喜「{name}」成功夺得「{gift}」，价值{value}币币！', en: '🎉 Congrats {name} on winning "{gift}", worth {value} coins!' }],
+        luckyTpl: [{ zh: '🍀 离谱！「{name}」居然只用了{gems}颗克拉宝石，就抱走了价值{value}币币的「{gift}」！', en: '🍀 Unbelievable! {name} won "{gift}" worth {value} coins with just {gems} Carat Gem(s)!' }, { zh: '🐰 克兔都看傻了！「{name}」仅投入{gems}颗克拉宝石，就成功夺得价值{value}币币的「{gift}」！', en: '🐰 Ketu is stunned! {name} put in only {gems} Carat Gem(s) and won "{gift}" worth {value} coins!' }] },
+      slot: { open: false, bets: [100, 1000, 10000], mult: { three: 5, two: 0.5, none: 0 }, weights: { cara: 1, carao: 1, ketu: 1 } } // 【测试参数】符号权重，非正式概率
+    };
+  }
+  function ensureGames() {
+    if (S.games && S.games.v === 2) { if (!S.games.openInit) { ['dww', 'yyj', 'carrot', 'treasure', 'slot'].forEach(k => { S.games.cfg[k].open = false; }); S.games.openInit = true; } return S.games; } // 游戏默认不开放，由 Admin 开启
+    S.games = { v: 2, openInit: true, cfg: defaultGameConfig(), cfgLog: [], sim: {}, simLog: [], records: [], notices: [], bag: {},
+      dww: { bets: {}, settled: {}, results: {} }, yyj: { inv: {}, jackpot: { progress: 0, remain: 0, carry: 0 } },
+      carrot: { harvest: {}, chests: {} }, treasure: { gems: {}, gemLog: [], items: [], rounds: [], entries: [] } };
+    const t0 = now(); const G = S.games;
+    const addG = (id, zh, en, v, series) => { if (!S.gifts.some(g => g.id === id)) S.gifts.push({ id, name: { zh, en }, price: v, cat: 'game', art: 'asset:assets/games/' + series + '/' + id + '.webp', kind: 'static', listed: false, gameOnly: true, simOnly: true, series, createdAt: t0 }); };
+    TREASURE_GIFTS.forEach(([id, zh, en, v], i) => { addG(id, zh, en, v, 'treasure'); G.treasure.items.push({ id: 'TR' + (i + 1), giftId: id, value: v, startAt: t0 - DAY, endAt: t0 + 30 * DAY, status: 'on', createdAt: t0 }); });
+    YYJ_SYNTH.forEach(([id, zh, en, v]) => addG(id, zh, en, v, 'yyj'));
+    return G;
+  }
+  const gameCfg = () => ensureGames().cfg;
+  function simBal(u) { const G = ensureGames(); if (G.sim[u] == null) G.sim[u] = G.cfg.simStart; return G.sim[u]; }
+  function simPost(u, delta, kind, meta) { const G = ensureGames(); const before = simBal(u); if (before + delta < 0) fail('SIM_INSUFFICIENT'); G.sim[u] = before + delta; G.simLog.push({ id: uid('SL'), uid: u, delta, kind, meta: meta || {}, before, after: G.sim[u], at: now() }); if (G.simLog.length > 30000) G.simLog.splice(0, G.simLog.length - 30000); return { before, after: G.sim[u] }; }
+  function gameRecord(r) { const G = ensureGames(); const rec = Object.assign({ id: uid('GR'), at: now(), status: 'settled' }, r); G.records.push(rec); if (G.records.length > 50000) G.records.splice(0, G.records.length - 50000); return rec; }
+  function gameNotice(n) { const G = ensureGames(); G.notices.push(Object.assign({ id: uid('GN'), at: now() }, n)); if (G.notices.length > 300) G.notices.shift(); }
+  function gameBroadcast(u, game, label, value) { if (value < gameCfg().broadcastMin) return; S.broadcasts.push({ id: uid('BC'), scope: 'global', kind: 'game', game, from: u, label, total: value, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); }
+  function bagAdd(u, giftId, source, n) { const G = ensureGames(); const b = G.bag[u] = G.bag[u] || {}; const k = giftId + '|' + source; b[k] = (b[k] || 0) + n; }
+  function bagTake(u, key, n) { const b = (ensureGames().bag[u] || {}); if ((b[key] || 0) < n) fail('NO_BACKPACK'); b[key] -= n; if (!b[key]) delete b[key]; }
+  function pickW(w, r) { const ks = Object.keys(w); const sum = ks.reduce((s, k) => s + w[k], 0); let x = (r || rng)() * sum; for (const k of ks) { x -= w[k]; if (x < 0) return k; } return ks[ks.length - 1]; }
+  function seeded(n) { let a = (n * 2654435761 + 0x9E3779B9) >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const gameOpen = g => { if (!gameCfg()[g].open) fail('GAME_CLOSED'); };
+
+  /* ---------- 01 童话奇遇记：全服同一回合（30 秒下注 + 5 秒开奖） ---------- */
+  function dwwRound(t) { const c = gameCfg().dww; t = t == null ? now() : t; const L = c.roundSec * 1000; const no = Math.floor((t - GEPOCH) / L); const st = GEPOCH + no * L; return { no, startAt: st, betEndsAt: st + c.betSec * 1000, endsAt: st + L, phase: t < st + c.betSec * 1000 ? 'bet' : 'draw' }; }
+  function dwwResult(no) { // 回合结果由回合号确定性推导并在首次计算后固定（同设备全局一致；正式版由服务端产生并留存）
+    const G = ensureGames(); if (G.dww.results[no]) return G.dww.results[no]; const c = G.cfg.dww; const r = seeded(no); const x = r(); let res;
+    if (x < c.special.all) res = { type: 'all', win: DWW_CHARS.map(ch => ch.id) };
+    else if (x < c.special.all + c.special.forest) res = { type: 'forest', win: DWW_CHARS.filter(ch => ch.series === 'forest').map(ch => ch.id) };
+    else if (x < c.special.all + c.special.forest + c.special.dream) res = { type: 'dream', win: DWW_CHARS.filter(ch => ch.series === 'dream').map(ch => ch.id) };
+    else res = { type: 'single', win: [pickW(c.weights, r)] };
+    res.cfgVer = G.cfg.ver; if (no < dwwRound().no || dwwRound().phase === 'draw') G.dww.results[no] = res; return res;
+  }
+  function dwwBet(u, charId, amount, reqId) {
+    return tx(() => once(reqId, () => { gameOpen('dww'); const G = ensureGames(), c = G.cfg.dww; const rd = dwwRound(); if (rd.phase !== 'bet') fail('DWW_CLOSED');
+      if (!DWW_CHARS.some(x => x.id === charId)) fail('NOT_FOUND'); amount = +amount; if (!c.chips.includes(amount)) fail('BAD_QTY');
+      const bal = simPost(u, -amount, 'dww_bet', { round: rd.no, charId }); const bets = G.dww.bets[rd.no] = G.dww.bets[rd.no] || []; bets.push({ uid: u, charId, amount, at: now(), before: bal.before });
+      return { round: rd.no, bal: bal.after }; }));
+  }
+  function dwwSync() { // 结算所有已结束的回合（幂等：settled 标记防重复）
+    const G = ensureGames(); const cur = dwwRound(); let ch = false;
+    Object.keys(G.dww.bets).forEach(k => { const no = +k; if (G.dww.settled[no] || (no === cur.no)) return;
+      const res = dwwResult(no); G.dww.results[no] = res; const by = {};
+      G.dww.bets[no].forEach(b => { const o = by[b.uid] = by[b.uid] || { cost: 0, reward: 0, bets: [] }; o.cost += b.amount; o.bets.push({ charId: b.charId, amount: b.amount }); if (res.win.includes(b.charId)) o.reward += b.amount * DWW_CHARS.find(x => x.id === b.charId).mult; });
+      Object.keys(by).forEach(u => { const o = by[u]; const before = simBal(u) + 0; const p = o.reward ? simPost(u, o.reward, 'dww_reward', { round: no }) : { before, after: before };
+        gameRecord({ uid: u, game: 'dww', round: no, at: dwwRound(GEPOCH + (no + 1) * G.cfg.dww.roundSec * 1000 - 1).endsAt, cost: o.cost, used: o.bets, result: res, rewardType: 'coin', reward: o.reward, before: p.before, after: p.after, cfgVer: res.cfgVer });
+        if (o.reward) gameBroadcast(u, 'dww', { zh: '童话奇遇记', en: 'Fairy Tale Adventure' }, o.reward); });
+      G.dww.settled[no] = true; ch = true; });
+    return ch;
+  }
+  function dwwBoardDay(t) { const d = mytDay(t == null ? now() : t); const by = {}; ensureGames().records.filter(r => r.game === 'dww' && r.reward > 0 && mytDay(r.at) === d).forEach(r => { by[r.uid] = (by[r.uid] || 0) + r.reward; }); return Object.keys(by).map(u => ({ uid: u, reward: by[u] })).sort((a, b) => b.reward - a.reward).slice(0, 20); }
+  function dwwRoundTop(no) { return ensureGames().records.filter(r => r.game === 'dww' && r.round === no && r.reward > 0).sort((a, b) => b.reward - a.reward).slice(0, 3); }
+
+  /* ---------- 02 星月奇遇：星星 / 月亮（购买与使用分开）+ 心愿合成 ---------- */
+  function yyjBuy(u, kind, n, reqId) {
+    return tx(() => once(reqId, () => { gameOpen('yyj'); const G = ensureGames(), c = G.cfg.yyj; if (!['star', 'moon'].includes(kind) || !c.qtys.includes(+n)) fail('BAD_QTY'); n = +n;
+      const cost = n * (kind === 'star' ? c.starPrice : c.moonPrice); const p = simPost(u, -cost, 'yyj_buy', { kind, n });
+      const inv = G.yyj.inv[u] = G.yyj.inv[u] || { star: 0, moon: 0 }; inv[kind] += n;
+      gameRecord({ uid: u, game: 'yyj', kind: 'buy', cost, used: { [kind]: n }, rewardType: 'none', reward: 0, before: p.before, after: p.after }); return inv; }));
+  }
+  function yyjUse(u, kind, n, reqId) {
+    return tx(() => once(reqId, () => { gameOpen('yyj'); const G = ensureGames(), c = G.cfg.yyj; n = +n; if (!['star', 'moon'].includes(kind) || !isInt(n) || n < 1 || n > 30) fail('BAD_QTY');
+      const inv = G.yyj.inv[u] = G.yyj.inv[u] || { star: 0, moon: 0 }; if (inv[kind] < n) fail('NO_ITEM'); inv[kind] -= n;
+      const pool = {}; (kind === 'star' ? c.starPool : c.moonPool).forEach(([id, w]) => { pool[id] = w; }); const got = {};
+      for (let i = 0; i < n; i++) { const gid = pickW(pool); got[gid] = (got[gid] || 0) + 1; bagAdd(u, gid, 'yyj_' + kind, 1); const g = S.gifts.find(x => x.id === gid); gameBroadcast(u, 'yyj', g.name, g.price); }
+      G.yyj.jackpot.progress += n;
+      const value = Object.keys(got).reduce((s, k) => s + S.gifts.find(x => x.id === k).price * got[k], 0);
+      return gameRecord({ uid: u, game: 'yyj', kind: 'use', used: { [kind]: n }, gifts: got, rewardType: 'gift', reward: value, cost: 0 }); }));
+  }
+  const yyjSource = key => key.split('|')[1];
+  function yyjMaterials(u) { const c = gameCfg().yyj; const b = ensureGames().bag[u] || {}; return Object.keys(b).filter(k => ['yyj_star', 'yyj_moon'].concat(c.synth.reuseProducts ? ['yyj_synth'] : []).includes(yyjSource(k)) && b[k] > 0).map(k => ({ key: k, giftId: k.split('|')[0], source: yyjSource(k), qty: b[k], price: S.gifts.find(g => g.id === k.split('|')[0]).price })); }
+  function yyjProb(targetId, mats) { const c = gameCfg().yyj.synth; const t = S.gifts.find(g => g.id === targetId); const v = Object.keys(mats || {}).reduce((s, k) => s + S.gifts.find(g => g.id === k.split('|')[0]).price * mats[k], 0); return { value: v, p: t ? Math.min(1, c.k * v / t.price) : 0 }; }
+  function yyjSynth(u, targetId, mats, reqId) {
+    return tx(() => once(reqId, () => { gameOpen('yyj'); const c = gameCfg().yyj.synth; if (!c.targets.includes(targetId)) fail('NOT_FOUND');
+      const allowed = yyjMaterials(u).map(m => m.key); const ks = Object.keys(mats || {}).filter(k => mats[k] > 0); if (!ks.length) fail('NO_MATERIAL');
+      ks.forEach(k => { if (!allowed.includes(k) || !isInt(+mats[k])) fail('BAD_MATERIAL'); }); const { value, p } = yyjProb(targetId, mats);
+      ks.forEach(k => bagTake(u, k, +mats[k])); const ok = rng() < p; const t = S.gifts.find(g => g.id === targetId);
+      if (ok) { bagAdd(u, targetId, 'yyj_synth', 1); gameBroadcast(u, 'yyj', t.name, t.price); }
+      return gameRecord({ uid: u, game: 'yyj', kind: 'synth', target: targetId, used: Object.assign({}, mats), matValue: value, prob: p, success: ok, rewardType: ok ? 'gift' : 'none', reward: ok ? t.price : 0, gifts: ok ? { [targetId]: 1 } : {}, cost: 0 }); }));
+  }
+  function gameBagSend(u, to, key, n, reqId) { // 测试阶段：游戏奖品赠送仅转移物品，不产生币币入账、不计魅力（待确认）
+    return tx(() => once(reqId, () => { n = +n; if (!isInt(n) || n < 1) fail('BAD_QTY'); if (!S.users[to]) fail('NOT_FOUND'); bagTake(u, key, n); const gid = key.split('|')[0]; bagAdd(to, gid, to === u ? 'self' : 'gifted', n);
+      gameRecord({ uid: u, game: 'bag', kind: 'send', to, gifts: { [gid]: n }, rewardType: 'none', reward: 0, cost: 0 }); return true; }));
+  }
+
+  /* ---------- 03 克兔挖萝卜 ---------- */
+  function harvestOf(u) { const G = ensureGames(); const h = G.carrot.harvest[u] = G.carrot.harvest[u] || { pct: 0, day: mytDay(now()) }; const d = mytDay(now()); if (d > h.day) { h.pct = Math.max(0, h.pct - G.cfg.carrot.decayPct * (d - h.day)); h.day = d; } return h; }
+  function goldenState(t) { const c = gameCfg().carrot.golden; t = t == null ? now() : t; const local = (t + MYT) % DAY; const day0 = t - local;
+    for (const s of c.slots) { const [hh, mm] = s.split(':').map(Number); const a = (hh * 60 + mm) * 60000, b = a + c.minutes * 60000; if (local >= a && local < b) return { on: true, endsAt: day0 + b }; }
+    const n = c.slots.map(s => { const [hh, mm] = s.split(':').map(Number); let a = day0 + (hh * 60 + mm) * 60000; if (a <= t) a += DAY; return a; }).sort((x, y) => x - y); return { on: false, nextAt: n[0] }; }
+  function digCarrot(u, n, reqId) {
+    return tx(() => once(reqId, () => { gameOpen('carrot'); const G = ensureGames(), c = G.cfg.carrot; if (![1, 10, 100].includes(+n)) fail('BAD_QTY'); n = +n;
+      const p0 = simPost(u, -c.prices[n], 'carrot_dig', { n }); const gold = goldenState(); const w = gold.on ? c.goldenWeights : c.weights; const h = harvestOf(u);
+      const counts = {}; let total = 0, chests = 0, supers = 0;
+      for (let i = 0; i < n; i++) { const k = pickW(w); counts[k] = (counts[k] || 0) + 1; const v = c.rewards[k]; total += v; gameBroadcast(u, 'carrot', CARROTS.find(x => x.id === k).name, v);
+        if (c.superHarvest.enabled && rng() < c.superHarvest.chance) { const sv = CARROTS.reduce((s, x) => s + c.rewards[x.id], 0); supers++; total += sv; gameBroadcast(u, 'carrot', { zh: '超级萝卜大丰收', en: 'Super Harvest' }, sv); }
+        h.pct += c.harvestPerDig; while (h.pct >= 100) { h.pct -= 100; chests++; } }
+      if (chests) G.carrot.chests[u] = (G.carrot.chests[u] || 0) + chests; const p1 = simPost(u, total, 'carrot_reward', { n });
+      return gameRecord({ uid: u, game: 'carrot', kind: 'dig', n, cost: c.prices[n], gifts: counts, chests, supers, golden: gold.on, rewardType: 'coin', reward: total, before: p0.before, after: p1.after, cfgVer: G.cfg.ver }); }));
+  }
+  function openCarrotChest(u, reqId) {
+    return tx(() => once(reqId, () => { const G = ensureGames(); if (!(G.carrot.chests[u] > 0)) fail('NO_CHEST'); G.carrot.chests[u]--;
+      const w = {}; G.cfg.carrot.chest.forEach(([v, wt], i) => { w[i] = wt; }); const v = G.cfg.carrot.chest[+pickW(w)][0]; const p = simPost(u, v, 'carrot_chest');
+      gameBroadcast(u, 'carrot', { zh: '克兔藏宝箱', en: 'Ketu Treasure Chest' }, v);
+      return gameRecord({ uid: u, game: 'carrot', kind: 'chest', cost: 0, rewardType: 'coin', reward: v, before: p.before, after: p.after }); }));
+  }
+
+  /* ---------- 04 夺宝乐园 ---------- */
+  function buyGems(u, n, reqId) { return tx(() => once(reqId, () => { gameOpen('treasure'); const G = ensureGames(); n = +n; if (!isInt(n) || n < 1 || n > 100000) fail('BAD_QTY'); const p = simPost(u, -n * G.cfg.treasure.gemPrice, 'gem_buy', { n }); G.treasure.gems[u] = (G.treasure.gems[u] || 0) + n; G.treasure.gemLog.push({ id: uid('GX'), uid: u, n, cost: n * G.cfg.treasure.gemPrice, before: p.before, after: p.after, at: now() }); return G.treasure.gems[u]; })); }
+  function trSweep() { const G = ensureGames(); const t = now(); let ch = false; G.treasure.items.forEach(it => { if (it.status === 'on' && t >= it.endAt) { it.status = 'expired'; ch = true; G.treasure.rounds.filter(r => r.itemId === it.id && r.status === 'open').forEach(r => { r.status = 'expired'; r.endedAt = t; }); } }); return ch; }
+  const trOnShelf = it => it.status === 'on' && now() >= it.startAt && now() < it.endAt;
+  function trRound(it, create) { const G = ensureGames(); let r = G.treasure.rounds.find(x => x.itemId === it.id && x.status === 'open'); if (!r && create !== false && trOnShelf(it)) { r = { id: uid('RD'), itemId: it.id, no: G.treasure.rounds.filter(x => x.itemId === it.id).length + 1, need: trThreshold(it.value) / G.cfg.treasure.gemPrice, filled: 0, status: 'open', openedAt: now() }; G.treasure.rounds.push(r); } return r; }
+  function joinTreasure(u, itemId, gems, reqId) {
+    return tx(() => once(reqId, () => { gameOpen('treasure'); const G = ensureGames(); trSweep(); const it = G.treasure.items.find(x => x.id === itemId); if (!it || !trOnShelf(it)) fail('TREASURE_CLOSED');
+      gems = +gems; if (!isInt(gems) || gems < 1) fail('BAD_QTY'); if ((G.treasure.gems[u] || 0) < gems) fail('NO_GEMS');
+      const r = trRound(it); const put = Math.min(gems, r.need - r.filled); G.treasure.gems[u] -= put; r.filled += put; G.treasure.entries.push({ id: uid('TE'), roundId: r.id, itemId: it.id, uid: u, gems: put, at: now() });
+      let draw = null;
+      if (r.filled >= r.need) { const by = {}; G.treasure.entries.filter(e => e.roundId === r.id).forEach(e => { by[e.uid] = (by[e.uid] || 0) + e.gems; });
+        const win = pickW(by); const share = by[win] / r.need; const lucky = share <= G.cfg.treasure.luckyShare; Object.assign(r, { status: 'drawn', winner: win, winnerGems: by[win], share, lucky, drawnAt: now() });
+        const g = S.gifts.find(x => x.id === it.giftId); bagAdd(win, g.id, 'treasure', 1);
+        const tpl = (lucky ? G.cfg.treasure.luckyTpl : G.cfg.treasure.normalTpl); const tp = tpl[Math.floor(rng() * tpl.length)];
+        const fill = s => s.replace(/\{name\}/g, S.users[win].nickname).replace(/\{gift\}/g, '__G__').replace(/\{value\}/g, it.value.toLocaleString('en-US')).replace(/\{gems\}/g, by[win]);
+        gameNotice({ game: 'treasure', style: lucky ? 'lucky' : 'card', uid: win, giftId: g.id, value: it.value, gems: by[win], text: { zh: fill(tp.zh).replace('__G__', g.name.zh), en: fill(tp.en || tp.zh).replace('__G__', g.name.en) } });
+        Object.keys(by).forEach(pu => gameRecord({ uid: pu, game: 'treasure', round: r.id, roundNo: r.no, itemId: it.id, used: { gems: by[pu] }, cost: 0, rewardType: pu === win ? 'gift' : 'none', reward: pu === win ? it.value : 0, gifts: pu === win ? { [g.id]: 1 } : {}, win: pu === win }));
+        draw = { winner: win, lucky, giftId: g.id }; trRound(it); }
+      return { put, filled: r.filled, need: r.need, draw }; }));
+  }
+  function trCycle(t) { const i = Math.floor(((t == null ? now() : t) - GEPOCH) / (30 * DAY)); return { i, a: GEPOCH + i * 30 * DAY, b: GEPOCH + (i + 1) * 30 * DAY }; }
+  function trBoard() { const G = ensureGames(); const { a, b } = trCycle(); const by = {}; G.treasure.rounds.filter(r => r.status === 'drawn' && r.drawnAt >= a && r.drawnAt < b).forEach(r => { const it = G.treasure.items.find(x => x.id === r.itemId); const o = by[r.winner] = by[r.winner] || { uid: r.winner, sum: 0, gifts: {} }; o.sum += it.value; o.gifts[it.giftId] = (o.gifts[it.giftId] || 0) + 1; }); return Object.values(by).sort((x, y) => y.sum - x.sum).slice(0, 20); }
+
+  /* ---------- 05 克拉欢乐机 ---------- */
+  function slotSpin(u, bet, reqId) {
+    return tx(() => once(reqId, () => { gameOpen('slot'); const G = ensureGames(), c = G.cfg.slot; bet = +bet; if (!c.bets.includes(bet)) fail('BAD_QTY');
+      const p0 = simPost(u, -bet, 'slot_bet'); const reels = [pickW(c.weights), pickW(c.weights), pickW(c.weights)]; const uniq = new Set(reels).size;
+      const kind = uniq === 1 ? 'three' : uniq === 2 ? 'two' : 'none'; const reward = Math.floor(bet * c.mult[kind]); const p1 = reward ? simPost(u, reward, 'slot_reward') : p0;
+      if (kind === 'three') gameNotice({ game: 'slot', style: 'plain', uid: u, value: reward, text: { zh: `🎰 恭喜「${S.users[u].nickname}」在克拉欢乐机赢得${reward.toLocaleString('en-US')}币币！`, en: `🎰 Congrats ${S.users[u].nickname} on winning ${reward.toLocaleString('en-US')} coins on Carat Fun!` } });
+      return gameRecord({ uid: u, game: 'slot', cost: bet, result: { reels, kind }, rewardType: 'coin', reward, before: p0.before, after: p1.after, cfgVer: G.cfg.ver }); }));
+  }
+
+  /* ---------- Admin：配置（版本日志）、开关、夺宝礼物、测试模拟（不写入数据） ---------- */
+  function gameAdmin(actor, fn) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); return fn(ensureGames()); }); }
+  function setGameConfig(actor, game, obj, note) { return gameAdmin(actor, G => { if (!G.cfg[game] || !obj || typeof obj !== 'object') fail('BAD_CONFIG'); const before = JSON.stringify(G.cfg[game]); Object.keys(G.cfg[game]).forEach(k => { if (!(k in obj)) fail('BAD_CONFIG'); }); G.cfg[game] = JSON.parse(JSON.stringify(obj)); G.cfg.ver++; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before, after: JSON.stringify(obj), ver: G.cfg.ver, note: note || '', at: now() }); alog(actor, 'games', 'set_config', game, 'ok', { ver: G.cfg.ver, note }); return G.cfg.ver; }); }
+  function setGameOpen(actor, game, open) { return gameAdmin(actor, G => { G.cfg[game].open = !!open; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before: String(!open), after: String(!!open), ver: G.cfg.ver, note: open ? 'open' : 'pause', at: now() }); alog(actor, 'games', open ? 'open_game' : 'pause_game', game, 'ok'); return true; }); }
+  function saveTreasureItem(actor, d) { return gameAdmin(actor, G => { const v = +d.value; if (!isInt(v) || v < 100) fail('NOT_INTEGER'); if (!(d.endAt > d.startAt)) fail('BAD_TIME'); let it = d.id && G.treasure.items.find(x => x.id === d.id); let g;
+    if (!it) { const gid = 'g_tr_' + Date.now().toString(36); g = { id: gid, name: { zh: d.zh, en: d.en || d.zh }, price: v, cat: 'game', art: d.img ? 'img:' + d.img : 'asset:assets/games/treasure/' + gid + '.webp', kind: 'static', listed: false, gameOnly: true, simOnly: true, series: 'treasure', createdAt: now() }; S.gifts.push(g); it = { id: 'TR' + Date.now().toString(36), giftId: gid, createdAt: now() }; G.treasure.items.push(it); }
+    else { g = S.gifts.find(x => x.id === it.giftId); if (d.zh) g.name = { zh: d.zh, en: d.en || d.zh }; if (d.img) g.art = 'img:' + d.img; g.price = v; }
+    Object.assign(it, { value: v, startAt: d.startAt, endAt: d.endAt, status: d.status || 'on' }); alog(actor, 'games', 'save_treasure', it.id, 'ok', { value: v, threshold: trThreshold(v) }); return it.id; }); }
+  function setSim(actor, u, amount) { return gameAdmin(actor, G => { const d = amount - simBal(u); simPost(u, d, 'admin_set'); alog(actor, 'games', 'set_sim', u, 'ok', { after: amount }); return true; }); }
+  function simulateGame(game, n) { // 用独立随机源跑 n 次，只返回统计，不写入任何数据
+    const c = gameCfg()[game]; const out = {}; const add = k => { out[k] = (out[k] || 0) + 1; };
+    for (let i = 0; i < n; i++) {
+      if (game === 'dww') { const x = Math.random(); const sp = c.special; add(x < sp.all ? '★all' : x < sp.all + sp.forest ? '★forest' : x < sp.all + sp.forest + sp.dream ? '★dream' : pickW(c.weights, Math.random)); }
+      else if (game === 'carrot') add(pickW(c.weights, Math.random));
+      else if (game === 'slot') { const r = [0, 1, 2].map(() => pickW(c.weights, Math.random)); const u = new Set(r).size; add(u === 1 ? 'three' : u === 2 ? 'two' : 'none'); }
+      else if (game === 'yyj') { const w = {}; c.starPool.forEach(([k, v]) => { w[k] = v; }); add(pickW(w, Math.random)); }
+    }
+    return out;
+  }
+  function gameAudit() { // 测试：钱包与记录一致性、重复结算检查
+    const G = ensureGames(); const issues = []; const reqs = new Set(); G.records.forEach(r => { if (reqs.has(r.id)) issues.push('dup ' + r.id); reqs.add(r.id); });
+    Object.keys(G.dww.settled).forEach(no => { const n = G.records.filter(r => r.game === 'dww' && r.round === +no).length; const users = new Set((G.dww.bets[no] || []).map(b => b.uid)).size; if (n !== users) issues.push('dww round ' + no + ' records ' + n + ' vs users ' + users); });
+    Object.keys(G.sim).forEach(u => { const sum = G.simLog.filter(l => l.uid === u).reduce((s, l) => s + l.delta, 0); if (G.cfg.simStart + sum !== G.sim[u]) issues.push('sim mismatch ' + u); });
+    return issues;
+  }
+
+  function migrateIds() { // 旧的 6 位数用户 ID → 5 位数（保持原顺序、不重复）
+    if (S.meta.idsRand) return false; S.meta.idsRand = true; S.meta.ids5 = true;
+    const all = Object.values(S.users); all.forEach(u => { u.displayId = ''; }); all.forEach(u => { u.displayId = nextUserId(); }); return all.length > 0; // 全部重新随机分配
+  }
+  function migrateAll() { const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); return i5 || a || b || c; }
+  /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
+  function migrateAdminV2() {
+    if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
+      const y = Object.values(S.users).find(u => u.username === 'adminyue');
+      if (y && !S.meta.yuePw2 && y.pw === hashPw('yue123456')) { y.pw = hashPw('1234'); S.meta.yuePw2 = true; return true; }
+      return false;
+    }
+    S.meta.yuePw2 = true;
+    // 5.1 清理直送礼物与商城商品：仅停用（retired），保留对象供历史账单 / 送礼记录显示
+    S.gifts.forEach(g => { if (!g.box && !g.boxOnly) { g.retired = true; g.listed = false; } else if (g.listed == null) g.listed = true; });
+    S.mall.forEach(m => { m.retired = true; m.listed = false; });
+    // 兑换码：单一币币 → 奖励组合
+    S.redeemCodes.forEach(c => { if (!c.rewards) c.rewards = [{ type: 'coin', itemId: null, amount: c.coins, days: 0 }]; c.perUserOnce = true; });
+    S.config.rmAdjustEnabled = true; // 01：克拉金增加 / 扣除已确认
+    S.walletOps = S.walletOps || []; S.modLogs = S.modLogs || []; S.adminAccts = S.adminAccts || [];
+    // 08：管理员 = 用户账号 + 角色；建立 adminyue 为 Super Admin；停用旧的共用后台账号
+    let yue = Object.values(S.users).find(u => u.username === 'adminyue');
+    if (!yue) { yue = createUserRaw({ username: 'adminyue', password: '1234', nickname: 'Yue' }); yue.gender = 'F'; yue.birthday = { m: 1, d: 1 }; yue.profileDone = true; yue.online = false; yue.region = 'Kuala Lumpur'; yue.signature = 'Carat 克拉岛 · Super Admin'; }
+    if (!adminAcct(yue.id)) S.adminAccts.push({ uid: yue.id, roles: ['super'], perms: [], scope: { guildId: null, roomIds: [] }, status: 'active', addedBy: 'system', at: now() });
+    S.legacyAdmins = (S.admins || []).map(a => ({ username: a.username, role: a.role, disabledAt: now() })); S.admins = [];
+    S.meta.adminV2 = true;
+    return true;
+  }
+
+  /* ---------- 榜单与送礼记录 ---------- */
+  // 周期：hour 当前整点至今 / lasthour 上一个整点小时 / day 今天 0 点起 / week 本周一 0 点起 / month 本月 1 号起
+  function rankRange(period, t = now()) {
+    const d = new Date(t); const hour = new Date(d); hour.setMinutes(0, 0, 0); const day = new Date(d); day.setHours(0, 0, 0, 0);
+    if (period === 'hour') return [hour.getTime(), t + 1];
+    if (period === 'lasthour') return [hour.getTime() - 3600000, hour.getTime()];
+    if (period === 'day') return [day.getTime(), t + 1];
+    if (period === 'week') return [day.getTime() - ((day.getDay() + 6) % 7) * DAY, t + 1];
+    if (period === 'month') return [new Date(d.getFullYear(), d.getMonth(), 1).getTime(), t + 1];
+    return [0, t + 1];
+  }
+  // kind: wealth 财富榜（实际送出币币）/ charm 魅力榜（收到礼物价值）；roomId 为空 = 全站
+  function rankings(kind, period, roomId) {
+    const [a, b] = rankRange(period); const cat = kind === 'wealth' ? 'gift_send' : 'gift_recv'; const sum = {};
+    S.ledger.forEach(e => { if (e.cat !== cat || e.userId === 'PLATFORM' || e.at < a || e.at >= b) return; if (roomId && (e.meta || {}).roomId !== roomId) return;
+      const v = kind === 'wealth' ? -e.amount : (e.meta.value || 0); sum[e.userId] = (sum[e.userId] || 0) + v; });
+    return Object.entries(sum).filter(([, v]) => v > 0).map(([uid, value]) => ({ uid, value })).sort((x, y) => y.value - x.value);
+  }
+  // 房间最近 N 条送礼记录（来自永久账单，不受公屏 300 条上限影响）
+  function roomGiftLog(roomId, limit = 100) {
+    const out = []; for (let i = S.ledger.length - 1; i >= 0 && out.length < limit; i--) { const e = S.ledger[i]; if (e.cat === 'gift_send' && (e.meta || {}).roomId === roomId) out.push(e); }
+    return out;
+  }
+
+  /* ---------- stats ---------- */
+  function sumCat(cat, wallet) { return S.ledger.filter(e => e.cat === cat && e.userId !== 'PLATFORM' && (!wallet || e.wallet === wallet)).reduce((s, e) => s + e.amount, 0); }
+  function anomalies() { // 异常交易示例规则（待确认阈值）
+    return S.ledger.filter(e => e.userId !== 'PLATFORM' && ((e.wallet === 'coin' && Math.abs(e.amount) >= 50000) || e.cat === 'admin_adjust' || e.cat === 'reversal'));
+  }
+
+  G.CaratStore = {
+    get S() { return S; }, load, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
+    setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
+    register, login, findUser, completeProfile, updateProfile,
+    recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
+    redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
+    guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,
+    applyGuildCreate, applyGuildJoin, reviewGuildJoin, requestGuildExit, reviewGuildExit, processAutoExits, setGuildRole, removeMember, weekTaskProgress, claimTask,
+    isFollowing, isFriend, toggleFollow, toggleBlock, togglePinUser, pushNotif, pushPopup, getOrCreateDm, sendDm, convMeta, setConv, deleteConvs,
+    postMoment, deleteMoment, reactMoment, commentMoment, report, logMomentView, logProfileVisit, grantBadge,
+    rankRange, rankings, roomGiftLog,
+    PERM_GROUPS, SUPER_ONLY, SUPER_ONLY_META, ROLES, ALL_PERMS, PENDING_PERMS, REWARD_TYPES, adminAcct, isSuper, hasPerm, permsFromRoles, alog, adminLogin, saveAdmin, setAdminStatus,
+    walletOp, takedownMoment, dismissReport, reviewRoomApp, createOfficialRoom, setRoomStatus, canAdminRoom, adminSetRoomAdmin, assignRoomToGuild, dissolveGuild, updateGuildProfile,
+    saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
+    heartOf, clearHeart, roomStep, setFanMedalName,
+    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
+    dwwRound, dwwResult, dwwBet, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
+    CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
+    openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,
+    adminTx, setUserStatus, resetUserPw, deleteUserPw, reviewGuildApp, guildRemoveMember, privacyLog,
+    STICKERS, roomSticker, drawBox, setRng(fn) { rng = fn || Math.random; },
+    roomRole, roomSend, seatAction, setRoomAdmin, applyRoom, enterRoom, sumCat, anomalies, payReward
+  };
+})(typeof window !== 'undefined' ? window : globalThis);

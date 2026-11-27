@@ -1,0 +1,394 @@
+/* 运行：node tests/acceptance.test.js  —— 验证 PDF §04 / §06 的核心业务规则 */
+global.CARAT_DEMO = true;
+require('../assets/js/store.js');
+const C = globalThis.CaratStore;
+let pass = 0, failN = 0;
+const ok = (name, cond, info) => { if (cond) { pass++; console.log('  ✔ ' + name); } else { failN++; console.log('  ✘ ' + name, info !== undefined ? JSON.stringify(info) : ''); } };
+const throws = (fn, code) => { try { fn(); return false; } catch (e) { return e.code === code || e.message; } };
+
+C.reset();
+const uid = C.register({ username: 'qa_user', password: '123456', nickname: 'QA' });
+const peer = C.register({ username: 'qa_peer', password: '123456', nickname: 'Peer' });
+const u = () => C.S.users[uid];
+// 直送礼物已按 Admin 指令 5.1 清理；测试改用 Super Admin 在后台新建并上架的测试礼物
+const SUPER = C.findUser('adminyue').id;
+const mkGift = (zh, price) => { const id = C.saveGift(SUPER, { zh, price, art: 'img:assets/gifts/sweet/fx_heart.png' }); C.setGiftListed(SUPER, id, true); return id; };
+const G500 = mkGift('测试礼物500', 500), G800 = mkGift('测试礼物800', 800), G50000 = mkGift('测试礼物50000', 50000), G1200 = mkGift('测试礼物1200', 1200);
+
+console.log('§04 双钱包');
+ok('新用户 RM150.00 / 0 币币', u().rmCents === 15000 && u().coins === 0, [u().rmCents, u().coins]);
+C.rechargePack(uid, 'FP30', 'r1');
+ok('RM30 配套后 RM123 / 9500', u().rmCents === 12300 && u().coins === 9500, [u().rmCents, u().coins]);
+ok('背包获得首充礼物', (C.S.backpack[uid] || {}).g_fp_ketu === 1);
+ok('同一配套不可重复', throws(() => C.rechargePack(uid, 'FP30', 'r2'), 'PACK_USED') === true);
+const dup = C.rechargePack(uid, 'FP30', 'r1');
+ok('同一请求 ID 幂等（不重复扣款）', dup.duplicate === true && u().rmCents === 12300);
+C.withdraw(uid, 600, 'w1');
+ok('提现 600 币币后 RM124 / 8900（汇率 600 = RM1）', u().rmCents === 12400 && u().coins === 8900, [u().rmCents, u().coins]);
+ok('提现非 600 倍数被拒（舍入规则待确认）', throws(() => C.withdraw(uid, 750, 'w2'), 'WITHDRAW_STEP') === true);
+const peerBefore = C.S.users[peer].coins, platBefore = C.S.platform.coins;
+// 1000 币币礼物：wand 300 ×… 用 g_heart 500 ×2
+C.sendGift(uid, peer, G500, 2, null, 'g1');
+ok('送 1000：发送者 −1000', u().coins === 7900, u().coins);
+ok('送 1000：接收者 +700', C.S.users[peer].coins - peerBefore === 700);
+ok('送 1000：平台 +300', C.S.platform.coins - platBefore === 300);
+ok('等级只计送礼：giftSpent = 1000', u().giftSpent === 1000);
+ok('余额不足拒绝且不产生负数', throws(() => C.sendGift(uid, peer, G50000, 1, null, 'g2'), 'INSUFFICIENT_COINS') === true && u().coins === 7900);
+ok('RM 余额不足拒绝', throws(() => C.recharge(uid, 99999999, null, 'r9'), 'INSUFFICIENT_RM') === true);
+C.recharge(uid, 1000, null, 'r3');
+ok('自定义充值 RM10 = 3000 币币', u().coins === 10900 && u().rmCents === 11400);
+const sums = C.S.ledger.filter(e => e.userId === uid);
+ok('账单每笔有唯一 ID', new Set(sums.map(e => e.id)).size === sums.length);
+
+console.log('§04 兑换码');
+const S = C.S;
+S.redeemCodes.push({ code: 'QA2', coins: 100, maxClaims: 2, perUserOnce: true, expiresAt: null, active: true, exclusive: [], claims: [] }); C.save();
+const third = C.register({ username: 'qa_third', password: '123456' });
+C.redeem(uid, 'QA2', 'c1'); C.redeem(peer, 'qa2', 'c2');
+ok('每账号每码一次', throws(() => C.redeem(uid, 'QA2', 'c3'), 'CODE_CLAIMED') === true);
+ok('领取人数不超上限', throws(() => C.redeem(third, 'QA2', 'c4'), 'CODE_SOLD_OUT') === true && C.S.redeemCodes.find(c => c.code === 'QA2').claims.length === 2);
+
+console.log('§03 商城计时');
+const FRAME = C.saveMallItem(SUPER, { zh: '测试头像框', cat: 'frame', prices: { d7: 800 }, img: 'assets/gifts/sweet/fx_ring.png', listed: true });
+C.buyMall(uid, FRAME, 'd7', 'm1');
+const inst = () => C.S.inventory[uid][0];
+ok('未装备不计时', C.remainingOf(inst()) === 7 * C.DAY);
+C.equip(uid, inst().instId);
+C.setTimeOffset(2 * C.DAY);
+ok('装备 2 天后剩余 5 天', Math.abs(C.remainingOf(inst()) - 5 * C.DAY) < 5000);
+C.unequip(uid, inst().instId);
+C.setTimeOffset(4 * C.DAY);
+ok('卸下后暂停计时', Math.abs(C.remainingOf(inst()) - 5 * C.DAY) < 5000);
+C.equip(uid, inst().instId); C.setTimeOffset(10 * C.DAY); C.sweepExpired(uid); C.save();
+ok('到期自动失效', C.isExpired(inst()) && !inst().equipped);
+C.setTimeOffset(0);
+
+console.log('§04 冲正');
+const giftTx = C.S.ledger.find(e => e.userId === uid && e.cat === 'gift_send').txId;
+const before = [u().coins, C.S.users[peer].coins];
+C.reverse('admin', giftTx, 'QA test', 'rv1');
+ok('冲正恢复双方余额', u().coins === before[0] + 1000 && C.S.users[peer].coins === before[1] - 700);
+ok('账单只追加（原分录仍在）', C.S.ledger.some(e => e.txId === giftTx));
+ok('不可重复冲正', throws(() => C.reverse('admin', giftTx, 'x', 'rv2'), 'ALREADY_REVERSED') === true);
+
+console.log('§05 公会');
+const aina = C.findUser('aina').id, han = C.findUser('han').id;
+const app = C.S.guildJoinApps.find(a => a.uid === han && a.status === 'pending');
+C.reviewGuildJoin(aina, app.id, true);
+ok('公会审核加入', C.guildOf(han) && C.guildOf(han).id === 'G1');
+ok('每人仅一个公会', throws(() => C.applyGuildJoin(han, 'G2', ''), 'ALREADY_IN_GUILD') === true);
+C.requestGuildExit(han, 'bye');
+const ex = C.S.guildExits.find(x => x.uid === han && x.status === 'pending');
+C.reviewGuildExit(aina, ex.id, 'defer');
+C.setTimeOffset(3 * C.DAY + 1000); C.processAutoExits();
+ok('暂缓 3 天后自动批准（待确认）', !C.guildOf(han));
+C.setTimeOffset(0);
+
+console.log('送礼：送自己 / 一次送多人');
+{
+  const a = C.register({ username: 'qa_multi', password: '123456' }), b1 = peer, b2 = third;
+  C.recharge(a, 1000, null, 'm_r1'); // 3000 币币
+  const ua = () => C.S.users[a].coins, plat0 = C.S.platform.coins;
+  C.sendGift(a, a, G500, 2, null, 'm_self');
+  ok('可以送给自己：扣 1000、自己入账 700，净 −300', ua() === 2700, ua());
+  ok('送给自己：平台 +300', C.S.platform.coins - plat0 === 300);
+  ok('送给自己计入财富等级（已确认）', C.S.users[a].giftSpent === 1000);
+  ok('送给自己计入 VIP 消费（已确认）', C.vipSpend(a) === 1000);
+  const p1 = C.S.users[b1].coins, p2 = C.S.users[b2].coins, plat1 = C.S.platform.coins;
+  const r = C.sendGift(a, [b1, b2], G500, 1, null, 'm_multi');
+  ok('一次送 2 人：送礼者 −1000', ua() === 1700, ua());
+  ok('一次送 2 人：每人 +350', C.S.users[b1].coins - p1 === 350 && C.S.users[b2].coins - p2 === 350);
+  ok('一次送 2 人：平台 +300', C.S.platform.coins - plat1 === 300);
+  ok('多人送礼共用一个交易号', C.S.ledger.filter(e => e.txId === r.txId && e.cat === 'gift_send').length === 2);
+  const before = [ua(), C.S.users[b1].coins, C.S.users[b2].coins];
+  ok('余额不足以送全部人时整体拒绝', throws(() => C.sendGift(a, [b1, b2, a], G1200, 1, null, 'm_fail'), 'INSUFFICIENT_COINS') === true);
+  ok('拒绝后任何人余额都不变（原子）', ua() === before[0] && C.S.users[b1].coins === before[1] && C.S.users[b2].coins === before[2]);
+}
+
+console.log('盲盒「甜趣日常」');
+{
+  const a = C.register({ username: 'qa_box', password: '123456' }), b = peer;
+  C.recharge(a, 2000, null, 'bx_r'); // 6000 币币
+  const setPick = pct => C.setRng(() => pct / 100); // 累计概率位置：0~30 小兔赖着你、30~50 草莓糖 … 99~100 甜蜜童话
+  const snap = () => [C.S.users[a].coins, C.S.users[b].coins, C.S.platform.coins, C.S.users[a].giftSpent];
+  let s0 = snap(); setPick(10); const r1 = C.sendGift(a, b, 'g_box_sweet', 1, null, 'bx1'); let s1 = snap();
+  ok('开出「小兔赖着你」(0)：送礼者 −100、收礼方 +0、平台 +100', r1.draws[0].prize === 'g_sw_cuddle' && s1[0] - s0[0] === -100 && s1[1] - s0[1] === 0 && s1[2] - s0[2] === 100);
+  ok('「小兔赖着你」挂在收礼人头像 60 秒', C.S.pendants[b] && C.S.pendants[b].until - C.now() > 55000);
+  ok('盲盒按盒价 100 计入财富等级', s1[3] - s0[3] === 100);
+  s0 = snap(); setPick(97); const r2 = C.sendGift(a, b, 'g_box_sweet', 1, null, 'bx2'); s1 = snap();
+  ok('开出「兔兔爱你」(520)：收礼方 +364、平台 −264（平台承担）', r2.draws[0].prize === 'g_sw_love' && s1[1] - s0[1] === 364 && s1[2] - s0[2] === -264);
+  const bc0 = C.S.broadcasts.length; setPick(99.5); const r3 = C.sendGift(a, b, 'g_box_sweet', 1, null, 'bx3');
+  ok('开出「甜蜜童话」(1314) 触发全站飘屏', r3.draws[0].prize === 'g_sw_carriage' && C.S.broadcasts.length === bc0 + 1);
+  ok('收礼历史记录开出的礼物与价值', C.S.ledger.some(e => e.txId === r3.txId && e.cat === 'gift_recv' && e.meta.giftId === 'g_sw_carriage' && e.meta.value === 1314 && e.meta.box === 'g_box_sweet'));
+  C.setRng(); const r4 = C.sendGift(a, [a, b], 'g_box_sweet', 3, null, 'bx4');
+  ok('一次送 2 人 × 3 盒 = 独立开 6 次', r4.draws.length === 6);
+  ok('开盒礼物不能直接送', throws(() => C.sendGift(a, b, 'g_sw_carriage', 1, null, 'bx5'), 'BOX_ONLY') === true);
+  const cnt = {}; for (let i = 0; i < 100000; i++) { const p = C.drawBox('sweet').id; cnt[p] = (cnt[p] || 0) + 1; }
+  const exp = { g_sw_cuddle: 30, g_sw_strawberry: 20, g_sw_milktea: 15, g_sw_pudding: 12, g_sw_popper: 10, g_sw_rich: 8, g_sw_love: 4, g_sw_carriage: 1 };
+  ok('10 万次开盒概率与设定一致（误差 < 0.6%）', Object.keys(exp).every(k => Math.abs(cnt[k] / 1000 - exp[k]) < 0.6), Object.fromEntries(Object.entries(cnt).map(([k, v]) => [k, v / 1000])));
+}
+
+console.log('榜单与送礼记录');
+{
+  const a = C.register({ username: 'qa_rank', password: '123456' }), b = C.register({ username: 'qa_rank2', password: '123456' });
+  C.recharge(a, 3000, null, 'rk_r'); // 9000 币币
+  C.sendGift(a, b, G800, 2, 'R3', 'rk1');        // 1600
+  C.sendGift(a, a, G500, 1, 'R3', 'rk2');        // 500 送自己
+  const w = C.rankings('wealth', 'hour', 'R3'), ch = C.rankings('charm', 'hour', 'R3');
+  ok('财富榜（本小时·本房间）= 实际送出 2100', (w.find(x => x.uid === a) || {}).value === 2100);
+  ok('魅力榜（本小时·本房间）= 收到礼物价值', (ch.find(x => x.uid === b) || {}).value === 1600 && (ch.find(x => x.uid === a) || {}).value === 500);
+  ok('榜单从高到低排序', w.every((x, i) => i === 0 || w[i - 1].value >= x.value));
+  ok('上小时榜不含本小时数据', !C.rankings('wealth', 'lasthour', 'R3').some(x => x.uid === a));
+  ok('全站周榜包含本房间数据', C.rankings('wealth', 'week').some(x => x.uid === a && x.value >= 2100));
+  ok('其他房间不计入本房间榜', !C.rankings('wealth', 'hour', 'R1').some(x => x.uid === a));
+  const log = C.roomGiftLog('R3', 100);
+  ok('房间送礼记录最新在前、最多 100 条', log.length <= 100 && log[0].meta.giftId === G500 && log[1].meta.giftId === G800);
+}
+
+console.log('Admin 修改指令（本轮）');
+{
+  const S2 = new Proxy({}, { get: (_, k) => C.S[k] }); const get = n => C.findUser(n).id;
+  const kyo = get('kyo'), han = get('han'), aina = get('aina'), zz = get('zhuzhu');
+  ok('adminyue 为 Super Admin，旧共用后台账号已停用', C.isSuper(SUPER) && C.findUser('adminyue').username === 'adminyue' && (S2.admins || []).length === 0);
+  // 01 钱包
+  const c0 = S2.users[han].coins, r0 = S2.users[han].rmCents;
+  C.walletOp(SUPER, han, 'coin', 'add', 1000, '', 'w_a1'); C.walletOp(SUPER, han, 'rm', 'add', 500, '', 'w_a2');
+  C.walletOp(SUPER, han, 'coin', 'deduct', 300, '', 'w_a3'); C.walletOp(SUPER, han, 'rm', 'deduct', 100, '', 'w_a4');
+  ok('01 增加 / 扣除币币与克拉金', S2.users[han].coins === c0 + 700 && S2.users[han].rmCents === r0 + 400);
+  ok('01 手动发放计入正式充值流水', S2.ledger.filter(e => e.userId === han && e.cat === 'recharge' && e.meta.manual).length === 2);
+  const op = S2.walletOps[0];
+  ok('01 操作记录含管理员 / 对象 / 钱包 / 类型 / 金额 / 前后余额', op.admin === SUPER && op.userId === han && op.wallet === 'rm' && op.op === 'deduct' && op.amount === 100 && op.after === op.before - 100);
+  ok('01 不可扣成负数', throws(() => C.walletOp(SUPER, han, 'coin', 'deduct', 99999999, '', 'w_a5'), 'INSUFFICIENT_COINS') === true);
+  C.saveAdmin(SUPER, kyo, ['recharge']);
+  C.walletOp(kyo, han, 'coin', 'recharge', 600, '', 'w_r1');
+  ok('08.5 代充管理员可以代充', S2.walletOps[0].admin === kyo && S2.walletOps[0].op === 'recharge');
+  ok('08.5 代充管理员默认不能扣除 / 任意增加', throws(() => C.walletOp(kyo, han, 'coin', 'deduct', 1, '', 'w_r2'), 'NO_PERMISSION') === true && throws(() => C.walletOp(kyo, han, 'coin', 'add', 1, '', 'w_r3'), 'NO_PERMISSION') === true && throws(() => C.walletOp(kyo, han, 'rm', 'add', 1, '', 'w_r4'), 'NO_PERMISSION') === true);
+  // 02 内容审核
+  const mHao = S2.moments.find(m => m.author === get('haoran') && m.status === 'ok');
+  C.takedownMoment(SUPER, mHao.id);
+  ok('02 下架无需原因、自动通知发布者、举报转为已处理', S2.moments.find(m => m.id === mHao.id).status === 'removed' && (S2.notifications[mHao.author] || [])[0].type === 'takedown' && S2.reports.every(r => r.targetId !== mHao.id || r.status === 'resolved'));
+  const mFree = S2.moments.find(m => m.status === 'ok' && !S2.reports.some(r => r.targetId === m.id));
+  C.takedownMoment(SUPER, mFree.id);
+  ok('02 无举报也可主动下架并留记录', S2.moments.find(m => m.id === mFree.id).status === 'removed' && S2.modLogs[0].proactive === true && S2.modLogs[0].admin === SUPER);
+  C.report(han, 'user', zz, 'spam', ''); const rp = S2.reports[S2.reports.length - 1]; C.dismissReport(SUPER, rp.id);
+  { const x = S2.reports.find(q => q.id === rp.id); ok('02 驳回举报无需原因并记录处理人 / 时间 / 结果', x.status === 'dismissed' && x.handledBy === SUPER && x.handledAt && x.result === 'dismissed'); }
+  // 03 房间
+  C.applyRoom(han, '测试厅A', ''); const ap1 = S2.roomApps[S2.roomApps.length - 1];
+  const newRid = C.reviewRoomApp(SUPER, ap1.id, true);
+  ok('03 批准开厅无需原因并通知申请人', S2.roomApps.find(x => x.id === ap1.id).status === 'approved' && S2.rooms.some(r => r.id === newRid) && (S2.notifications[han] || [])[0].type === 'system');
+  C.applyRoom(han, '测试厅B', ''); const ap2 = S2.roomApps[S2.roomApps.length - 1];
+  ok('03 拒绝开厅必须填写原因', throws(() => C.reviewRoomApp(SUPER, ap2.id, false, ''), 'REASON_REQUIRED') === true);
+  C.reviewRoomApp(SUPER, ap2.id, false, '名称重复');
+  ok('03 拒绝通知包含原因', JSON.stringify((S2.notifications[han] || [])[0].text).includes('名称重复'));
+  ok('03 关厅必须填写原因', throws(() => C.setRoomStatus(SUPER, newRid, false, ''), 'REASON_REQUIRED') === true);
+  C.setRoomStatus(SUPER, newRid, false, '测试关厅');
+  ok('03 关厅后通知房间负责人', S2.rooms.find(r => r.id === newRid).status === 'closed' && JSON.stringify((S2.notifications[han] || [])[0].text).includes('测试关厅'));
+  ok('03/04 Super Admin 不能关闭公会旗下房间', throws(() => C.setRoomStatus(SUPER, 'R1', false, 'x'), 'GUILD_ROOM') === true);
+  ok('03/04 Super Admin 不能任免公会房间管理员', throws(() => C.adminSetRoomAdmin(SUPER, 'R1', han, true), 'GUILD_ROOM') === true);
+  C.adminSetRoomAdmin(SUPER, newRid, zz, true);
+  ok('03 Super Admin 可任免官方房间管理员', S2.rooms.find(r => r.id === newRid).admins.includes(zz));
+  // 04 公会隔离
+  const jHan = (C.applyGuildJoin(zz === zz ? get('tingting') : zz, 'G1', ''), S2.guildJoinApps[S2.guildJoinApps.length - 1]);
+  ok('04 Super Admin 不能审批公会入会', throws(() => C.reviewGuildJoin(SUPER, jHan.id, true), 'NO_PERMISSION') === true);
+  C.saveAdmin(SUPER, aina, ['guild_leader']);
+  ok('04 公会长角色自动限定在所属公会', C.adminAcct(aina).scope.guildId === 'G1');
+  C.adminSetRoomAdmin(aina, 'R1', han, true);
+  ok('04 公会长可任免本公会房间管理员', S2.rooms.find(r => r.id === 'R1').admins.includes(han));
+  ok('04 公会长不能管理其他公会房间', throws(() => C.adminSetRoomAdmin(aina, 'R3', han, true), 'GUILD_ROOM') === true);
+  C.reviewGuildJoin(aina, jHan.id, true);
+  ok('04 公会长可审批本公会入会', S2.guildJoinApps.find(x => x.id === jHan.id).status === 'approved');
+  ok('04 解散公会必须填写原因', throws(() => C.dissolveGuild(SUPER, 'G2', ''), 'REASON_REQUIRED') === true);
+  ok('04 公会长无权解散公会', throws(() => C.dissolveGuild(aina, 'G1', 'x'), 'NO_PERMISSION') === true);
+  C.dissolveGuild(SUPER, 'G2', '测试解散');
+  const g2 = S2.guilds.find(g => g.id === 'G2');
+  ok('04 解散保留原因 / 操作人 / 时间，成员与房间记录不删除', g2.status === 'dissolved' && g2.dissolveReason === '测试解散' && g2.dissolvedBy === SUPER && g2.members.length > 0 && S2.rooms.some(r => r.guildId === 'G2'));
+  // 05 礼物与商城
+  ok('05 直送礼物与商城商品已清理（停用保留历史）', S2.gifts.filter(g => !g.box && !g.boxOnly && !g.series && !String(g.name.zh).startsWith('测试')).every(g => g.retired && !g.listed) && S2.mall.filter(m => !m.name.zh.startsWith('测试')).every(m => m.retired));
+  ok('05 已清理礼物不能直送', throws(() => C.sendGift(aina, kyo, 'g_castle', 1, null, 'gx1'), 'GIFT_UNAVAILABLE') === true);
+  ok('05 历史送礼账单仍完整可读', S2.ledger.some(e => e.cat === 'gift_send' && e.meta.giftId === 'g_castle') && !!S2.gifts.find(g => g.id === 'g_castle'));
+  C.setRng(() => .05); const bx = C.sendGift(aina, kyo, 'g_box_sweet', 1, 'R1', 'gx2'); C.setRng();
+  ok('05 清理后盲盒仍正常运行', bx.draws.length === 1 && bx.draws[0].prize === 'g_sw_cuddle');
+  ok('05 盲盒及盲盒礼物不可在后台修改', throws(() => C.saveGift(SUPER, { id: 'g_box_sweet', zh: 'x', price: 1 }), 'BOX_LOCKED') === true);
+  // 06 兑换码
+  const code = C.createCode(SUPER, { code: 'MULTI1', maxClaims: 2, days: 0, rewards: [{ type: 'coin', amount: 1000 }, { type: 'rm', amount: 1000 }, { type: 'gift', itemId: G500, amount: 1 }, { type: 'frame', itemId: FRAME, days: 7 }, { type: 'badge', itemId: 'b_vip' }] });
+  ok('06 原因选填、有效期 0 为永久', !!code && S2.redeemCodes.find(c => c.code === 'MULTI1').expiresAt === null);
+  ok('06 未完成模块（VIP / 房间背景）不能作为奖励', throws(() => C.createCode(SUPER, { code: 'VIPX', maxClaims: 1, rewards: [{ type: 'vip', amount: 1 }] }), 'REWARD_UNAVAILABLE') === true);
+  const t1 = C.register({ username: 'qa_code1', password: '123456' }), t2 = C.register({ username: 'qa_code2', password: '123456' }), t3 = C.register({ username: 'qa_code3', password: '123456' });
+  const before1 = [S2.users[t1].coins, S2.users[t1].rmCents];
+  C.redeem(t1, 'multi1', 'cd1');
+  ok('06 多奖励同时到账（币币 / 克拉金 / 礼物背包 / 头像框 / 徽章）', S2.users[t1].coins === before1[0] + 1000 && S2.users[t1].rmCents === before1[1] + 1000 && (S2.backpack[t1] || {})[G500] === 1 && (S2.inventory[t1] || []).some(i => i.itemId === FRAME) && (S2.userBadges[t1] || []).some(b => b.id === 'b_vip'));
+  ok('06 兑换礼物不计入收礼流水', !S2.ledger.some(e => e.userId === t1 && e.cat === 'gift_recv'));
+  ok('06 每账号每码限领一次', throws(() => C.redeem(t1, 'MULTI1', 'cd2'), 'CODE_CLAIMED') === true);
+  C.redeem(t2, 'MULTI1', 'cd3');
+  ok('06 不超出领取人数上限', throws(() => C.redeem(t3, 'MULTI1', 'cd4'), 'CODE_SOLD_OUT') === true && S2.redeemCodes.find(c => c.code === 'MULTI1').claims.length === 2);
+  ok('06 领取名单记录奖励', S2.redeemCodes.find(c => c.code === 'MULTI1').claims[0].rewards.length === 5);
+  ok('06 预算预览 = 每人奖励 × 上限', C.codeBudget([{ type: 'coin', amount: 1000 }, { type: 'rm', amount: 1000 }], 100)['coin'] === 100000 && C.codeBudget([{ type: 'rm', amount: 1000 }], 100)['rm'] === 100000);
+  C.setCodeActive(SUPER, 'CARAT2026', false);
+  ok('06 可提前停用兑换码', throws(() => C.redeem(t3, 'CARAT2026', 'cd5'), 'CODE_DISABLED') === true);
+  // 07 聊天记录保留
+  const dm = S2.dms.find(d => d.users.includes(aina) && d.users.includes(kyo)); const n0 = dm.msgs.length;
+  C.deleteConvs(aina, [dm.id]);
+  ok('07 玩家删除聊天后后台记录仍保留', dm.msgs.length === n0 && C.convMeta(aina, dm.id).deletedBefore > 0);
+  // 08 角色与权限
+  C.saveAdmin(SUPER, zz, ['custom'], ['report.view', 'admin.manage', 'privacy.view', 'chat.audit']);
+  ok('08 自定义权限生效，Super Admin 专属权限无法分配', C.hasPerm(zz, 'report.view') && !C.hasPerm(zz, 'admin.manage') && !C.hasPerm(zz, 'privacy.view') && !C.hasPerm(zz, 'chat.audit'));
+  C.saveAdmin(SUPER, zz, ['content', 'cs']);
+  ok('08 一个账号可拥有多个角色', C.hasPerm(zz, 'moment.takedown') && C.hasPerm(zz, 'user.pwreset'));
+  ok('08 普通管理员不能任命管理员', throws(() => C.saveAdmin(zz, han, ['content']), 'NO_PERMISSION') === true);
+  C.setAdminStatus(SUPER, zz, 'suspended');
+  ok('08 暂停后权限立即失效', !C.hasPerm(zz, 'moment.takedown'));
+  C.setAdminStatus(SUPER, zz, 'active'); ok('08 恢复后权限恢复', C.hasPerm(zz, 'moment.takedown'));
+  C.setAdminStatus(SUPER, zz, 'revoked');
+  ok('08 撤销管理员身份不影响玩家账号', !C.adminAcct(zz) && !!S2.users[zz] && S2.users[zz].status === 'active');
+  ok('08 不能移除最后一位 Super Admin', throws(() => C.saveAdmin(SUPER, SUPER, ['content']), 'LAST_SUPER') === true);
+  ok('08 普通玩家不能登录后台', throws(() => C.adminLogin('han', '123456'), 'NOT_ADMIN') === true);
+  ok('08 adminyue 可登录后台', C.adminLogin('adminyue', '1234') === SUPER);
+  ok('08 敏感操作均写入操作日志', ['add_coin', 'deduct_rm', 'recharge_coin', 'takedown', 'reject_room', 'close_room', 'dissolve_guild', 'create_code', 'add_admin', 'suspend_admin', 'revoke_admin'].every(a => S2.audit.some(x => x.action === a)));
+  // 13 账单完整性
+  ok('13 账单只追加：每笔分录 ID 唯一', new Set(S2.ledger.map(e => e.id)).size === S2.ledger.length);
+}
+
+console.log('表情包');
+C.roomSticker('R1', uid, 'cara_happy');
+ok('公屏可发送克拉表情包', C.S.roomMsgs.R1.slice(-1)[0].sticker === 'cara_happy');
+ok('无效表情包被拒绝', throws(() => C.sendDm(uid, peer, '', 'cara_nope'), 'NOT_FOUND') === true);
+C.sendDm(uid, peer, '', 'cara_love');
+ok('私聊可发送表情包', C.S.dms.find(d => d.users.includes(uid) && d.users.includes(peer)).msgs.slice(-1)[0].sticker === 'cara_love');
+
+
+console.log('\n[V3 玩家端：41 款礼物 / 首充 / 财富等级 / 背包开盒 / 飘屏]');
+{
+  const direct = C.S.gifts.filter(g => g.series === 'direct');
+  ok('41 款直送礼物（17 静态 + 24 动态）', direct.length === 41 && direct.filter(g => g.kind === 'static').length === 17 && direct.filter(g => g.kind === 'dynamic').length === 24);
+  ok('动态礼物从 5,200 开始，时长按配置', direct.filter(g => g.anim).every(g => g.price >= 5200) && C.S.gifts.find(g => g.id === 'g_d41').anim.dur === 15 && C.S.gifts.find(g => g.id === 'g_d41').price === 1000000);
+  ok('盲盒及奖池保持不变', C.S.gifts.find(g => g.id === 'g_box_sweet').price === 100 && C.S.config.blindBoxes.sweet.prizes.length === 8);
+  ok('首充三款礼物：克兔迎新 / 心动初遇 / 一见倾心', ['FP30:g_fp_ketu:500', 'FP50:g_fp_carao:1000', 'FP100:g_fp_cara:2500'].every(x => { const [p, g, v] = x.split(':'); return C.S.config.firstPacks.find(q => q.id === p).giftId === g && C.S.gifts.find(q => q.id === g).price === +v; }));
+  ok('首充数值 9000+500 / 15000+1000 / 30000+2500', C.S.config.firstPacks.map(p => p.coins + '+' + p.bonus).join() === '9000+500,15000+1000,30000+2500');
+  ok('首充礼物不在直送列表', C.S.gifts.filter(g => g.packOnly).every(g => g.listed === false));
+  const T2 = C.WEALTH_TABLE;
+  ok('财富等级节点正确', T2[0] === 0 && T2[1] === 100 && T2[5] === 1000 && T2[35] === 200000 && T2[36] === 220000 && T2[39] === 280000 && T2[40] === 300000 && T2[100] === 30000000);
+  ok('Lv.2–4 线性', T2[2] === 325 && T2[3] === 550 && T2[4] === 775);
+  ok('Lv.0–100 严格递增且为整数', T2.length === 101 && T2.every((v, i) => Number.isInteger(v) && (i === 0 || v > T2[i - 1])));
+  ok('一次跨多级', C.levelOf(5000).level === 10 && C.levelOf(4999).level === 9 && C.levelOf(0).level === 0 && C.levelOf(99).level === 0);
+  ok('满级不显示下一级', C.levelOf(40000000).level === 100 && C.levelOf(40000000).next === null);
+  ok('徽章色系每 20 级', C.levelOf(100).tier === 1 && C.levelOf(T2[20]).tier === 1 && C.levelOf(T2[21]).tier === 2 && C.levelOf(T2[81]).tier === 5 && C.levelOf(0).tier === 0);
+  const a = C.register({ username: 'vthreea', password: '123456', nickname: 'V3A' }), b = C.register({ username: 'vthreeb', password: '123456', nickname: 'V3B' });
+  C.tx(() => { C.S.users[a].coins = 45000; });
+  const sp0 = C.S.users[a].giftSpent;
+  C.sendGift(a, [a, b], 'g_d09', 7, null, 'v3g1');
+  ok('自定义数量 × 多人：扣 520×7×2', C.S.users[a].coins === 45000 - 7280 + 2548 && C.S.users[a].giftSpent === sp0 + 7280);
+  ok('非法数量拒绝', ['0', -1, 1.5, 'x'].every(q => { try { C.sendGift(a, b, 'g_d01', q, null, 'bad' + q); return false; } catch (e) { return e.code === 'BAD_QTY'; } }));
+  const bc0 = C.S.broadcasts.length; C.sendGift(a, b, 'g_d05', 99, 'R1', 'v3g2');
+  ok('合计 < 10,000 不飘屏', C.S.broadcasts.length === bc0);
+  const r1 = C.sendGift(a, [a, b], 'g_d18', 1, 'R1', 'v3g3');
+  ok('合计 10,400（5,200×2）→ 房间飘屏，一次合并', C.S.broadcasts.length === bc0 + 1 && C.S.broadcasts.slice(-1)[0].scope === 'room' && r1.anim === true);
+  C.tx(() => { C.S.users[a].coins = 2000000; });
+  C.sendGift(a, b, 'g_d37', 1, 'R1', 'v3g4');
+  ok('500,000 → 全服飘屏', C.S.broadcasts.slice(-1)[0].scope === 'global');
+  const r2 = C.sendGift(a, b, 'g_d17', 1, 'R1', 'v3g5');
+  ok('5,000 静态礼物不播放动画', r2.anim === false);
+  C.tx(() => { C.S.backpack[a] = C.S.backpack[a] || {}; C.S.backpack[a].g_box_sweet = 5; });
+  C.setRng(() => 0.995); const o1 = C.openBox(a, 'g_box_sweet', 3, 'op1'); const o1b = C.openBox(a, 'g_box_sweet', 3, 'op1');
+  ok('批量开启 3 个：扣库存、奖品入背包', C.S.backpack[a].g_box_sweet === 2 && C.S.backpack[a].g_sw_carriage === 3 && o1.prizes.length === 3);
+  ok('同一请求不重复开启', o1b.duplicate === true && C.S.boxOpens.filter(x => x.userId === a).length === 1);
+  ok('库存不足拒绝', (() => { try { C.openBox(a, 'g_box_sweet', 3, 'op2'); return false; } catch (e) { return e.code === 'NO_BACKPACK'; } })());
+  const sp1 = C.S.users[a].giftSpent, c1 = C.S.users[a].coins;
+  C.sendGift(a, b, 'g_sw_carriage', 1, null, 'v3g6', true);
+  ok('背包奖品可赠送，不扣钱包、不计财富', C.S.users[a].coins === c1 && C.S.users[a].giftSpent === sp1 && C.S.backpack[a].g_sw_carriage === 2);
+  C.setRng(null);
+}
+
+
+console.log('\n[细节修改：心动值 / @ / 回复 / 粉丝牌 / 踩房]');
+{
+  const room = C.S.rooms.find(r => r.status === 'open'); const owner = room.owner;
+  const a = C.register({ username: 'vfoura', password: '123456', nickname: '甲甲' }), b = C.register({ username: 'vfourb', password: '123456', nickname: '乙乙' });
+  C.tx(() => { C.S.users[a].coins = 100000; });
+  C.sendGift(a, [b], 'g_d05', 3, room.id, 'hv1');
+  ok('收礼累计心动值（本小时）', C.heartOf(room.id, b) === 300);
+  ok('普通用户不能清除心动值', throws(() => C.clearHeart(room.id, a, b), 'NO_PERMISSION') === true);
+  C.clearHeart(room.id, owner, b); ok('房主清除指定麦位心动值', C.heartOf(room.id, b) === 0);
+  C.sendGift(a, [b], 'g_d05', 1, room.id, 'hv2'); C.tx(() => { C.S.meta.timeOffset += 3600000; });
+  ok('心动值每小时自动清零', C.heartOf(room.id, b) === 0); C.tx(() => { C.S.meta.timeOffset -= 3600000; });
+  C.roomSend(room.id, a, '你好 @乙乙 一起玩'); const m1 = C.S.roomMsgs[room.id].slice(-1)[0];
+  ok('公屏 @ 记录被艾特对象', (m1.mentions || []).includes(b));
+  C.roomSend(room.id, b, '好呀', m1.id); const m2 = C.S.roomMsgs[room.id].slice(-1)[0];
+  ok('回复指定消息', m2.replyTo && m2.replyTo.id === m1.id && m2.replyTo.uid === a);
+  ok('单条消息最多 200 字', throws(() => C.roomSend(room.id, a, 'x'.repeat(201)), 'TOO_LONG') === true);
+  ok('粉丝牌名称：超过 6 字拒绝', throws(() => C.setFanMedalName(a, '一二三四五六七'), 'FM_NAME_BAD') === true);
+  ok('粉丝牌名称：特殊符号拒绝', throws(() => C.setFanMedalName(a, '克兔♡'), 'FM_NAME_BAD') === true);
+  C.setFanMedalName(a, '克兔团');
+  ok('粉丝牌名称不可重复', throws(() => C.setFanMedalName(b, '克兔团'), 'FM_NAME_TAKEN') === true);
+  C.roomStep(a, b, room.id); const m3 = C.S.roomMsgs[room.id].slice(-1)[0];
+  ok('踩房提示记录', m3.kind === 'step' && m3.uid === a && m3.host === b);
+  const mid = C.postMoment(a, '今天好开心', [], [b]); C.commentMoment(b, mid, '好棒！');
+  ok('动态评论可发布、数量更新', C.S.moments.find(x => x.id === mid).comments.length === 1);
+  ok('动态 @ 好友收到通知', (C.S.notifications[b] || []).some(n => n.type === 'mention' && n.momentId === mid));
+}
+
+
+console.log('\n[五大游戏：测试币币环境]');
+{
+  const u = C.register({ username: 'gameuser1', password: '123456', nickname: '游戏玩家' }); const v = C.register({ username: 'gameuser2', password: '123456', nickname: '小克兔' });
+  ok('五款游戏默认不开放', ['dww', 'yyj', 'carrot', 'treasure', 'slot'].every(k => C.gameCfg()[k].open === false));
+  ok('未开放时不能游戏', throws(() => C.slotSpin(u, 100, 'g5closed'), 'GAME_CLOSED') === true);
+  ['dww', 'yyj', 'carrot', 'treasure', 'slot'].forEach(k => C.setGameOpen(SUPER, k, true));
+  ok('Admin 可开放游戏', ['dww', 'yyj', 'carrot', 'treasure', 'slot'].every(k => C.gameCfg()[k].open === true));
+  const real0 = C.S.users[u].coins; const sim0 = C.simBal(u);
+  ok('测试币币独立初始余额', sim0 === C.gameCfg().simStart);
+  // 克拉欢乐机
+  C.setRng(() => 0.1); const s1 = C.slotSpin(u, 1000, 'g5sl1');
+  ok('欢乐机三个相同 → 5 倍（含本金）', s1.result.kind === 'three' && s1.reward === 5000 && C.simBal(u) === sim0 - 1000 + 5000);
+  const nt = C.S.games.notices.slice(-1)[0]; ok('欢乐机三连：公屏游戏类别纯文字通报，不发全服横幅', nt.game === 'slot' && nt.style === 'plain' && !C.S.broadcasts.some(b => b.kind === 'game' && b.game === 'slot'));
+  let seq = [0.1, 0.1, 0.9]; C.setRng(() => seq.shift()); const s2 = C.slotSpin(u, 100, 'g5sl2'); ok('两个相同 → 0.5 倍', s2.result.kind === 'two' && s2.reward === 50);
+  seq = [0.1, 0.5, 0.9]; C.setRng(() => seq.shift()); const s3 = C.slotSpin(u, 100, 'g5sl3'); ok('三个不同 → 0', s3.result.kind === 'none' && s3.reward === 0);
+  const s1b = C.slotSpin(u, 1000, 'g5sl1'); ok('同一操作不重复结算', s1b.duplicate === true);
+  ok('真实币币不受游戏影响', C.S.users[u].coins === real0);
+  // 克兔挖萝卜
+  C.setRng(() => 0.999); const d1 = C.digCarrot(u, 10, 'g5cd1');
+  ok('挖 10 次扣 1,000、奖励全部为币币并汇总', d1.cost === 1000 && d1.rewardType === 'coin' && Object.values(d1.gifts).reduce((a, b) => a + b, 0) === 10);
+  ok('七彩萝卜 ≥5,000 → 全服横幅', C.S.broadcasts.some(b => b.kind === 'game' && b.game === 'carrot' && b.total >= 5000));
+  C.tx(() => { C.S.games.carrot.harvest[u] = { pct: 95, day: C.mytDay(C.now()) - 1 }; }); ok('丰收值每日扣 10 个百分点', C.harvestOf(u).pct === 85);
+  C.tx(() => { C.S.games.carrot.harvest[u] = { pct: 5, day: C.mytDay(C.now()) - 3 }; }); ok('丰收值最低 0%', C.harvestOf(u).pct === 0);
+  C.tx(() => { C.S.games.carrot.harvest[u] = { pct: 99.5, day: C.mytDay(C.now()) }; C.S.games.carrot.chests[u] = 0; }); C.setRng(() => 0.5); C.digCarrot(u, 1, 'g5cd2');
+  ok('丰收值满 100% → 获得藏宝箱并进入下一轮', C.S.games.carrot.chests[u] === 1 && C.harvestOf(u).pct < 100);
+  C.openCarrotChest(u, 'g5ch1'); ok('藏宝箱开启后币币到账、记录保存', C.S.games.carrot.chests[u] === 0 && C.S.games.records.slice(-1)[0].kind === 'chest');
+  const midnight = Date.UTC(2026, 5, 1, 16, 5); ok('黄金萝卜田 MYT 00:00–00:10 开放', C.goldenState(midnight).on === true && C.goldenState(midnight + 6 * 60000).on === false);
+  // 童话奇遇记
+  const rd = C.dwwRound(); ok('DWW 回合 35 秒（30 下注 + 5 开奖）', rd.endsAt - rd.startAt === 35000 && rd.betEndsAt - rd.startAt === 30000);
+  C.tx(() => { C.S.meta.timeOffset += (rd.startAt + 1000 - C.now()); });
+  const r1 = C.dwwRound(); C.dwwBet(u, 'fairy', 100, 'g5dw1'); C.dwwBet(u, 'red', 1000, 'g5dw2');
+  C.tx(() => { C.S.meta.timeOffset += 31000; }); ok('开奖阶段停止下注', throws(() => C.dwwBet(u, 'red', 100, 'g5dw3'), 'DWW_CLOSED') === true);
+  C.tx(() => { C.S.meta.timeOffset += 5000; }); C.tx(() => C.dwwSync()); const res = C.dwwResult(r1.no);
+  const rec = C.S.games.records.find(x => x.game === 'dww' && x.round === r1.no && x.uid === u);
+  const expect = (res.win.includes('fairy') ? 4500 : 0) + (res.win.includes('red') ? 5000 : 0);
+  ok('DWW 按人物倍数结算（含本金），一人一回合一条记录', rec && rec.cost === 1100 && rec.reward === expect);
+  C.tx(() => C.dwwSync()); ok('DWW 不重复结算', C.S.games.records.filter(x => x.game === 'dww' && x.round === r1.no && x.uid === u).length === 1);
+  ok('DWW 结果固定（同一回合重复读取一致）', JSON.stringify(C.dwwResult(r1.no).win) === JSON.stringify(res.win));
+  // 星月奇遇
+  C.yyjBuy(u, 'star', 10, 'g5yb1'); ok('购买星星 10 个扣 2,000，库存独立', C.S.games.yyj.inv[u].star === 10);
+  C.setRng(() => 0.999); C.yyjUse(u, 'star', 10, 'g5yu1');
+  const mats = C.yyjMaterials(u); ok('星星获得礼物进入游戏背包并记录来源', mats.length > 0 && mats.every(m => m.source === 'yyj_star'));
+  C.tx(() => { const b = C.S.games.bag[u]; b['g_d09|gifted'] = 3; }); ok('他人赠送来源不能作为合成材料', !C.yyjMaterials(u).some(m => m.source === 'gifted'));
+  const key = mats[0].key; const pr = C.yyjProb('g_yyj_s1', { [key]: 1 });
+  ok('合成显示概率 = 测试公式', Math.abs(pr.p - Math.min(1, 0.9 * pr.value / 5200)) < 1e-9);
+  C.setRng(() => 0); const sy = C.yyjSynth(u, 'g_yyj_s1', { [key]: 1 }, 'g5sy1');
+  ok('合成成功：材料消耗、目标进入背包（来源=合成）', sy.success === true && (C.S.games.bag[u]['g_yyj_s1|yyj_synth'] || 0) === 1);
+  ok('合成产物默认不能再次合成（待确认）', !C.yyjMaterials(u).some(m => m.source === 'yyj_synth'));
+  ok('游戏奖品不能走正式送礼（避免进入真实经济）', throws(() => C.sendGift(u, v, 'g_yyj_s1', 1, null, 'g5gs1', true), 'SIM_GIFT') === true);
+  C.gameBagSend(u, v, 'g_yyj_s1|yyj_synth', 1, 'g5gb1'); ok('游戏奖品测试赠送：仅转移物品（来源=他人赠送）', C.S.games.bag[v]['g_yyj_s1|gifted'] === 1);
+  // 夺宝乐园
+  C.buyGems(u, 100, 'g5gm1'); C.buyGems(v, 3, 'g5gm2'); ok('100 币币 = 1 颗克拉宝石', C.S.games.treasure.gems[u] === 100);
+  const it = C.S.games.treasure.items[0]; C.joinTreasure(v, it.id, 2, 'g5tj1'); C.setRng(() => 0.99); const j = C.joinTreasure(u, it.id, 100, 'g5tj2');
+  ok('投入不超过本轮所需（55 颗）', j.put === 53 && j.draw);
+  const rn = C.S.games.treasure.rounds.find(r => r.itemId === it.id && r.status === 'drawn');
+  ok('每轮唯一得主，礼物进入游戏背包', rn && (C.S.games.bag[rn.winner][it.giftId + '|treasure'] || 0) >= 1);
+  ok('夺宝通报只进公屏游戏类别（不发全服横幅）', C.S.games.notices.slice(-1)[0].game === 'treasure' && !C.S.broadcasts.some(b => b.kind === 'game' && b.game === 'treasure'));
+  ok('未到期自动开启下一轮', !!C.S.games.treasure.rounds.find(r => r.itemId === it.id && r.status === 'open' && r.filled === 0));
+  ok('荣耀榜按礼物价值排序', C.trBoard()[0].uid === rn.winner);
+  C.setRng(null); C.tx(() => { C.S.meta.timeOffset = 0; });
+  ok('测试审计：无重复结算、测试余额与流水一致', C.gameAudit().length === 0);
+}
+
+console.log(`\n${pass} passed, ${failN} failed`);
+process.exit(failN ? 1 : 0);

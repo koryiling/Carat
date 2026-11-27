@@ -1,0 +1,811 @@
+/* CARAT 克拉岛 Admin 后台
+ * 管理员 = 普通用户账号 + 管理员角色 / 权限（S.adminAccts）。
+ * ⚠ 原型：权限在本机数据层（store.js）逐次校验，并在界面隐藏无权限的 Tab / 按钮；这不是服务器安全。
+ *   正式后端必须对每次请求独立验证权限与管理范围。 */
+(function () {
+  'use strict';
+  const C = window.CaratStore, A = window.CaratArt, I = window.CaratI18n;
+  const L = I.L, T = I.T, icon = A.icon;
+  const S = () => C.S;
+  const ui = { mod: 'dash', sub: {}, page: {}, q: {}, code: null, chat: {}, logQ: {} };
+  let me = null; // 当前管理员的用户 ID
+  const act = {};
+
+  /* ---------- helpers ---------- */
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const user = id => S().users[id];
+  const uname = id => (user(id) ? user(id).nickname : (id === 'system' ? L('系统', 'System') : id));
+  const rm = c => 'RM' + (c / 100).toFixed(2);
+  const num = n => Number(n || 0).toLocaleString('en-US');
+  const rid = () => 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  const ft = ts => { if (!ts) return '—'; const d = new Date(ts); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+  const ava = (id, s = 30) => { const u = user(id); if (!u) return ''; return `<span class="ava" style="width:${s}px;height:${s}px">${u.avatarImg ? `<img src="${u.avatarImg}">` : A.avatar(u.avatarSeed, s)}</span>`; };
+  const pend = (zh = '待确认', en = 'Pending') => `<span class="tag-pending">⚠ ${L(zh, en)}</span>`;
+  const sim = (zh = '本地模拟', en = 'Local simulation') => `<span class="tag-sim">◎ ${L(zh, en)}</span>`;
+  const status = s => { const m = { pending: ['gold', '待审核', 'Pending'], approved: ['', '已通过', 'Approved'], rejected: ['red', '已拒绝', 'Rejected'], resolved: ['', '已处理', 'Resolved'], dismissed: ['gray', '已驳回', 'Dismissed'], active: ['', '正常', 'Active'], banned: ['red', '已停用', 'Suspended'], suspended: ['red', '已暂停', 'Suspended'], open: ['', '开放', 'Open'], closed: ['gray', '已关闭', 'Closed'], auto_approved: ['blue', '自动批准', 'Auto-approved'], void: ['gray', '作废', 'Void'], dissolved: ['gray', '已解散', 'Dissolved'], disabled: ['gray', '已停用', 'Disabled'], expired: ['gray', '已过期', 'Expired'], full: ['gold', '已领完', 'Fully claimed'] }[s] || ['gray', s, s]; return `<span class="tag ${m[0]}">${L(m[1], m[2])}</span>`; };
+  function toast(msg, k = '') { const t = document.createElement('div'); t.className = 'toast ' + k; t.textContent = msg; document.getElementById('toast-root').appendChild(t); setTimeout(() => t.remove(), 2600); }
+  function modal({ title, body, foot = '', cls = '', onClose }) {
+    const ov = document.createElement('div'); ov.className = 'overlay';
+    ov.innerHTML = `<div class="modal ${cls}"><div class="modal-h"><h3>${title}</h3><button class="icon-btn" data-x="1">${icon('x')}</button></div><div class="modal-b">${body}</div>${foot ? `<div class="modal-f">${foot}</div>` : ''}</div>`;
+    ov._close = () => { ov.remove(); onClose && onClose(); };
+    ov.addEventListener('mousedown', e => { if (e.target === ov) ov._close(); });
+    ov.querySelector('[data-x]').addEventListener('click', () => ov._close());
+    document.getElementById('modal-root').appendChild(ov); return ov;
+  }
+  /* 确认框：note = 'none' | 'optional' | 'required'（只有规范要求的操作才必填原因） */
+  function confirmBox(title, desc, { note = 'none', danger = false, ok = L('确认', 'Confirm'), extra = '' } = {}) {
+    return new Promise(res => {
+      const noteField = note === 'none' ? '' : `<div class="field"><label>${note === 'required' ? L('原因（必填，将写入日志并通知对方）', 'Reason (required; logged and sent to the user)') : L('备注（选填）', 'Note (optional)')}</label><textarea class="textarea" id="ask_r" rows="2"></textarea></div>`;
+      const ov = modal({ title, body: `<div style="margin-top:0">${desc}</div>${extra}${noteField}<div class="tiny muted">${L('操作者', 'Operator')}: <b>${esc(uname(me))}</b> · ${ft(C.now())}</div>`, foot: `<button class="btn ghost" data-r="0">${L('取消', 'Cancel')}</button><button class="btn ${danger ? 'danger' : ''}" data-r="1">${ok}</button>`, onClose: () => res(null) });
+      ov.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => {
+        if (b.dataset.r === '0') { ov._close(); return; }
+        const r = ov.querySelector('#ask_r') ? ov.querySelector('#ask_r').value.trim() : '';
+        if (note === 'required' && !r) { toast(L('请填写原因', 'Reason is required'), 'err'); return; }
+        const vals = {}; ov.querySelectorAll('[data-v]').forEach(i => { vals[i.dataset.v] = i.type === 'checkbox' ? i.checked : i.value; });
+        ov.remove(); res({ note: r, vals });
+      }));
+      setTimeout(() => { const f = ov.querySelector('input,textarea'); f && f.focus(); }, 50);
+    });
+  }
+  function guard(fn) { try { const r = fn(); return r === undefined ? true : r; } catch (e) { console.warn(e); toast(I.errMsg(e), 'err'); return false; } }
+  const bizErr = code => new C.BizError(code);
+
+  /* ---------- permissions ---------- */
+  const can = p => !!me && C.hasPerm(me, p);
+  const any = (...ps) => ps.some(can);
+  const sup = () => !!me && C.isSuper(me);
+  const acct = () => C.adminAcct(me);
+  const roleName = r => { const x = C.ROLES.find(y => y[0] === r); return x ? L(x[1], x[2]) : r; };
+  const permName = p => { for (const g of C.PERM_GROUPS) { const x = g[3].find(y => y[0] === p); if (x) return L(x[1], x[2]); } const s = C.SUPER_ONLY_META[p]; return s ? L(s[0], s[1]) : p; };
+  function myGuild() { const a = acct(); if (!a || !a.roles.includes('guild_leader') || !a.scope) return null; const g = S().guilds.find(x => x.id === a.scope.guildId); return g && g.status === 'active' && g.leader === me ? g : null; }
+  const WALLET_PERMS = ['wallet.view', 'wallet.recharge', 'wallet.coin.add', 'wallet.coin.deduct', 'wallet.rm.add', 'wallet.rm.deduct'];
+  const MODS = [
+    ['dash', 'chart', '数据总览', 'Dashboard', () => true],
+    ['users', 'users', '用户管理', 'Users', () => any('user.view', 'user.suspend', 'user.restore', 'user.pwreset', ...WALLET_PERMS)],
+    ['content', 'flag', '内容审核', 'Moderation', () => any('report.view', 'report.handle', 'moment.takedown')],
+    ['rooms', 'room', '房间管理', 'Rooms', () => any('room.review', 'room.create', 'room.close', 'room.admins')],
+    ['guilds', 'shield', '公会管理', 'Guilds', () => sup() || !!myGuild()],
+    ['finance', 'wallet', '交易与财务', 'Finance', () => any('finance.tx', 'finance.recharge', 'finance.stats')],
+    ['shop', 'gift', '礼物与商城', 'Gifts & Mall', () => any('gift.view', 'gift.add', 'gift.edit', 'gift.list', 'shop.manage')],
+    ['events', 'ticket', '活动与兑换码', 'Events & Codes', () => any('code.create', 'code.manage', 'code.disable', 'reward.log')],
+    ['config', 'crown', '经济与规则', 'Economy & rules', () => can('econ.rules')],
+    ['privacy', 'eye', '隐私日志', 'Privacy logs', () => can('privacy.view')],
+    ['admins', 'key', '管理员与权限', 'Admins & Permissions', () => can('admin.manage')],
+    ['games', 'game', '游戏管理', 'Games', () => sup()],
+    ['logs', 'settings', '系统与日志', 'System & logs', () => true]
+  ];
+  const canMod = k => { const m = MODS.find(x => x[0] === k); return !!(m && me && m[4]()); };
+
+  /* ---------- table & pagination ---------- */
+  function table(key, cols, rows, size = 10) {
+    const pages = Math.max(1, Math.ceil(rows.length / size)); const p = Math.min(ui.page[key] || 1, pages);
+    const slice = rows.slice((p - 1) * size, p * size);
+    return `<div class="tbl-wrap"><table class="tbl"><thead><tr>${cols.map(c => `<th>${c[0]}</th>`).join('')}</tr></thead><tbody>${slice.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}"><div class="empty">${A.mascot(70, 'sleep')}<div>${L('暂无数据', 'No data')}</div></div></td></tr>`}</tbody></table></div>
+      <div class="pager"><span class="tiny muted">${L(`共 ${rows.length} 条`, `${rows.length} rows`)}</span><div class="row"><button class="btn xs ghost" data-a="pg" data-k="${key}" data-p="${p - 1}" ${p <= 1 ? 'disabled' : ''}>‹</button><span class="small">${p} / ${pages}</span><button class="btn xs ghost" data-a="pg" data-k="${key}" data-p="${p + 1}" ${p >= pages ? 'disabled' : ''}>›</button></div></div>`;
+  }
+  act.pg = el => { ui.page[el.dataset.k] = +el.dataset.p; render(); };
+  /* list: [key, zh, en, badge?, visible?] */
+  const tabs = (mod, list) => { list = list.filter(x => x[4] !== false); const cur = sub(mod, list); return `<div class="seg mb12 a-tabs">${list.map(([k, zh, en, n]) => `<button class="${cur === k ? 'on' : ''}" data-a="sub" data-m="${mod}" data-k="${k}">${L(zh, en)}${n ? ` <i class="badge-n">${n}</i>` : ''}</button>`).join('')}</div>`; };
+  const sub = (mod, list) => { list = list.filter(x => x[4] !== false); const c = ui.sub[mod]; return list.some(x => x[0] === c) ? c : (list[0] || [''])[0]; };
+  act.sub = el => { ui.sub[el.dataset.m] = el.dataset.k; if (el.dataset.m === 'privacy' && el.dataset.k !== 'chat') plog(el.dataset.k, 'all'); render(); };
+  const userCell = id => user(id) ? `<button class="u-cell" data-a="userDrawer" data-id="${id}">${ava(id, 28)}<span><b>${esc(uname(id))}</b><i>ID ${user(id).displayId}</i></span></button>` : `<span class="mono">${esc(id || '—')}</span>`;
+  const plainUser = id => user(id) ? `<span class="u-cell">${ava(id, 28)}<span><b>${esc(uname(id))}</b><i>ID ${user(id).displayId}</i></span></span>` : `<span class="mono">${esc(id || '—')}</span>`;
+  const findUsers = q => { q = String(q || '').trim().toLowerCase(); if (!q) return []; return Object.values(S().users).filter(u => u.username.toLowerCase().includes(q) || u.nickname.toLowerCase().includes(q) || u.displayId.includes(q) || u.id.toLowerCase() === q); };
+
+  /* ---------- auth ---------- */
+  const AK = 'carat_admin_session';
+  function loginView(msg = '') {
+    document.getElementById('admin').innerHTML = `<div class="a-login"><div class="a-login-card"><div class="row between"><div class="row">${A.logoDiamond(30)}<b class="a-brand">Carat</b><span class="tag">${L('管理后台', 'Admin')}</span></div><button class="chip" data-a="lang">${icon('globe')} ${I.lang === 'zh' ? 'EN' : '中文'}</button></div>
+      <div class="center mt16">${A.mascot(110)}</div><h2 class="center">${L('管理员登录', 'Admin sign-in')}</h2><p class="center small muted">${L('使用你自己的账号登录（用户名或用户 ID）。每位管理员独立账号，不共用 Super Admin 账号。', 'Sign in with your own account (username or user ID). Every admin has their own account; the Super Admin account is never shared.')}</p>
+      ${msg ? `<div class="notice-bar mb12">${msg}</div>` : ''}
+      <div class="field"><label>${L('用户名 / 用户 ID', 'Username / user ID')}</label><input class="input" id="al_u" autocomplete="username"></div>
+      <div class="field"><label>${L('密码', 'Password')}</label><input class="input" id="al_p" type="password" data-enter="login" autocomplete="current-password"></div>
+      <button class="btn forest lg block" data-a="login">${L('登录后台', 'Sign in')}</button>
+      <p class="tiny muted mt12">${sim()} ${L('原型：登录与权限在本机浏览器校验，不是服务器鉴权。正式版须服务端会话、过期与速率限制。', 'Prototype: sign-in and permissions are checked in this browser, not by a server. Production needs server sessions, expiry and rate limiting.')}</p></div></div>`;
+  }
+  act.login = () => {
+    const u = document.getElementById('al_u').value.trim(), p = document.getElementById('al_p').value;
+    const id = guard(() => C.adminLogin(u, p)); if (!id) return;
+    me = id; sessionStorage.setItem(AK, JSON.stringify({ uid: id, at: Date.now() }));
+    ui.mod = 'dash'; ui.sub = {}; location.hash = ''; render();
+  };
+  act.logout = () => { sessionStorage.removeItem(AK); me = null; loginView(); };
+  act.lang = () => { I.setLang(I.lang === 'zh' ? 'en' : 'zh'); me ? render() : loginView(); };
+  /* 每次渲染重新验证：暂停 / 撤销立即失效 */
+  function sessionOk() { const a = C.adminAcct(me); const u = user(me); return !!(a && a.status === 'active' && u && u.status !== 'banned'); }
+
+  /* ---------- shell ---------- */
+  function counts() {
+    const s = S(); const g = myGuild();
+    return { content: can('report.view') ? s.reports.filter(r => r.status === 'pending').length : 0, rooms: can('room.review') ? s.roomApps.filter(r => r.status === 'pending').length : 0,
+      guilds: (sup() ? s.guildApps.filter(r => r.status === 'pending').length : 0) + (g ? s.guildJoinApps.filter(a => a.guildId === g.id && a.status === 'pending').length + s.guildExits.filter(x => x.guildId === g.id && x.status === 'pending').length : 0),
+      users: can('user.pwreset') ? s.pwRequests.filter(r => r.status === 'pending').length : 0 };
+  }
+  function render() {
+    if (!me) return loginView();
+    if (!sessionOk()) { me = null; sessionStorage.removeItem(AK); return loginView(L('你的管理员权限已被暂停或撤销，已自动退出。普通玩家账号不受影响。', 'Your admin access was suspended or revoked; you have been signed out. Your player account is unaffected.')); }
+    if (!canMod(ui.mod)) ui.mod = 'dash';
+    const cnt = counts(); const m = MODS.find(x => x[0] === ui.mod); const a = acct();
+    const keep = {}; document.querySelectorAll('#a-main input[id], #a-main textarea[id], #a-main select[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'file') keep[el.id] = el.value; });
+    const ae = document.activeElement && document.activeElement.id;
+    const sy = window.scrollY;
+    const off = S().meta.timeOffset;
+    document.getElementById('admin').innerHTML = `<div class="a-shell">
+      <aside class="a-side"><div class="a-logo">${A.logoDiamond(30)}<div><b>Carat</b><span>${L('管理后台', 'Admin Console')}</span></div></div>
+        <nav>${MODS.filter(x => x[4]()).map(([k, ic, zh, en]) => `<button class="a-nav ${ui.mod === k ? 'on' : ''}" data-a="mod" data-k="${k}">${icon(ic)}<span>${k === 'logs' && !sup() ? L('我的操作记录', 'My activity') : L(zh, en)}</span>${cnt[k] ? `<i class="badge-n">${cnt[k]}</i>` : ''}</button>`).join('')}</nav>
+        <div class="a-side-art">${A.mascot(84)}<div class="tiny">${L('一起守护克拉岛 ♡', 'Guarding the isle ♡')}</div></div></aside>
+      <div class="a-body">
+        <header class="a-top"><button class="icon-btn a-menu" data-a="toggleSide">${icon('menu')}</button>
+          ${canMod('users') ? `<div class="a-search">${icon('search')}<input id="a_gq" placeholder="${L('搜索用户名 / 昵称 / ID', 'Search username / nickname / ID')}" data-enter="gsearch"></div>` : '<div class="grow"></div>'}
+          ${off ? `<span class="tag gold" title="${L('模拟时间', 'Simulated time')}">${icon('clock')} +${Math.round(off / C.DAY)}${L('天', 'd')}</span>` : ''}
+          <button class="chip" data-a="lang">${icon('globe')} ${I.lang === 'zh' ? 'EN' : '中文'}</button>
+          <a class="chip a-userapp" href="index.html" target="_blank">${icon('home')} <span>${L('用户端', 'User app')}</span></a>
+          <div class="a-me">${ava(me, 30)}<div><b class="small">${esc(uname(me))}</b><div class="tiny muted">${a.roles.map(roleName).join(' · ')}</div></div><button class="icon-btn" data-a="logout" title="logout">${icon('logout')}</button></div></header>
+        <div class="crumb">${L('管理后台', 'Admin')} <span>›</span> <b>${L(m[2], m[3])}</b></div>
+        <main class="a-main" id="a-main">${VIEWS[ui.mod]()}</main>
+      </div></div><div id="drawer-root"></div>`;
+    Object.keys(keep).forEach(k => { const el = document.getElementById(k); if (el) el.value = keep[k]; });
+    if (ae) { const el = document.getElementById(ae); if (el) { el.focus(); if (el.setSelectionRange && /^(text|search|)$/.test(el.type || '')) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* ignore */ } } }
+    window.scrollTo(0, sy);
+    if (ui.drawer && canMod('users')) openDrawer(ui.drawer, true);
+  }
+  function go(k) { if (!canMod(k)) { toast(L('没有权限访问该模块', 'No permission for this module'), 'err'); k = 'dash'; } ui.mod = k; ui.drawer = null; if (k === 'privacy') plog(sub('privacy', [['views'], ['visits'], ['chat']]) === 'chat' ? 'chat_open' : sub('privacy', [['views'], ['visits'], ['chat']]), 'all'); if (location.hash.replace('#', '') !== k) history.replaceState(null, '', '#' + k); }
+  act.mod = el => { go(el.dataset.k); const sh = document.querySelector('.a-shell'); sh && sh.classList.remove('side-open'); render(); window.scrollTo(0, 0); };
+  act.toggleSide = () => document.querySelector('.a-shell').classList.toggle('side-open');
+  act.gsearch = el => { ui.q.users = el.value; go('users'); ui.sub.users = 'list'; ui.page.users = 1; render(); };
+
+  /* =====================================================================
+   * 用户详情抽屉：钱包操作（代充 / 增加 / 扣除，独立权限）与账号操作
+   * ===================================================================== */
+  const CATS = { recharge: ['充值', 'Top-up'], gift_recv: ['收礼', 'Gift recv'], gift_send: ['送礼', 'Gift sent'], withdraw: ['提现', 'Withdraw'], cashback: ['返现', 'Cashback'], redeem: ['兑换码', 'Redeem'], reward: ['奖励', 'Reward'], mall: ['商城', 'Mall'], game: ['游戏', 'Game'], admin_adjust: ['Admin 调整（旧）', 'Admin adj. (legacy)'], admin_deduct: ['后台扣除', 'Admin deduct'], reversal: ['冲正', 'Reversal'], init: ['新人福利', 'Welcome'], gift_commission: ['平台 30%', 'Platform 30%'], reward_out: ['奖励支出', 'Reward out'], backpack_gift_subsidy: ['背包礼物补贴', 'Backpack subsidy'], box_platform: ['盲盒平台差额', 'Box platform diff'] };
+  const catName = (c, meta) => (c === 'recharge' && meta && meta.manual ? L('后台发放（计入充值）', 'Admin grant (counts as top-up)') : L(...(CATS[c] || [c, c])));
+  const OPN = { recharge: ['代充', 'Agent top-up'], add: ['增加', 'Add'], deduct: ['扣除', 'Deduct'] };
+  const walletBtns = id => [['coin', 'recharge', 'wallet.recharge', '代充币币', 'Agent top-up'], ['coin', 'add', 'wallet.coin.add', '增加币币', 'Add coins'], ['coin', 'deduct', 'wallet.coin.deduct', '扣除币币', 'Deduct coins'], ['rm', 'add', 'wallet.rm.add', '增加克拉金', 'Add Carat Gold'], ['rm', 'deduct', 'wallet.rm.deduct', '扣除克拉金', 'Deduct Carat Gold']]
+    .filter(x => can(x[2])).map(([w, op, , zh, en]) => `<button class="btn sm ${op === 'deduct' ? 'ghost' : 'soft'}" data-a="wop" data-id="${id}" data-w="${w}" data-op="${op}">${op === 'deduct' ? '−' : '+'} ${L(zh, en)}</button>`).join('');
+  function openDrawer(id, keep) {
+    ui.drawer = id; const u = user(id); if (!u) return;
+    const g = C.guildOf(id); const lv = C.levelOf(u.giftSpent); const adm = C.adminAcct(id);
+    const led = can('finance.tx') ? S().ledger.filter(e => e.userId === id).slice().reverse() : [];
+    const ops = S().walletOps.filter(o => o.userId === id && (sup() || can('finance.tx') || o.admin === me));
+    const root = document.getElementById('drawer-root');
+    root.innerHTML = `<div class="drawer-ov" data-a="closeDrawer"></div><aside class="drawer"><div class="row between"><h3>${L('用户详情', 'User detail')}</h3><button class="icon-btn" data-a="closeDrawer">${icon('x')}</button></div>
+      <div class="row mt12">${ava(id, 56)}<div class="grow"><b style="font-size:17px">${esc(u.nickname)}</b> ${status(u.status)} ${adm ? `<span class="tag gold">${L('管理员', 'Admin')}</span>` : ''}<div class="tiny muted">@${esc(u.username)} · ID ${u.displayId}</div></div></div>
+      ${can('user.view') ? `<dl class="kv mt12"><dt>${L('性别 / 生日', 'Gender / Birthday')}</dt><dd>${u.gender || '—'} · ${u.birthday ? u.birthday.m + '-' + u.birthday.d : '—'}</dd><dt>${L('地区', 'Region')}</dt><dd>${esc(u.region || '—')}</dd>
+        <dt>${L('等级 / VIP', 'Level / VIP')}</dt><dd>Lv.${lv.level} · VIP${C.vipLevel(id)}${u.vipOverride != null ? ' (' + L('手动', 'manual') + ')' : ''}</dd><dt>${L('公会', 'Guild')}</dt><dd>${g ? esc(g.name) + ' · ' + C.guildRole(id) : '—'}</dd>
+        <dt>${L('注册 / 最近登录', 'Joined / Last login')}</dt><dd>${ft(u.createdAt)} / ${ft(u.lastLoginAt)}</dd><dt>${L('密码', 'Password')}</dt><dd>${u.pw ? L('已设置（哈希）', 'Set (hashed)') : `<span style="color:var(--red)">${L('已删除 · 无法登录', 'Deleted · login blocked')}</span>`}</dd></dl>` : ''}
+      ${can('wallet.view') ? `<div class="d-wallet"><div><span class="tiny">${L('克拉金', 'Carat Gold')}</span><b>${rm(u.rmCents)}</b></div><div><span class="tiny">${L('币币', 'Coins')}</span><b>${num(u.coins)}</b></div><div><span class="tiny">${L('送礼累计', 'Gifted')}</span><b>${num(u.giftSpent)}</b></div></div>` : ''}
+      ${walletBtns(id) ? `<h4 class="mt16 mb8">${L('钱包操作', 'Wallet operations')}</h4><div class="d-actions">${walletBtns(id)}</div><p class="tiny muted">${L('增加 / 代充计入正式充值流水；扣除不可扣成负数。每次操作自动记录管理员、时间、金额及前后余额。', 'Adds / top-ups count as official top-ups; deductions cannot go negative. Every operation logs admin, time, amount and balances.')}</p>` : ''}
+      <div class="d-actions">
+        ${u.status !== 'banned' && can('user.suspend') ? `<button class="btn sm danger" data-a="uBan" data-id="${id}" data-s="banned">${L('停用账号', 'Suspend')}</button>` : ''}
+        ${u.status === 'banned' && can('user.restore') ? `<button class="btn sm" data-a="uBan" data-id="${id}" data-s="active">${L('恢复账号', 'Restore')}</button>` : ''}
+        ${can('user.pwreset') ? `<button class="btn sm soft" data-a="uResetPw" data-id="${id}">${icon('key')} ${L('重设默认密码', 'Reset to default')}</button>${adm ? '' : `<button class="btn sm ghost" data-a="uDelPw" data-id="${id}">Delete Password</button>`}` : ''}
+        ${sup() ? `<button class="btn sm ghost" data-a="uVip" data-id="${id}">${icon('crown')} VIP ${pend()}</button>` : ''}
+      </div>
+      ${ops.length ? `<h4 class="mt16 mb8">${L('钱包操作记录', 'Wallet operation log')} (${ops.length})</h4><div class="d-ledger">${ops.slice(0, 40).map(o => `<div class="d-l"><span class="tag ${o.wallet === 'rm' ? 'gold' : ''}">${o.wallet === 'rm' ? 'RM' : L('币', 'C')}</span><span class="grow small">${L(...OPN[o.op])} · ${esc(uname(o.admin))}<i class="tiny muted"> · ${ft(o.at)}</i><i class="tiny muted"> · ${fmtW(o.wallet, o.before)} → ${fmtW(o.wallet, o.after)}</i></span><b class="${o.op === 'deduct' ? 'amt-neg' : 'amt-pos'} num">${o.op === 'deduct' ? '−' : '+'}${fmtW(o.wallet, o.amount)}</b></div>`).join('')}</div>` : ''}
+      ${led.length ? `<h4 class="mt16 mb8">${L('交易记录', 'Transactions')} (${led.length})</h4><div class="d-ledger">${led.slice(0, 60).map(e => `<div class="d-l"><span class="tag ${e.wallet === 'rm' ? 'gold' : ''}">${e.wallet === 'rm' ? 'RM' : L('币', 'C')}</span><span class="grow small">${catName(e.cat, e.meta)}<i class="tiny muted"> · ${ft(e.at)}</i></span><b class="${e.amount >= 0 ? 'amt-pos' : 'amt-neg'} num">${e.amount >= 0 ? '+' : ''}${fmtW(e.wallet, e.amount)}</b></div>`).join('')}</div>` : ''}
+    </aside>`;
+    if (!keep) root.querySelector('.drawer').classList.add('in'); else root.querySelector('.drawer').classList.add('in', 'no-anim');
+  }
+  const fmtW = (w, v) => w === 'rm' ? rm(v) : num(v);
+  act.userDrawer = el => { if (!canMod('users')) return; openDrawer(el.dataset.id); };
+  act.closeDrawer = () => { ui.drawer = null; const r = document.getElementById('drawer-root'); if (r) r.innerHTML = ''; };
+  act.wop = async el => {
+    const u = user(el.dataset.id); const w = el.dataset.w, op = el.dataset.op; const isRm = w === 'rm';
+    const title = { recharge: L('代充币币', 'Agent top-up (coins)'), add: isRm ? L('增加克拉金', 'Add Carat Gold') : L('增加币币', 'Add coins'), deduct: isRm ? L('扣除克拉金', 'Deduct Carat Gold') : L('扣除币币', 'Deduct coins') }[op];
+    const bal = can('wallet.view') ? `<div class="small mb8">${L('当前余额', 'Current balance')}: <b>${isRm ? rm(u.rmCents) : num(u.coins)}</b></div>` : '';
+    const r = await confirmBox(title, `<div class="row mb8">${ava(u.id, 36)}<div><b>${esc(u.nickname)}</b><div class="tiny muted">ID ${u.displayId}</div></div></div>${bal}`, { note: 'optional', danger: op === 'deduct', ok: title,
+      extra: `<div class="field"><label>${isRm ? L('金额（RM，如 5.00）', 'Amount (RM, e.g. 5.00)') : L('数量（正整数币币）', 'Amount (positive integer coins)')}</label><input class="input" data-v="amt" inputmode="decimal" placeholder="${isRm ? '5.00' : '1000'}"></div>${op !== 'deduct' ? `<p class="tiny muted">${L('将计入正式充值流水（等级、VIP、首充等按现有规则计算）。', 'Counts in the official top-up flow (levels, VIP etc. follow existing rules).')}</p>` : ''}` });
+    if (!r) return;
+    const raw = String(r.vals.amt || '').trim(); const v = isRm ? Math.round(parseFloat(raw) * 100) : (/^\d+$/.test(raw) ? parseInt(raw, 10) : NaN);
+    if (!(v > 0) || (isRm && !/^\d+(\.\d{1,2})?$/.test(raw))) return toast(I.errMsg({ code: 'NOT_INTEGER' }), 'err');
+    const res = guard(() => C.walletOp(me, u.id, w, op, v, r.note, rid()));
+    if (res) toast(L(`已完成：${fmtW(w, res.before)} → ${fmtW(w, res.after)}`, `Done: ${fmtW(w, res.before)} → ${fmtW(w, res.after)}`), 'ok');
+  };
+  act.uBan = async el => {
+    const u = user(el.dataset.id); const ban = el.dataset.s === 'banned';
+    const r = await confirmBox(ban ? L('停用账号', 'Suspend account') : L('恢复账号', 'Restore account'), L(`对用户「${esc(u.nickname)}」执行此操作。`, `Apply to "${esc(u.nickname)}".`), { danger: ban, note: 'optional' }); if (!r) return;
+    if (guard(() => C.setUserStatus(me, u.id, ban ? 'banned' : 'active', r.note))) toast(L('已更新', 'Updated'), 'ok');
+  };
+  act.uResetPw = async el => {
+    const u = user(el.dataset.id);
+    const r = await confirmBox(L('重设默认密码', 'Reset to default password'), L(`将「${esc(u.nickname)}」的密码重设为默认密码，请通过私下渠道告知用户。`, `Reset "${esc(u.nickname)}" to a default password and share it privately.`), { extra: `<div class="field"><label>${L('默认密码（至少 6 位）', 'Default password (min 6)')}</label><input class="input" data-v="pw" value="carat123"></div>` }); if (!r) return;
+    if (guard(() => C.resetUserPw(me, u.id, r.vals.pw))) toast(L('已重设默认密码', 'Password reset'), 'ok');
+  };
+  act.uDelPw = async el => {
+    const u = user(el.dataset.id);
+    const r = await confirmBox('Delete Password', L('删除后该账号将无法登录，直到重设密码。系统不允许无密码登录。', 'The account cannot sign in until a password is reset. Passwordless login is never allowed.') + ' ' + pend('具体语义待确认', 'Exact meaning pending'), { danger: true, ok: L('删除密码', 'Delete password') }); if (!r) return;
+    if (guard(() => C.deleteUserPw(me, u.id))) toast(L('密码已删除', 'Password deleted'), 'ok');
+  };
+  act.uVip = async el => {
+    const u = user(el.dataset.id);
+    const r = await confirmBox(L('手动设定 VIP', 'Override VIP'), L('VIP 1–5 规则本轮未确认；此处仅保留原有的手动覆盖功能。', 'VIP 1–5 rules are not confirmed this round; only the existing manual override is kept.') + ' ' + pend(), { note: 'optional', extra: `<div class="field"><label>VIP</label><select class="select" data-v="v"><option value="">${L('自动计算', 'Automatic')}</option><option>0</option><option>1</option><option>2</option><option>3</option></select></div>` }); if (!r) return;
+    if (guard(() => C.adminTx(me, 'super', s => { const before = s.users[u.id].vipOverride; s.users[u.id].vipOverride = r.vals.v === '' ? null : +r.vals.v; C.alog(me, 'users', 'vip_override', u.id, 'ok', { before: { vip: before }, after: { vip: s.users[u.id].vipOverride }, note: r.note }); }))) toast(L('已更新', 'Updated'), 'ok');
+  };
+
+  /* =====================================================================
+   * VIEWS
+   * ===================================================================== */
+  const VIEWS = {};
+
+  VIEWS.dash = () => {
+    const s = S(); const users = Object.values(s.users); const now = C.now(); const day0 = new Date(now); day0.setHours(0, 0, 0, 0); const cnt = counts(); const a = acct();
+    const today = s.ledger.filter(e => e.at >= day0.getTime() && e.userId !== 'PLATFORM');
+    const tiles = [];
+    if (can('user.view')) tiles.push(['users', L('总用户数', 'Users'), num(users.length), `+${users.filter(u => u.createdAt >= day0.getTime()).length} ${L('今日', 'today')}`], ['me', L('在线用户', 'Online'), num(users.filter(u => u.online && u.status === 'active').length), L('Online 状态', 'Online flag')]);
+    if (canMod('rooms')) tiles.push(['room', L('开放房间', 'Open rooms'), num(s.rooms.filter(r => r.status === 'open').length), can('room.review') ? `${cnt.rooms} ${L('待审', 'pending')}` : '']);
+    if (cnt.content + cnt.rooms + cnt.guilds + cnt.users) tiles.push(['flag', L('待处理事项', 'Pending items'), num(cnt.content + cnt.rooms + cnt.guilds + cnt.users), '']);
+    if (can('finance.stats')) tiles.push(['wallet', L('今日充值（克拉金）', 'Top-up today (RM)'), rm(-today.filter(e => e.cat === 'recharge' && e.wallet === 'rm').reduce((x, e) => x + e.amount, 0)), L('含后台发放另计', 'admin grants separate')], ['diamond', L('平台礼物收入 30%', 'Platform 30% income'), num(s.platform.giftIncome), L('币币', 'coins')]);
+    const mine = s.walletOps.filter(o => o.admin === me);
+    if (WALLET_PERMS.slice(1).some(can)) tiles.push(['swap', L('我的钱包操作', 'My wallet ops'), num(mine.length), L(`今日 ${mine.filter(o => o.at >= day0.getTime()).length} 次`, `${mine.filter(o => o.at >= day0.getTime()).length} today`)]);
+    const g = myGuild(); if (g) tiles.push(['shield', L('我的公会', 'My guild'), esc(g.name), `${g.members.length} ${L('成员', 'members')}`]);
+    const todo = [[cnt.content, 'content', '条举报待处理', 'reports pending'], [cnt.rooms, 'rooms', '个开厅申请', 'room requests'], [cnt.guilds, 'guilds', '个公会事项', 'guild items'], [cnt.users, 'users', '个忘记密码请求', 'password requests']].filter(x => canMod(x[1]) && (x[0] || sup()));
+    const quick = [['ticket', 'events', '兑换码', 'Codes'], ['users', 'users', '查找用户 / 代充', 'Find user / top-up'], ['room', 'rooms', '房间管理', 'Rooms'], ['flag', 'content', '内容审核', 'Moderation'], ['gift', 'shop', '礼物与商城', 'Gifts & mall'], ['key', 'admins', '管理员与权限', 'Admins'], ['eye', 'privacy', '隐私日志', 'Privacy logs']].filter(q => canMod(q[1]));
+    const perms = a.roles.includes('super') ? `<span class="tag gold">${L('全部权限（含 Super Admin 专属）', 'All permissions (incl. Super Admin only)')}</span>` : a.perms.map(p => `<span class="tag gray">${permName(p)}</span>`).join(' ') || `<span class="tiny muted">${L('暂无权限', 'No permissions')}</span>`;
+    return `<div class="a-hero"><div><h1>${L('欢迎回来，', 'Welcome back, ')}${esc(uname(me))}！</h1><p>${a.roles.map(r => `<span class="tag">${roleName(r)}</span>`).join(' ')} ${sim('本地真实统计', 'Live local data')}</p></div>${A.mascot(120)}</div>
+      ${tiles.length ? `<div class="tiles">${tiles.map(([ic, k, v, s2]) => `<div class="tile-s"><div class="row"><span class="t-ic">${icon(ic)}</span><span class="small muted">${k}</span></div><b class="num">${v}</b><span class="tiny muted">${s2}</span></div>`).join('')}</div>` : ''}
+      <div class="a-grid2 mt16">
+        <section class="card"><b>${L('快捷入口', 'Shortcuts')}</b><div class="quick">${quick.map(([ic, k, zh, en]) => `<button class="q-btn" data-a="mod" data-k="${k}">${icon(ic)}<span>${L(zh, en)}</span></button>`).join('') || `<p class="small muted">${L('暂无可用模块', 'No modules available')}</p>`}</div></section>
+        <section class="card"><b>${L('待办', 'To-do')}</b><div class="list mt8">${todo.map(([n, k, zh, en]) => `<div class="li" data-a="mod" data-k="${k}" style="cursor:pointer"><span class="badge-n" style="background:${n ? 'var(--red)' : 'var(--pista)'}">${n}</span><span class="grow small">${L(zh, en)}</span>${icon('next')}</div>`).join('') || `<p class="small muted">${L('暂无待办', 'Nothing pending')}</p>`}</div></section>
+      </div>
+      <section class="card mt16"><b>${L('我的权限', 'My permissions')}</b><div class="row wrap mt8" style="gap:6px">${perms}</div>${a.scope && (a.scope.guildId || (a.scope.roomIds || []).length) ? `<p class="small mt8">${L('管理范围', 'Scope')}: ${a.scope.guildId ? L('公会 ', 'Guild ') + esc((S().guilds.find(x => x.id === a.scope.guildId) || {}).name || '') : ''} ${(a.scope.roomIds || []).map(r => esc(T((S().rooms.find(x => x.id === r) || { name: { zh: r, en: r } }).name))).join('、')}</p>` : ''}</section>`;
+  };
+
+  VIEWS.users = () => {
+    const s = S();
+    const list = [['list', '用户列表', 'Users'], ['pw', '忘记密码请求', 'Password requests', s.pwRequests.filter(p => p.status === 'pending').length, can('user.pwreset')], ['wops', sup() || can('finance.tx') ? '钱包操作记录' : '我的钱包操作', sup() || can('finance.tx') ? 'Wallet op log' : 'My wallet ops', 0, WALLET_PERMS.slice(1).some(can) || can('finance.tx')]];
+    const t = sub('users', list); const head = tabs('users', list);
+    if (t === 'pw') return head + table('pw', [[L('用户', 'User'), r => { const u = C.findUser(r.username); return u ? userCell(u.id) : esc(r.username) + ` <span class="tag red">${L('不存在', 'Unknown')}</span>`; }], [L('备注', 'Note'), r => esc(r.note)], [L('时间', 'Time'), r => ft(r.at)], [L('状态', 'Status'), r => status(r.status)], [L('操作', 'Action'), r => r.status === 'pending' && C.findUser(r.username) ? `<button class="btn xs" data-a="uResetPw" data-id="${C.findUser(r.username).id}">${L('重设默认密码', 'Reset')}</button>` : '']], s.pwRequests.slice().reverse());
+    if (t === 'wops') return head + wopsTable(s.walletOps.filter(o => sup() || can('finance.tx') || o.admin === me));
+    const q = (ui.q.users || '').toLowerCase(); const st = ui.q.ustatus || '';
+    const rows = Object.values(s.users).filter(u => (!q || u.username.toLowerCase().includes(q) || u.nickname.toLowerCase().includes(q) || u.displayId.includes(q)) && (!st || u.status === st || (st === 'guild' && u.guildId) || (st === 'vip' && C.vipLevel(u.id)) || (st === 'admin' && C.adminAcct(u.id))));
+    rows.sort((a, b) => b.createdAt - a.createdAt);
+    const wv = can('wallet.view');
+    return head + `<div class="filters"><div class="a-search sm">${icon('search')}<input id="uq" placeholder="${L('用户名 / 昵称 / ID', 'Name / ID')}" value="${esc(ui.q.users || '')}" data-input="uq"></div><select class="select sm" id="ust" data-change="ust"><option value="">${L('全部状态', 'All')}</option>${[['active', '正常', 'Active'], ['banned', '已停用', 'Suspended'], ['guild', '公会成员', 'In guild'], ['vip', 'VIP', 'VIP'], ['admin', '管理员', 'Admins']].map(([k, zh, en]) => `<option value="${k}" ${st === k ? 'selected' : ''}>${L(zh, en)}</option>`).join('')}</select></div>`
+      + table('users', [[L('用户', 'User'), u => userCell(u.id)], [L('等级', 'Level'), u => `Lv.${C.levelOf(u.giftSpent).level}${C.vipLevel(u.id) ? ` <span class="vip">VIP${C.vipLevel(u.id)}</span>` : ''}`], ...(wv ? [[L('克拉金', 'RM'), u => `<span class="num">${rm(u.rmCents)}</span>`], [L('币币', 'Coins'), u => `<span class="num">${num(u.coins)}</span>`]] : []), [L('公会', 'Guild'), u => { const g = C.guildOf(u.id); return g ? esc(g.name) : '—'; }], [L('状态', 'Status'), u => status(u.status) + (C.adminAcct(u.id) ? ` <span class="tag gold">${L('管理员', 'Admin')}</span>` : '')], [L('注册时间', 'Joined'), u => `<span class="tiny">${ft(u.createdAt)}</span>`], ['', u => `<button class="btn xs soft" data-a="userDrawer" data-id="${u.id}">${WALLET_PERMS.slice(1).some(can) ? L('详情 / 钱包', 'Detail / wallet') : L('详情', 'Detail')}</button>`]], rows);
+  };
+  act.uq = el => { ui.q.users = el.value; ui.page.users = 1; render(); };
+  act.ust = el => { ui.q.ustatus = el.value; ui.page.users = 1; render(); };
+  const wopsTable = rows => table('wops', [[L('时间', 'Time'), o => `<span class="tiny">${ft(o.at)}</span>`], [L('管理员', 'Admin'), o => plainUser(o.admin)], [L('对象', 'Target'), o => userCell(o.userId)], [L('钱包', 'Wallet'), o => o.wallet === 'rm' ? `<span class="tag gold">${L('克拉金', 'RM')}</span>` : `<span class="tag">${L('币币', 'Coins')}</span>`], [L('操作', 'Type'), o => L(...OPN[o.op])], [L('金额', 'Amount'), o => `<b class="num ${o.op === 'deduct' ? 'amt-neg' : 'amt-pos'}">${o.op === 'deduct' ? '−' : '+'}${fmtW(o.wallet, o.amount)}</b>`], [L('操作前', 'Before'), o => `<span class="num tiny">${fmtW(o.wallet, o.before)}</span>`], [L('操作后', 'After'), o => `<span class="num tiny">${fmtW(o.wallet, o.after)}</span>`], [L('备注', 'Note'), o => `<span class="small">${esc(o.note)}</span>`]], rows, 12);
+
+  /* ---------- 02 内容审核：下架 / 驳回无需原因；可主动下架；记录完整 ---------- */
+  const RS = () => ({ spam: L('广告/垃圾', 'Spam'), abuse: L('辱骂骚扰', 'Abuse'), adult: L('色情低俗', 'Adult'), fake: L('冒充', 'Impersonation'), other: L('其他', 'Other') });
+  const momentLine = (m, n = 40) => m ? `<div class="small">${esc(uname(m.author))}：${esc((m.text || '').slice(0, n))}${m.media && m.media.length ? ` <span class="tiny muted">+${m.media.length} ${L('媒体', 'media')}</span>` : ''}</div>` : '—';
+  const mStatus = m => m.status === 'ok' ? status('active') : m.status === 'removed' ? `<span class="tag red">${L('已下架', 'Removed')}</span>` : `<span class="tag gray">${L('作者已删除', 'Deleted by author')}</span>`;
+  VIEWS.content = () => {
+    const s = S();
+    const list = [['reports', '举报', 'Reports', s.reports.filter(r => r.status === 'pending').length, can('report.view')], ['moments', '动态列表', 'Moments', 0, can('moment.takedown') || can('report.view')], ['records', '处理记录', 'Records', 0, can('report.view') || can('moment.takedown')]];
+    const t = sub('content', list); const head = tabs('content', list);
+    const target = r => { if (r.type === 'moment') { const m = s.moments.find(x => x.id === r.targetId); return m ? `<span class="tag gray">${L('动态', 'Moment')}</span> ${momentLine(m)} ${m.status !== 'ok' ? mStatus(m) : ''}` : '—'; } if (r.type === 'user') return `<span class="tag gray">${L('用户', 'User')}</span> ` + userCell(r.targetId); if (r.type === 'room') { const rm2 = s.rooms.find(x => x.id === r.targetId); return `<span class="tag gray">${L('房间', 'Room')}</span> ` + esc(rm2 ? T(rm2.name) : r.targetId); } return esc(r.targetId); };
+    if (t === 'moments') {
+      const q = (ui.q.mq || '').toLowerCase();
+      const rows = s.moments.filter(m => !q || (m.text || '').toLowerCase().includes(q) || uname(m.author).toLowerCase().includes(q));
+      return head + `<div class="filters"><div class="a-search sm">${icon('search')}<input id="mq" placeholder="${L('搜索内容 / 作者', 'Search text / author')}" value="${esc(ui.q.mq || '')}" data-input="mq"></div><span class="tiny muted">${L('可在无人举报时主动下架违规内容；作者会自动收到通知。', 'You may take down violating content without a report; the author is notified automatically.')}</span></div>`
+        + table('moments', [[L('作者', 'Author'), m => userCell(m.author)], [L('内容', 'Content'), m => `<div class="small">${esc((m.text || '').slice(0, 70))}</div><div class="tiny muted">${m.media.length} ${L('个媒体', 'media')} · 👍${m.likes.length} 💬${m.comments.length} · ${L('举报', 'reports')} ${s.reports.filter(r => r.targetId === m.id).length}</div>`], [L('状态', 'Status'), mStatus], [L('时间', 'Time'), m => `<span class="tiny">${ft(m.createdAt)}</span>`], ['', m => m.status === 'ok' && can('moment.takedown') ? `<button class="btn xs danger" data-a="takedown" data-mid="${m.id}">${L('下架', 'Take down')}</button>` : '']], rows);
+    }
+    if (t === 'records') {
+      return head + `<h4 class="mb8">${L('举报记录', 'Report records')}</h4>` + table('rrec', [[L('举报', 'Report'), r => `<b class="small">${RS()[r.reason] || esc(r.reason)}</b><div class="tiny muted">${esc(r.note || '')} · ${L('举报人', 'by')} ${esc(uname(r.reporter))}</div>`], [L('内容', 'Content'), target], [L('状态', 'Status'), r => status(r.status)], [L('处理人', 'Handler'), r => r.handledBy ? esc(uname(r.handledBy)) : '—'], [L('处理时间', 'Handled'), r => `<span class="tiny">${ft(r.handledAt)}</span>`], [L('结果', 'Result'), r => r.result === 'takedown' ? `<span class="tag red">${L('已下架', 'Removed')}</span>` : r.result === 'dismissed' ? `<span class="tag gray">${L('已驳回', 'Dismissed')}</span>` : r.status === 'pending' ? '—' : esc(r.result || r.status)]], s.reports.slice().reverse(), 8)
+        + `<h4 class="mb8 mt16">${L('审核操作记录（含主动下架）', 'Moderation actions (incl. proactive)')}</h4>` + table('mlog', [[L('时间', 'Time'), x => `<span class="tiny">${ft(x.at)}</span>`], [L('操作', 'Action'), x => x.action === 'takedown' ? `<span class="tag red">${L('下架', 'Takedown')}</span>${x.proactive ? ` <span class="tag">${L('主动', 'Proactive')}</span>` : ''}` : `<span class="tag gray">${L('驳回举报', 'Dismiss')}</span>`], [L('内容', 'Content'), x => x.content != null ? `<span class="small">${esc(uname(x.author))}：${esc(x.content.slice(0, 50))}</span>` : `<span class="mono tiny">${esc(x.reportId)}</span>`], [L('处理人', 'Handler'), x => esc(uname(x.admin))], [L('备注', 'Note'), x => `<span class="small">${esc(x.note)}</span>`]], s.modLogs, 8);
+    }
+    return head + `<div class="notice-bar sim mb12">${icon('info')}<span>${L('核实后下架：内容对他人隐藏，作者自动收到通知与登录弹窗。下架与驳回无需填写原因（备注选填）。', 'After verifying, takedown hides the content and the author is notified automatically. No reason is required (note optional).')}</span></div>`
+      + table('reports', [[L('对象', 'Target'), target], [L('原因', 'Reason'), r => `<b class="small">${RS()[r.reason] || esc(r.reason)}</b><div class="tiny muted">${esc(r.note)}</div>`], [L('举报人', 'Reporter'), r => userCell(r.reporter)], [L('时间', 'Time'), r => `<span class="tiny">${ft(r.at)}</span>`], [L('状态', 'Status'), r => status(r.status)], [L('操作', 'Action'), r => r.status !== 'pending' ? `<span class="tiny muted">${esc(uname(r.handledBy || ''))}</span>` : can('report.handle') || can('moment.takedown') ? `<div class="row">${r.type === 'moment' && can('moment.takedown') && (s.moments.find(m => m.id === r.targetId) || {}).status === 'ok' ? `<button class="btn xs danger" data-a="takedown" data-mid="${r.targetId}">${L('核实并下架', 'Verify & remove')}</button>` : ''}${r.type === 'user' && canMod('users') ? `<button class="btn xs ghost" data-a="userDrawer" data-id="${r.targetId}">${L('查看用户', 'Open user')}</button>` : ''}${can('report.handle') ? `<button class="btn xs ghost" data-a="dismiss" data-id="${r.id}">${L('驳回', 'Dismiss')}</button>` : ''}</div>` : '']], s.reports.slice().reverse());
+  };
+  act.mq = el => { ui.q.mq = el.value; ui.page.moments = 1; render(); };
+  act.takedown = async el => {
+    const m = S().moments.find(x => x.id === el.dataset.mid); if (!m) return;
+    const r = await confirmBox(L('下架动态', 'Take down moment'), L(`作者：${esc(uname(m.author))}<br>内容：「${esc((m.text || '').slice(0, 80))}」<br>下架后作者将自动收到通知与登录弹窗。`, `Author: ${esc(uname(m.author))}<br>"${esc((m.text || '').slice(0, 80))}"<br>The author is notified automatically.`), { danger: true, note: 'optional', ok: L('下架并通知', 'Remove & notify') }); if (!r) return;
+    if (guard(() => C.takedownMoment(me, m.id, r.note))) toast(L('已下架并通知作者', 'Removed; author notified'), 'ok');
+  };
+  act.dismiss = async el => { const r = await confirmBox(L('驳回举报', 'Dismiss report'), L('该举报将标记为不成立。', 'Mark this report as unfounded.'), { note: 'optional' }); if (!r) return; if (guard(() => C.dismissReport(me, el.dataset.id, r.note))) toast(L('已驳回', 'Dismissed'), 'ok'); };
+
+  /* ---------- 03 房间管理 ---------- */
+  const gActive = gid => { const g = gid && S().guilds.find(x => x.id === gid); return g && g.status === 'active' ? g : null; };
+  VIEWS.rooms = () => {
+    const s = S();
+    const list = [['apps', '开厅申请', 'Requests', s.roomApps.filter(r => r.status === 'pending').length, can('room.review')], ['list', '房间列表', 'Rooms']];
+    const t = sub('rooms', list); const head = tabs('rooms', list);
+    if (t === 'apps') return head + `<p class="small muted mb8">${L('通过无需原因；拒绝须填写原因，原因会随通知发送给申请人。', 'Approving needs no reason; rejecting requires one, which is sent to the applicant.')}</p>` + table('rapps', [[L('申请人', 'Applicant'), r => userCell(r.uid)], [L('厅名', 'Name'), r => `<b>${esc(r.name)}</b>`], [L('说明', 'Reason'), r => `<span class="small">${esc(r.reason)}</span>`], [L('归属', 'Owner type'), r => r.guildId ? `<span class="tag peach">${L('公会', 'Guild')} ${esc((s.guilds.find(g => g.id === r.guildId) || {}).name || '')}</span>` : `<span class="tag">${L('个人', 'Personal')}</span>`], [L('时间', 'Time'), r => `<span class="tiny">${ft(r.at)}</span>`], [L('状态', 'Status'), r => status(r.status) + (r.rejectReason ? `<div class="tiny muted">${esc(r.rejectReason)}</div>` : '')], ['', r => r.status === 'pending' ? `<div class="row"><button class="btn xs" data-a="roomApp" data-id="${r.id}" data-ok="1">${L('通过并创建', 'Approve')}</button><button class="btn xs ghost" data-a="roomApp" data-id="${r.id}" data-ok="0">${L('拒绝', 'Reject')}</button></div>` : '']], s.roomApps.slice().reverse());
+    const broad = any('room.close', 'room.create', 'room.review') || sup();
+    const rows = s.rooms.filter(r => broad || C.canAdminRoom(me, r));
+    return head + `<div class="row wrap mb12">${can('room.create') ? `<button class="btn sm" data-a="newRoom">${icon('plus')} ${L('直接开设房间', 'Open a room')}</button>` : ''}<span class="tiny muted">${L('公会旗下房间由公会自行管理，Super Admin 只读，不能绕过公会。', 'Guild rooms are managed by their guild; Super Admin is read-only and cannot bypass the guild.')}</span></div>`
+      + table('rooms', [[L('房间', 'Room'), r => `<div class="row"><span class="r-thumb">${A.cover(r.cover)}</span><div><b>${esc(T(r.name))}</b><div class="tiny muted">ID ${r.displayId}${r.official ? ' · ' + L('官方', 'Official') : ''}</div></div></div>`], [L('房主', 'Owner'), r => userCell(r.owner)], [L('房间管理员', 'Mods'), r => r.admins.map(a => esc(uname(a))).join('、') || '—'], [L('公会', 'Guild'), r => gActive(r.guildId) ? `<span class="tag peach">${esc(gActive(r.guildId).name)}</span>` : L('独立', 'Independent')], [L('状态', 'Status'), r => status(r.status) + (r.closeReason ? `<div class="tiny muted">${esc(r.closeReason)}</div>` : '')], ['', r => roomActions(r)]], rows);
+  };
+  function roomActions(r) {
+    const g = gActive(r.guildId); const b = [];
+    if (C.canAdminRoom(me, r)) b.push(`<button class="btn xs soft" data-a="roomMods" data-id="${r.id}">${L('房管', 'Mods')}</button>`);
+    if (!g) {
+      if (r.status === 'open' && can('room.close')) b.push(`<button class="btn xs ghost" data-a="roomClose" data-id="${r.id}">${L('关闭', 'Close')}</button>`);
+      if (r.status !== 'open' && can('room.create')) b.push(`<button class="btn xs ghost" data-a="roomOpen" data-id="${r.id}">${L('重新开放', 'Reopen')}</button>`);
+      if (can('room.create')) b.push(`<button class="btn xs ghost" data-a="roomEdit" data-id="${r.id}">${L('编辑', 'Edit')}</button>`);
+      if (can('guild.assignRoom') && S().guilds.some(x => x.status === 'active')) b.push(`<button class="btn xs ghost" data-a="assignRoom" data-id="${r.id}">${L('分配给公会', 'Assign to guild')}</button>`);
+    } else if (!C.canAdminRoom(me, r)) b.push(`<span class="tag gray">${L('公会自管 · 只读', 'Guild-managed · read-only')}</span>`);
+    return `<div class="row wrap">${b.join('')}</div>`;
+  }
+  act.roomApp = async el => {
+    const a = S().roomApps.find(x => x.id === el.dataset.id); const ok = el.dataset.ok === '1';
+    const r = await confirmBox(ok ? L('通过并创建房间', 'Approve & create room') : L('拒绝申请', 'Reject request'), L(`申请人：${esc(uname(a.uid))} · 厅名：${esc(a.name)}`, `Applicant: ${esc(uname(a.uid))} · ${esc(a.name)}`), { danger: !ok, note: ok ? 'none' : 'required' }); if (!r) return;
+    if (guard(() => C.reviewRoomApp(me, a.id, ok, r.note))) toast(ok ? L('已通过，房间已创建', 'Approved; room created') : L('已拒绝并通知申请人', 'Rejected; applicant notified'), 'ok');
+  };
+  act.roomClose = async el => { const rm2 = S().rooms.find(x => x.id === el.dataset.id); const r = await confirmBox(L('关闭房间', 'Close room'), esc(T(rm2.name)) + `<p class="small muted">${L('关闭原因将随通知发送给房主。', 'The reason is sent to the room owner.')}</p>`, { danger: true, note: 'required', ok: L('关闭', 'Close') }); if (!r) return; if (guard(() => C.setRoomStatus(me, rm2.id, false, r.note))) toast(L('房间已关闭，已通知房主', 'Room closed; owner notified'), 'ok'); };
+  act.roomOpen = async el => { const rm2 = S().rooms.find(x => x.id === el.dataset.id); const r = await confirmBox(L('重新开放房间', 'Reopen room'), esc(T(rm2.name))); if (!r) return; if (guard(() => C.setRoomStatus(me, rm2.id, true, ''))) toast(L('已开放', 'Reopened'), 'ok'); };
+  act.newRoom = async () => {
+    const r = await confirmBox(L('直接开设房间', 'Open a room'), L('由平台直接开设（官方房间，不属于任何公会）。', 'Opened directly by the platform (official, not in a guild).'), { extra: `<div class="field"><label>${L('厅名', 'Room name')}</label><input class="input" data-v="name" maxlength="20"></div><div class="field"><label>${L('房主（用户名或用户 ID）', 'Owner (username or user ID)')}</label><input class="input" data-v="owner"></div>`, ok: L('开设', 'Open') }); if (!r) return;
+    const u = C.findUser((r.vals.owner || '').trim()); if (!u) return toast(I.errMsg({ code: 'NOT_FOUND' }), 'err');
+    if (guard(() => C.createOfficialRoom(me, r.vals.name, u.id))) toast(L('房间已开设', 'Room opened'), 'ok');
+  };
+  act.roomEdit = el => {
+    const r = S().rooms.find(x => x.id === el.dataset.id);
+    const ov = modal({ title: L('编辑房间', 'Edit room'), body: `<div class="field"><label>${L('厅名（中文）', 'Name (zh)')}</label><input class="input" id="re_zh" value="${esc(r.name.zh)}"></div><div class="field"><label>${L('厅名（English）', 'Name (en)')}</label><input class="input" id="re_en" value="${esc(r.name.en)}"></div><div class="field"><label>${L('公告（中文）', 'Notice (zh)')}</label><input class="input" id="re_nz" value="${esc(r.notice.zh)}"></div><div class="field"><label>${L('公告（English）', 'Notice (en)')}</label><input class="input" id="re_ne" value="${esc(r.notice.en)}"></div>`, foot: `<button class="btn" id="re_save">${L('保存', 'Save')}</button>` });
+    ov.querySelector('#re_save').addEventListener('click', () => {
+      const g = k => ov.querySelector(k).value.trim(); if (!g('#re_zh')) return toast(I.errMsg({ code: 'EMPTY' }), 'err');
+      if (guard(() => C.adminTx(me, 'room.create', s => { const x = s.rooms.find(y => y.id === r.id); if (gActive(x.guildId)) throw bizErr('GUILD_ROOM'); const before = { name: x.name, notice: x.notice }; x.name = { zh: g('#re_zh'), en: g('#re_en') || g('#re_zh') }; x.notice = { zh: g('#re_nz'), en: g('#re_ne') || g('#re_nz') }; C.alog(me, 'rooms', 'edit_room', x.id, 'ok', { before, after: { name: x.name, notice: x.notice } }); }))) { ov._close(); toast(L('已保存', 'Saved'), 'ok'); }
+    });
+  };
+  act.roomMods = el => {
+    const draw = ov => { const r = S().rooms.find(x => x.id === el.dataset.id); ov.querySelector('.modal-b').innerHTML = `<p class="small muted">${esc(T(r.name))} · ${L('房主', 'Owner')} ${esc(uname(r.owner))}</p><div class="list">${r.admins.map(a => `<div class="li">${plainUser(a)}<span class="grow"></span><button class="btn xs ghost" data-rm="${a}">${L('撤销', 'Revoke')}</button></div>`).join('') || `<div class="small muted">${L('暂无房间管理员', 'No mods yet')}</div>`}</div><div class="row mt12"><input class="input grow" id="rm_add" placeholder="${L('用户名或用户 ID', 'Username or user ID')}"><button class="btn sm" data-add="1">${L('任命', 'Appoint')}</button></div>`; };
+    const ov = modal({ title: L('任免房间管理员', 'Room mods'), body: '' }); draw(ov);
+    ov.addEventListener('click', e => {
+      const b = e.target.closest('[data-rm],[data-add]'); if (!b) return;
+      if (b.dataset.rm) { if (guard(() => C.adminSetRoomAdmin(me, el.dataset.id, b.dataset.rm, false))) draw(ov); return; }
+      const u = C.findUser(ov.querySelector('#rm_add').value.trim()); if (!u) return toast(I.errMsg({ code: 'NOT_FOUND' }), 'err');
+      if (guard(() => C.adminSetRoomAdmin(me, el.dataset.id, u.id, true))) draw(ov);
+    });
+  };
+  act.assignRoom = async el => {
+    const rm2 = S().rooms.find(x => x.id === el.dataset.id); const gs = S().guilds.filter(g => g.status === 'active');
+    const r = await confirmBox(L('分配房间给公会', 'Assign room to guild'), esc(T(rm2.name)) + `<p class="small muted">${L('分配后该房间由公会自行管理；原房间管理员与管理范围会被清除。', 'After assignment the guild manages the room; existing mods and scopes are cleared.')}</p>`, { extra: `<div class="field"><label>${L('公会', 'Guild')}</label><select class="select" data-v="g">${gs.map(g => `<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div>`, ok: L('分配', 'Assign') }); if (!r) return;
+    if (guard(() => C.assignRoomToGuild(me, rm2.id, r.vals.g))) toast(L('已分配', 'Assigned'), 'ok');
+  };
+
+  /* ---------- 04 公会管理：Super Admin 只读 + 分配房间 + 解散；会长管理所属公会 ---------- */
+  const GR = () => ({ leader: L('会长', 'Leader'), vice: L('副会长', 'Vice'), admin: L('管理员', 'Admin'), member: L('成员', 'Member') });
+  VIEWS.guilds = () => {
+    const s = S(); const pidx = C.periodIndex(C.now()); const mg = myGuild();
+    const list = [['mine', '我的公会', 'My guild', mg ? s.guildJoinApps.filter(a => a.guildId === mg.id && a.status === 'pending').length + s.guildExits.filter(x => x.guildId === mg.id && x.status === 'pending').length : 0, !!mg], ['list', '公会列表', 'Guilds', 0, sup()], ['apps', '创建审核', 'Creation', s.guildApps.filter(a => a.status === 'pending').length, sup()], ['joins', '加入 / 退出记录', 'Join / exit records', 0, sup()], ['flow', '流水与奖励记录', 'Flow & rewards', 0, sup()]];
+    const t = sub('guilds', list); const head = tabs('guilds', list);
+    const ro = `<div class="notice-bar sim mb12">${icon('eye')}<span>${L('Super Admin 对公会为只读：不能修改公会资料、增删成员、管理公会房间或房管、干预运营与奖励发放。', 'Super Admin is read-only for guilds: no editing guild data, members, guild rooms or mods, operations or rewards.')}</span></div>`;
+    if (t === 'mine') return head + myGuildView(mg);
+    if (t === 'apps') return head + `<p class="small muted mb8">${L('通过无需原因；拒绝须填写原因并通知申请人。', 'Approving needs no reason; rejecting requires one and notifies the applicant.')}</p>` + table('gapps', [[L('申请人', 'Applicant'), a => userCell(a.uid)], [L('公会名', 'Name'), a => `<b>${esc(a.name)}</b>`], [L('说明', 'Reason'), a => esc(a.reason)], [L('时间', 'Time'), a => ft(a.at)], [L('状态', 'Status'), a => status(a.status) + (a.rejectReason ? `<div class="tiny muted">${esc(a.rejectReason)}</div>` : '')], ['', a => a.status === 'pending' ? `<div class="row"><button class="btn xs" data-a="guildApp" data-id="${a.id}" data-ok="1">${L('通过', 'Approve')}</button><button class="btn xs ghost" data-a="guildApp" data-id="${a.id}" data-ok="0">${L('拒绝', 'Reject')}</button></div>` : '']], s.guildApps.slice().reverse());
+    const gname = id => esc((s.guilds.find(g => g.id === id) || {}).name || id);
+    if (t === 'joins') return head + ro + `<h4 class="mb8">${L('加入记录', 'Join records')}</h4>` + table('gj', [[L('用户', 'User'), a => userCell(a.uid)], [L('公会', 'Guild'), a => gname(a.guildId)], [L('留言', 'Note'), a => esc(a.note)], [L('时间', 'Time'), a => `<span class="tiny">${ft(a.at)}</span>`], [L('状态', 'Status'), a => status(a.status)], [L('处理人', 'By'), a => a.reviewer ? esc(uname(a.reviewer)) : '—']], s.guildJoinApps.slice().reverse(), 8)
+      + `<h4 class="mb8 mt16">${L('退出记录', 'Exit records')}</h4>` + table('gx', [[L('用户', 'User'), x => userCell(x.uid)], [L('公会', 'Guild'), x => gname(x.guildId)], [L('原因', 'Reason'), x => esc(x.reason)], [L('时间', 'Time'), x => `<span class="tiny">${ft(x.at)}</span>`], [L('自动批准', 'Auto at'), x => x.autoAt ? `<span class="tiny">${ft(x.autoAt)}</span>` : '—'], [L('状态', 'Status'), x => status(x.status)]], s.guildExits.slice().reverse(), 8);
+    if (t === 'flow') {
+      const sel = ui.q.period != null ? +ui.q.period : pidx;
+      return head + ro + `<div class="filters"><label class="small">${L('周期', 'Period')}</label><select class="select sm" id="gperiod" data-change="gperiod">${[0, 1, 2, 3].map(k => `<option value="${pidx - k}" ${sel === pidx - k ? 'selected' : ''}>#${pidx - k} · ${ft(C.periodRange(pidx - k)[0]).slice(0, 10)}${k === 0 ? ' (' + L('本期', 'current') + ')' : ''}</option>`).join('')}</select></div>`
+        + table('gflow', [[L('排名', 'Rank'), x => `<b>${x.rank}</b>`], [L('公会', 'Guild'), x => `<b>${esc(x.g.name)}</b>`], [L('公会流水', 'Flow'), x => num(x.total)], [L('档位', 'Tier'), x => { const tt = C.tierFor(x.total); return tt ? `≥${num(tt.flow)} · ${tt.leaderPct}% / ${tt.memberPct}% ${pend()}` : `<span class="tiny muted">${L('未达标', 'None')}</span>`; }], [L('结算记录', 'Settlement'), x => { const done = s.guildRewards.find(r => r.gid === x.g.id && r.period === sel); return done ? `<span class="tag">${L('已结算', 'Settled')} ${num(done.total)}</span>` : `<span class="tiny muted">${L('未结算', 'Not settled')}</span>`; }]], C.guildRanking(sel).map((x, i) => ({ ...x, rank: i + 1 })))
+        + `<h4 class="mb8 mt16">${L('奖励与结算记录', 'Reward & settlement records')}</h4>` + table('grw', [[L('公会', 'Guild'), r => gname(r.gid)], [L('周期', 'Period'), r => '#' + r.period], [L('合计', 'Total'), r => num(r.total)], [L('明细', 'Items'), r => `<span class="tiny">${r.items.map(i => esc(uname(i.uid)) + ' ' + num(i.coins)).join('、')}</span>`], [L('时间', 'Time'), r => `<span class="tiny">${ft(r.at)}</span>`]], s.guildRewards.slice().reverse(), 8)
+        + `<p class="tiny muted">${L('奖励发放与财务结算本轮为待开放功能（不由 Super Admin 干预）。', 'Reward distribution and settlement are not open this round (Super Admin does not intervene).')} ${pend()}</p>`;
+    }
+    return head + ro + table('guilds', [[L('公会', 'Guild'), g => `<div class="row"><span class="g-em">${icon('shield')}</span><div><b>${esc(g.name)}</b><div class="tiny muted">ID ${g.displayId}</div></div></div>`], [L('会长', 'Leader'), g => userCell(g.leader)], [L('成员', 'Members'), g => g.members.length], [L('房间', 'Rooms'), g => s.rooms.filter(r => r.guildId === g.id).length], [L('本期流水', 'Flow'), g => num(C.guildFlow(g.id, pidx).total)], [L('状态', 'Status'), g => status(g.status) + (g.dissolveReason ? `<div class="tiny muted">${esc(g.dissolveReason)}</div>` : '')], ['', g => `<div class="row wrap"><button class="btn xs soft" data-a="guildView" data-id="${g.id}">${L('查看', 'View')}</button>${g.status === 'active' && can('guild.dissolve') ? `<button class="btn xs danger" data-a="dissolve" data-id="${g.id}">${L('解散', 'Dissolve')}</button>` : ''}</div>`]], s.guilds);
+  };
+  act.gperiod = el => { ui.q.period = el.value; render(); };
+  act.guildApp = async el => {
+    const a = S().guildApps.find(x => x.id === el.dataset.id); const ok = el.dataset.ok === '1';
+    const r = await confirmBox(ok ? L('通过公会创建', 'Approve guild') : L('拒绝公会创建', 'Reject guild'), esc(uname(a.uid)) + ' · ' + esc(a.name), { danger: !ok, note: ok ? 'none' : 'required' }); if (!r) return;
+    if (guard(() => C.reviewGuildApp(me, a.id, ok, r.note))) toast(L('已处理', 'Done'), 'ok');
+  };
+  act.guildView = el => {
+    const s = S(); const g = s.guilds.find(x => x.id === el.dataset.id); const pidx = C.periodIndex(C.now()); const f = C.guildFlow(g.id, pidx);
+    modal({ title: esc(g.name) + ' · ' + L('只读', 'Read-only'), cls: 'wide', body: `<dl class="kv"><dt>ID</dt><dd>${g.displayId}</dd><dt>${L('会长', 'Leader')}</dt><dd>${esc(uname(g.leader))}</dd><dt>${L('公告', 'Notice')}</dt><dd>${esc(T(g.notice))}</dd><dt>${L('成立', 'Founded')}</dt><dd>${ft(g.createdAt)}</dd><dt>${L('状态', 'Status')}</dt><dd>${status(g.status)}</dd><dt>${L('本期流水', 'Flow')}</dt><dd>${num(f.total)}</dd></dl>
+      <h4 class="mt12 mb8">${L('成员', 'Members')} (${g.members.length})</h4><div class="tbl-wrap"><table class="tbl"><thead><tr><th>${L('成员', 'Member')}</th><th>${L('角色', 'Role')}</th><th>${L('本期流水', 'Flow')}</th><th>${L('加入时间', 'Joined')}</th></tr></thead><tbody>${g.members.map(m => `<tr><td>${plainUser(m.uid)}</td><td>${GR()[m.role]}</td><td>${num((f.members.find(x => x.uid === m.uid) || {}).flow)}</td><td class="tiny">${ft(m.joinedAt)}</td></tr>`).join('')}</tbody></table></div>
+      <h4 class="mt12 mb8">${L('旗下房间', 'Rooms')}</h4><div class="list">${s.rooms.filter(r => r.guildId === g.id).map(r => `<div class="li small"><b class="grow">${esc(T(r.name))}</b><span>${L('房管', 'Mods')}: ${r.admins.map(a => esc(uname(a))).join('、') || '—'}</span> ${status(r.status)}</div>`).join('') || `<div class="small muted">—</div>`}</div>` });
+  };
+  act.dissolve = async el => {
+    const g = S().guilds.find(x => x.id === el.dataset.id);
+    const r = await confirmBox(L('解散公会', 'Dissolve guild'), L(`公会「${esc(g.name)}」（${g.members.length} 名成员）。`, `Guild "${esc(g.name)}" (${g.members.length} members).`) + `<p class="small muted">${L('解散后成员、房间、流水与奖励记录全部保留，不会永久删除；资产、成员与房间的后续处理规则待确认。所有成员会收到通知。', 'Members, rooms, flow and reward records are kept, nothing is permanently deleted; handling of assets, members and rooms is pending. All members are notified.')} ${pend()}</p>`, { danger: true, note: 'required', ok: L('解散', 'Dissolve') }); if (!r) return;
+    if (guard(() => C.dissolveGuild(me, g.id, r.note))) toast(L('公会已解散（记录已保留）', 'Guild dissolved (records kept)'), 'ok');
+  };
+  function myGuildView(g) {
+    if (!g) return '';
+    const s = S(); const pidx = C.periodIndex(C.now()); const f = C.guildFlow(g.id, pidx);
+    const joins = s.guildJoinApps.filter(a => a.guildId === g.id); const exits = s.guildExits.filter(x => x.guildId === g.id);
+    return `<div class="notice-bar mb12">${icon('shield')}<span>${L('你只能管理所属公会。', 'You can only manage your own guild.')} <b>${esc(g.name)}</b> · ID ${g.displayId}</span></div>
+      <div class="a-grid2"><section class="card"><b>${L('公会公告', 'Guild notice')}</b><div class="row mt8"><input class="input grow" id="mg_notice" value="${esc(T(g.notice))}" maxlength="80"><button class="btn sm" data-a="mgNotice" data-id="${g.id}">${L('保存', 'Save')}</button></div></section>
+      <section class="card"><b>${L('本期流水', 'Current flow')}</b> ${can('guild.flow') ? `<div class="big-time">${num(f.total)}</div>` : `<p class="small muted">${L('无权限', 'No permission')}</p>`}</section></div>
+      <h4 class="mt16 mb8">${L('成员', 'Members')} (${g.members.length})</h4>` + table('mgm', [[L('成员', 'Member'), m => userCell(m.uid)], [L('角色', 'Role'), m => m.role === 'leader' ? GR().leader : `<select class="select sm" data-change="mgRole" data-g="${g.id}" data-u="${m.uid}">${['vice', 'admin', 'member'].map(r => `<option value="${r}" ${m.role === r ? 'selected' : ''}>${GR()[r]}</option>`).join('')}</select>`], [L('本期流水', 'Flow'), m => can('guild.flow') ? num((f.members.find(x => x.uid === m.uid) || {}).flow) : '—'], [L('加入时间', 'Joined'), m => `<span class="tiny">${ft(m.joinedAt)}</span>`], ['', m => m.role !== 'leader' && can('guild.members') ? `<button class="btn xs ghost" data-a="mgKick" data-g="${g.id}" data-u="${m.uid}">${L('移出', 'Remove')}</button>` : '']], g.members, 8)
+      + `<h4 class="mt16 mb8">${L('加入申请', 'Join requests')}</h4>` + table('mgj', [[L('用户', 'User'), a => userCell(a.uid)], [L('留言', 'Note'), a => esc(a.note)], [L('时间', 'Time'), a => `<span class="tiny">${ft(a.at)}</span>`], [L('状态', 'Status'), a => status(a.status)], ['', a => a.status === 'pending' ? `<button class="btn xs" data-a="mgJoin" data-id="${a.id}" data-ok="1">${L('通过', 'Approve')}</button> <button class="btn xs ghost" data-a="mgJoin" data-id="${a.id}" data-ok="0">${L('拒绝', 'Reject')}</button>` : '']], joins.slice().reverse(), 6)
+      + `<h4 class="mt16 mb8">${L('退出申请', 'Exit requests')} ${pend('暂缓 3 天后自动批准', '3-day auto-approve')}</h4>` + table('mgx', [[L('用户', 'User'), x => userCell(x.uid)], [L('原因', 'Reason'), x => esc(x.reason)], [L('自动批准', 'Auto at'), x => x.autoAt ? `<span class="tiny">${ft(x.autoAt)}</span>` : '—'], [L('状态', 'Status'), x => status(x.status)], ['', x => x.status === 'pending' ? `<button class="btn xs" data-a="mgExit" data-id="${x.id}" data-k="approve">${L('批准', 'Approve')}</button>${x.autoAt ? '' : ` <button class="btn xs ghost" data-a="mgExit" data-id="${x.id}" data-k="defer">${L('暂缓', 'Defer')}</button>`}` : '']], exits.slice().reverse(), 6)
+      + `<h4 class="mt16 mb8">${L('旗下房间', 'Guild rooms')}</h4>` + table('mgr', [[L('房间', 'Room'), r => `<b>${esc(T(r.name))}</b>`], [L('房间管理员', 'Mods'), r => r.admins.map(a => esc(uname(a))).join('、') || '—'], [L('状态', 'Status'), r => status(r.status)], ['', r => C.canAdminRoom(me, r) ? `<button class="btn xs soft" data-a="roomMods" data-id="${r.id}">${L('任免房管', 'Mods')}</button>` : '']], s.rooms.filter(r => r.guildId === g.id), 6);
+  }
+  act.mgNotice = el => { if (guard(() => C.updateGuildProfile(me, el.dataset.id, { notice: document.getElementById('mg_notice').value }))) toast(L('已保存', 'Saved'), 'ok'); };
+  act.mgRole = el => { if (guard(() => C.setGuildRole(me, el.dataset.g, el.dataset.u, el.value))) { C.tx(() => C.alog(me, 'guilds', 'set_role', el.dataset.u, 'ok', { guild: el.dataset.g, role: el.value })); toast(L('已更新', 'Updated'), 'ok'); } else render(); };
+  act.mgKick = async el => { const r = await confirmBox(L('移出成员', 'Remove member'), esc(uname(el.dataset.u)), { danger: true }); if (!r) return; if (guard(() => C.guildRemoveMember(me, el.dataset.g, el.dataset.u))) toast(L('已移出', 'Removed'), 'ok'); };
+  act.mgJoin = el => { if (guard(() => C.reviewGuildJoin(me, el.dataset.id, el.dataset.ok === '1'))) { C.tx(() => C.alog(me, 'guilds', el.dataset.ok === '1' ? 'approve_join' : 'reject_join', el.dataset.id, 'ok')); toast(L('已处理', 'Done'), 'ok'); } };
+  act.mgExit = el => { if (guard(() => C.reviewGuildExit(me, el.dataset.id, el.dataset.k))) { C.tx(() => C.alog(me, 'guilds', el.dataset.k + '_exit', el.dataset.id, 'ok')); toast(L('已处理', 'Done'), 'ok'); } };
+
+  /* ---------- 财务 ---------- */
+  VIEWS.finance = () => {
+    const s = S();
+    const list = [['overview', '财务总览', 'Overview', 0, can('finance.stats')], ['recharge', '充值记录', 'Top-up records', 0, can('finance.recharge')], ['ledger', '永久账单', 'Ledger', 0, can('finance.tx')], ['wops', '后台钱包操作', 'Admin wallet ops', 0, can('finance.tx')], ['anomaly', '异常交易', 'Anomalies', C.anomalies().length, can('finance.tx')]];
+    const t = sub('finance', list); const head = tabs('finance', list);
+    if (t === 'overview') {
+      const rcRm = -C.sumCat('recharge', 'rm'), wdRm = C.sumCat('withdraw', 'rm'), giftSend = -C.sumCat('gift_send'), giftRecv = C.sumCat('gift_recv');
+      const users = Object.values(s.users); const manual = s.walletOps.filter(o => o.op !== 'deduct');
+      const tiles = [[L('用户克拉金总额', 'Total user RM'), rm(users.reduce((a, u) => a + u.rmCents, 0))], [L('用户币币总额', 'Total user coins'), num(users.reduce((a, u) => a + u.coins, 0))], [L('累计充值（克拉金）', 'Total top-up (RM)'), rm(rcRm)], [L('后台发放币币（计入充值）', 'Admin-granted coins'), num(manual.filter(o => o.wallet === 'coin').reduce((a, o) => a + o.amount, 0))], [L('后台发放克拉金（计入充值）', 'Admin-granted RM'), rm(manual.filter(o => o.wallet === 'rm').reduce((a, o) => a + o.amount, 0))], [L('累计提现到账', 'Total withdrawn (RM)'), rm(wdRm)], [L('送礼原价合计', 'Gift face value'), num(giftSend)], [L('收礼方入账', 'Recipients'), num(giftRecv)], [L('平台收入 30%', 'Platform 30%'), num(s.platform.giftIncome)], [L('兑换码发放', 'Codes issued'), num(C.sumCat('redeem'))]];
+      return head + `<div class="notice-bar sim mb12">${icon('info')}<span>${L('克拉金为内部虚拟 RM，无真实付款与现金提现。账单只追加，纠错使用冲正。', 'Virtual RM only; append-only ledger with reversals.')}</span></div><div class="tiles">${tiles.map(([k, v]) => `<div class="tile-s"><span class="small muted">${k}</span><b class="num">${v}</b></div>`).join('')}</div>`;
+    }
+    if (t === 'wops') return head + wopsTable(s.walletOps);
+    const q = ui.q.led || {}; let rows = s.ledger.slice().reverse();
+    if (t === 'anomaly') rows = C.anomalies().slice().reverse();
+    if (t === 'recharge') rows = rows.filter(e => e.cat === 'recharge');
+    if (q.cat && t !== 'recharge') rows = rows.filter(e => e.cat === q.cat); if (q.wallet) rows = rows.filter(e => e.wallet === q.wallet);
+    if (q.user) { const u = C.findUser(q.user) || Object.values(s.users).find(x => x.nickname === q.user); rows = rows.filter(e => u ? e.userId === u.id : e.txId.includes(q.user)); }
+    const reversed = new Set(s.ledger.filter(e => e.meta && e.meta.reversalOf).map(e => e.meta.reversalOf));
+    return head + `<div class="filters"><div class="a-search sm">${icon('search')}<input id="lq" placeholder="${L('用户名 / ID / 交易号', 'User / ID / TX')}" value="${esc(q.user || '')}" data-enter="ledQ"></div>${t !== 'recharge' ? `<select class="select sm" id="lcat" data-change="ledCat"><option value="">${L('全部类别', 'All categories')}</option>${Object.keys(CATS).map(k => `<option value="${k}" ${q.cat === k ? 'selected' : ''}>${L(...CATS[k])}</option>`).join('')}</select>` : ''}<select class="select sm" id="lw" data-change="ledW"><option value="">${L('双钱包', 'Both wallets')}</option><option value="rm" ${q.wallet === 'rm' ? 'selected' : ''}>${L('克拉金', 'RM')}</option><option value="coin" ${q.wallet === 'coin' ? 'selected' : ''}>${L('币币', 'Coins')}</option></select>${can('finance.tx') ? `<button class="btn sm ghost" data-a="ledCsv">${icon('download')} CSV</button>` : ''}</div>`
+      + table('ledger' + t, [[L('交易号', 'TX'), e => `<span class="mono">${e.txId}</span>`], [L('用户', 'User'), e => e.userId === 'PLATFORM' ? `<span class="tag gold">${L('平台', 'Platform')}</span>` : userCell(e.userId)], [L('钱包', 'Wallet'), e => e.wallet === 'rm' ? `<span class="tag gold">RM</span>` : `<span class="tag">${L('币币', 'Coins')}</span>`], [L('类别', 'Category'), e => catName(e.cat, e.meta) + (e.meta.admin ? `<div class="tiny muted">${L('操作人', 'by')} ${esc(uname(e.meta.admin))}</div>` : '') + (e.meta.value ? `<div class="tiny muted">${L('原价', 'Face')} ${num(e.meta.value)}</div>` : '')], [L('金额', 'Amount'), e => `<b class="num ${e.amount >= 0 ? 'amt-pos' : 'amt-neg'}">${e.amount >= 0 ? '+' : ''}${fmtW(e.wallet, e.amount)}</b>`], [L('余额', 'Balance'), e => `<span class="num tiny">${fmtW(e.wallet, e.balanceAfter)}</span>`], [L('时间', 'Time'), e => `<span class="tiny">${ft(e.at)}</span>`], ['', e => !sup() || e.cat === 'reversal' || e.cat === 'init' || e.userId === 'PLATFORM' ? '' : reversed.has(e.txId) ? `<span class="tag gray">${L('已冲正', 'Reversed')}</span>` : `<button class="btn xs ghost" data-a="reverse" data-tx="${e.txId}">${L('冲正', 'Reverse')}</button>`]], rows, 12);
+  };
+  act.ledQ = el => { ui.q.led = { ...(ui.q.led || {}), user: el.value.trim() }; ui.page = {}; render(); };
+  act.ledCat = el => { ui.q.led = { ...(ui.q.led || {}), cat: el.value }; ui.page = {}; render(); };
+  act.ledW = el => { ui.q.led = { ...(ui.q.led || {}), wallet: el.value }; ui.page = {}; render(); };
+  act.ledCsv = () => {
+    if (!can('finance.tx')) return;
+    const rows = [['entry_id', 'tx_id', 'user', 'wallet', 'category', 'amount', 'balance_after', 'time']].concat(S().ledger.map(e => [e.id, e.txId, e.userId, e.wallet, e.cat, e.amount, e.balanceAfter, new Date(e.at).toISOString()]));
+    const blob = new Blob(['﻿' + rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'carat-ledger.csv'; a.click();
+    C.tx(() => C.alog(me, 'finance', 'export_ledger', 'ledger', 'ok'));
+  };
+  act.reverse = async el => {
+    const tx = el.dataset.tx; const es = S().ledger.filter(e => e.txId === tx);
+    const r = await confirmBox(L('冲正交易', 'Reverse transaction'), `<span class="mono">${tx}</span><div class="list mt8">${es.map(e => `<div class="li small"><span class="grow">${e.userId === 'PLATFORM' ? L('平台', 'Platform') : esc(uname(e.userId))} · ${catName(e.cat, e.meta)}</span><b>${e.amount >= 0 ? '+' : ''}${fmtW(e.wallet, e.amount)}</b></div>`).join('')}</div><p class="small">${L('将追加等额反向分录，原记录保留。', 'Appends opposite entries; originals stay.')}</p>`, { danger: true, note: 'required', ok: L('冲正', 'Reverse') }); if (!r) return;
+    if (guard(() => C.adminTx(me, 'super', () => true)) && guard(() => C.reverse(me, tx, r.note, 'rv_' + tx))) toast(L('已冲正', 'Reversed'), 'ok');
+  };
+
+  /* ---------- 05 礼物与商城 ---------- */
+  const GC = () => ({ hot: L('热门', 'Hot'), cheer: L('应援', 'Cheer'), effect: L('特效', 'Effects'), luxury: L('豪华', 'Luxury') });
+  const MC = () => ({ voiceprint: L('声纹', 'Voiceprint'), frame: L('头像框', 'Frame'), vehicle: L('座驾', 'Vehicle'), entrance: L('进场特效', 'Entrance'), bubble: L('聊天气泡框', 'Bubble'), taillight: L('尾灯', 'Taillight'), card: L('资料卡', 'Card') });
+  const LIMITS = { image: 400 * 1024, fx: 1536 * 1024, sound: 600 * 1024 };
+  function readFile(input, kind) {
+    return new Promise((res, rej) => {
+      const f = input.files && input.files[0]; if (!f) return res(null);
+      const ok = { image: /^image\/(png|jpeg|webp|gif|svg\+xml)$/, fx: /^(image\/(png|gif|webp|apng)|video\/(webm|mp4))$/, sound: /^audio\/(mpeg|mp3|ogg|wav|x-wav|mp4|aac|x-m4a)$/ }[kind];
+      if (!ok.test(f.type)) return rej(bizErr('BAD_FILE'));
+      if (f.size > LIMITS[kind]) return rej(bizErr('FILE_TOO_BIG'));
+      const r = new FileReader(); r.onload = () => res({ src: r.result, type: f.type, name: f.name, size: f.size }); r.onerror = () => rej(bizErr('BAD_FILE')); r.readAsDataURL(f);
+    });
+  }
+  const bcText = b => !b || b.mode === 'none' ? L('不飘屏', 'No broadcast') : b.mode === 'all' ? L('每次都飘屏', 'Always') : L(`单次 ≥ ${num(b.min)} 币币`, `Per send ≥ ${num(b.min)} coins`);
+  const giftThumb = g => A.giftArt(g.art, 40);
+  VIEWS.shop = () => {
+    const s = S(); const retired = s.gifts.filter(g => g.retired).length + s.mall.filter(m => m.retired).length;
+    const list = [['gifts', '礼物', 'Gifts', 0, any('gift.view', 'gift.add', 'gift.edit', 'gift.list')], ['mall', '商城商品', 'Mall items', 0, can('shop.manage')], ['retired', '已清理（保留历史）', 'Retired (history kept)', 0, true]];
+    const t = sub('shop', list); const head = tabs('shop', list);
+    const note = `<div class="notice-bar sim mb12">${icon('info')}<span>${L(`本轮已清理所有直送礼物、测试礼物、占位礼物及商城商品（共 ${retired} 项，仅停用，历史账单与送礼记录保留）。盲盒「甜趣日常」及其 8 款奖品保持不变、不可在此修改。素材由你后续提供后在此新增。`, `All direct, test and placeholder gifts and mall items were retired this round (${retired} items; deactivated only, history kept). The "Sweet Days" blind box and its 8 prizes are unchanged and locked here. Add new assets here once supplied.`)}</span></div>`;
+    if (t === 'retired') return head + note + table('ret', [[L('素材', 'Art'), x => x.price != null ? giftThumb(x) : `<span class="sw" style="background:${x.color}"></span>`], [L('名称', 'Name'), x => `<b>${esc(x.name.zh)}</b><div class="tiny muted">${esc(x.name.en)}</div>`], [L('类型', 'Type'), x => x.price != null ? L('礼物', 'Gift') : MC()[x.cat]], [L('状态', 'Status'), () => `<span class="tag gray">${L('已清理', 'Retired')}</span>`]], [...s.gifts.filter(g => g.retired), ...s.mall.filter(m => m.retired)], 12);
+    if (t === 'mall') {
+      const rows = s.mall.filter(m => !m.retired);
+      return head + note + `<button class="btn sm mb12" data-a="editMall" data-id="">${icon('plus')} ${L('新增商品', 'Add item')}</button>` + table('mall', [[L('商品', 'Item'), m => `<div class="row">${m.img ? `<img src="${m.img}" style="width:36px;height:36px;object-fit:contain">` : `<span class="sw" style="background:${m.color}"></span>`}<div><b>${esc(m.name.zh)}</b><div class="tiny muted">${esc(m.name.en)}</div></div></div>`], [L('分类', 'Category'), m => MC()[m.cat]], [L('7 天', '7d'), m => m.prices.d7 ? num(m.prices.d7) : '—'], [L('30 天', '30d'), m => m.prices.d30 ? num(m.prices.d30) : '—'], [L('永久', 'Perm'), m => m.prices.perm ? num(m.prices.perm) : '—'], [L('上架', 'Listed'), m => `<label class="switch"><input type="checkbox" ${m.listed ? 'checked' : ''} data-change="mallListed" data-id="${m.id}"><span></span></label>`], ['', m => `<button class="btn xs soft" data-a="editMall" data-id="${m.id}">${L('编辑', 'Edit')}</button>`]], rows, 15);
+    }
+    const rows = s.gifts.filter(g => !g.retired);
+    return head + note + (can('gift.add') ? `<button class="btn sm mb12" data-a="editGift" data-id="">${icon('plus')} ${L('新增礼物', 'Add gift')}</button>` : '') + table('gifts', [[L('素材', 'Art'), giftThumb], [L('名称', 'Name'), g => `<b>${esc(g.name.zh)}</b><div class="tiny muted">${esc(g.name.en)}</div>`], [L('分类', 'Category'), g => g.box ? `<span class="tag gold">${L('盲盒', 'Blind box')}</span>` : g.boxOnly ? `<span class="tag">${L('盲盒奖品', 'Box prize')}</span>` : GC()[g.cat] || esc(g.cat)], [L('价格 / 价值', 'Price / value'), g => num(g.price)], [L('特效 / 音效', 'FX / sound'), g => `${g.fx ? `<span class="tag">FX</span>` : ''} ${g.sound ? `<span class="tag">♪</span>` : ''}` || '—'], [L('飘屏', 'Broadcast'), g => g.box || g.boxOnly ? `<span class="tiny muted">${L('按盲盒规则', 'Box rules')}</span>` : `<span class="tiny">${bcText(g.broadcast)}</span>`], [L('上架', 'Listed'), g => g.box || g.boxOnly ? `<span class="tag gray">🔒 ${L('本轮锁定', 'Locked')}</span>` : can('gift.list') ? `<label class="switch"><input type="checkbox" ${g.listed ? 'checked' : ''} data-change="giftListed" data-id="${g.id}"><span></span></label>` : (g.listed ? L('已上架', 'Listed') : L('未上架', 'Unlisted'))], ['', g => !g.box && !g.boxOnly && can('gift.edit') ? `<button class="btn xs soft" data-a="editGift" data-id="${g.id}">${L('编辑', 'Edit')}</button>` : '']], rows, 12);
+  };
+  act.giftListed = el => { if (!guard(() => C.setGiftListed(me, el.dataset.id, el.checked))) el.checked = !el.checked; else toast(el.checked ? L('已上架', 'Listed') : L('已下架', 'Unlisted'), 'ok'); };
+  act.mallListed = el => { if (!guard(() => C.setMallListed(me, el.dataset.id, el.checked))) el.checked = !el.checked; else toast(el.checked ? L('已上架', 'Listed') : L('已下架', 'Unlisted'), 'ok'); };
+  act.editGift = el => {
+    const g = S().gifts.find(x => x.id === el.dataset.id) || null; const b = (g && g.broadcast) || { mode: 'none', min: 0 };
+    let img = null, fx, sound; // undefined = 不修改；null = 移除
+    const up = (id, kind, label, cur, accept, perm) => can(perm) ? `<div class="field"><label>${label} <span class="tiny muted">≤ ${Math.round(LIMITS[kind] / 1024)}KB</span></label><input type="file" id="${id}" accept="${accept}" class="input">${cur ? `<div class="tiny muted mt4">${L('已有文件', 'Current file')} ✓ <button type="button" class="btn xs ghost" data-clear="${kind}">${L('移除', 'Remove')}</button></div>` : ''}</div>` : `<div class="field"><label>${label}</label><div class="tiny muted">${L('无上传权限', 'No upload permission')}</div></div>`;
+    const ov = modal({ title: g ? L('编辑礼物', 'Edit gift') : L('新增礼物', 'Add gift'), cls: 'wide', body: `<div class="a-form2"><div class="field"><label>${L('名称（中文）', 'Name (zh)')}</label><input class="input" id="eg_zh" value="${esc(g ? g.name.zh : '')}" maxlength="16"></div><div class="field"><label>Name (EN)</label><input class="input" id="eg_en" value="${esc(g ? g.name.en : '')}" maxlength="24"></div><div class="field"><label>${L('价格（正整数币币）', 'Price (coins)')}</label><input class="input" id="eg_p" value="${g ? g.price : ''}" inputmode="numeric"></div><div class="field"><label>${L('分类', 'Category')}</label><select class="select" id="eg_c">${Object.entries(GC()).map(([k, v]) => `<option value="${k}" ${g && g.cat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div></div>
+      <div class="row mb8"><span class="small muted">${L('预览', 'Preview')}</span><span id="eg_prev">${g ? giftThumb(g) : '—'}</span></div>
+      ${up('eg_img', 'image', L('静态图片（必填，PNG/JPG/WebP/GIF/SVG）', 'Static image (required)'), g && String(g.art).startsWith('img:'), 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml', 'upload.image').replace(/<button[^>]*data-clear="image"[^>]*>.*?<\/button>/, '')}
+      ${up('eg_fx', 'fx', L('动态特效（选填，GIF/APNG/WebP/WebM/MP4）', 'Animated effect (optional)'), g && g.fx, 'image/gif,image/png,image/webp,video/webm,video/mp4', 'upload.fx')}
+      ${up('eg_snd', 'sound', L('音效（选填，MP3/OGG/WAV/M4A）', 'Sound (optional)'), g && g.sound, 'audio/*', 'upload.sound')}
+      <div class="a-form2"><div class="field"><label>${L('飘屏条件', 'Broadcast condition')}</label><select class="select" id="eg_bm"><option value="none" ${b.mode === 'none' ? 'selected' : ''}>${L('不飘屏', 'None')}</option><option value="all" ${b.mode === 'all' ? 'selected' : ''}>${L('每次赠送都飘屏', 'Every send')}</option><option value="min" ${b.mode === 'min' ? 'selected' : ''}>${L('单次赠送价值 ≥ X 币币', 'Per-send value ≥ X coins')}</option></select></div><div class="field"><label>X（${L('币币', 'coins')}）</label><input class="input" id="eg_bx" value="${b.min || ''}" inputmode="numeric"></div></div>
+      <p class="tiny muted">${L('新礼物保存后默认「未上架」，确认无误后再上架。原型把文件存在本机浏览器（容量有限）；正式版须上传至服务器 / 对象存储并做格式与内容校验。', 'New gifts start unlisted. The prototype stores files in this browser (limited space); production must upload to server/object storage with validation.')}</p>`, foot: `<button class="btn" id="eg_s">${L('保存', 'Save')}</button>` });
+    const pick = (id, kind, set) => { const i = ov.querySelector('#' + id); i && i.addEventListener('change', () => readFile(i, kind).then(v => { set(v); if (kind === 'image' && v) ov.querySelector('#eg_prev').innerHTML = `<img src="${v.src}" style="width:48px;height:48px;object-fit:contain">`; }).catch(e => { i.value = ''; toast(I.errMsg(e), 'err'); })); };
+    pick('eg_img', 'image', v => { img = v; }); pick('eg_fx', 'fx', v => { fx = v ? { src: v.src, type: v.type } : undefined; }); pick('eg_snd', 'sound', v => { sound = v ? v.src : undefined; });
+    ov.querySelectorAll('[data-clear]').forEach(x => x.addEventListener('click', () => { if (x.dataset.clear === 'fx') fx = null; else sound = null; x.parentNode.textContent = L('保存后移除', 'Removed on save'); }));
+    ov.querySelector('#eg_s').addEventListener('click', () => {
+      const v = k => ov.querySelector(k).value.trim(); const bm = v('#eg_bm');
+      if (bm === 'min' && !(parseInt(v('#eg_bx'), 10) > 0)) return toast(I.errMsg({ code: 'NOT_INTEGER' }), 'err');
+      const data = { id: g ? g.id : undefined, zh: v('#eg_zh'), en: v('#eg_en'), price: /^\d+$/.test(v('#eg_p')) ? +v('#eg_p') : NaN, cat: v('#eg_c'), broadcast: { mode: bm, min: bm === 'min' ? parseInt(v('#eg_bx'), 10) : 0 } };
+      if (img) data.art = 'img:' + img.src; if (fx !== undefined) data.fx = fx; if (sound !== undefined) data.sound = sound;
+      if (guard(() => C.saveGift(me, data))) { ov._close(); toast(g ? L('已保存', 'Saved') : L('已新增（未上架）', 'Added (unlisted)'), 'ok'); }
+    });
+  };
+  act.editMall = el => {
+    const m = S().mall.find(x => x.id === el.dataset.id) || null; let img = null;
+    const ov = modal({ title: m ? L('编辑商品', 'Edit item') : L('新增商品', 'Add item'), cls: 'wide', body: `<div class="a-form2"><div class="field"><label>${L('名称（中文）', 'Name (zh)')}</label><input class="input" id="em_zh" value="${esc(m ? m.name.zh : '')}"></div><div class="field"><label>Name (EN)</label><input class="input" id="em_en" value="${esc(m ? m.name.en : '')}"></div><div class="field"><label>${L('分类', 'Category')}</label><select class="select" id="em_cat">${Object.entries(MC()).map(([k, v]) => `<option value="${k}" ${m && m.cat === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div><div class="field"><label>${L('主色', 'Colour')}</label><input class="input" id="em_c" type="color" value="${m ? m.color : '#C9A24B'}"></div><div class="field"><label>${L('7 天价格', '7-day price')}</label><input class="input" id="em_d7" value="${m && m.prices.d7 || ''}" placeholder="${L('留空 = 不售', 'blank = n/a')}"></div><div class="field"><label>${L('30 天价格', '30-day price')}</label><input class="input" id="em_d30" value="${m && m.prices.d30 || ''}"></div><div class="field"><label>${L('永久价格', 'Permanent price')}</label><input class="input" id="em_perm" value="${m && m.prices.perm || ''}"></div></div>
+      ${can('upload.image') ? `<div class="field"><label>${L('商品图片', 'Item image')} ${m ? '' : L('（必填）', '(required)')} <span class="tiny muted">≤ 400KB</span></label><input type="file" class="input" id="em_img" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml"></div>` : `<p class="tiny muted">${L('无图片上传权限', 'No image upload permission')}</p>`}
+      <label class="check"><input type="checkbox" id="em_l" ${m && m.listed ? 'checked' : ''}> ${L('上架', 'Listed')}</label>`, foot: `<button class="btn" id="em_s">${L('保存', 'Save')}</button>` });
+    const fi = ov.querySelector('#em_img'); fi && fi.addEventListener('change', () => readFile(fi, 'image').then(v => { img = v; }).catch(e => { fi.value = ''; toast(I.errMsg(e), 'err'); }));
+    ov.querySelector('#em_s').addEventListener('click', () => {
+      const v = k => ov.querySelector(k).value.trim(); const prices = {}; ['d7', 'd30', 'perm'].forEach(d => { if (v('#em_' + d)) prices[d] = /^\d+$/.test(v('#em_' + d)) ? +v('#em_' + d) : NaN; });
+      const data = { id: m ? m.id : undefined, zh: v('#em_zh'), en: v('#em_en'), cat: v('#em_cat'), color: v('#em_c'), prices, listed: ov.querySelector('#em_l').checked }; if (img) data.img = img.src;
+      if (guard(() => C.saveMallItem(me, data))) { ov._close(); toast(L('已保存', 'Saved'), 'ok'); }
+    });
+  };
+
+  /* ---------- 06 活动与兑换码：多奖励组合 ---------- */
+  const RT = () => C.REWARD_TYPES;
+  const rtName = t => { const x = RT().find(y => y[0] === t); return x ? L(x[1], x[2]) : t; };
+  function itemOptions(type) {
+    const s = S();
+    if (type === 'gift') return s.gifts.filter(g => !g.box && !g.boxOnly && !g.retired).map(g => [g.id, T(g.name) + ' · ' + num(g.price)]);
+    if (type === 'box') return s.gifts.filter(g => g.box && !g.retired).map(g => [g.id, T(g.name) + ' · ' + num(g.price)]);
+    if (['frame', 'vehicle', 'bubble'].includes(type)) return s.mall.filter(m => m.cat === type && !m.retired).map(m => [m.id, T(m.name)]);
+    if (type === 'badge') return s.badges.map(b => [b.id, T(b.name)]);
+    return null;
+  }
+  const itemName = rw => { const o = itemOptions(rw.type); const f = o && o.find(x => x[0] === rw.itemId); if (f) return f[1].split(' · ')[0]; const g = S().gifts.find(x => x.id === rw.itemId) || S().mall.find(x => x.id === rw.itemId) || S().badges.find(x => x.id === rw.itemId); return g ? T(g.name) : (rw.itemId || ''); };
+  function rwLabel(rw) {
+    if (rw.type === 'coin') return `${num(rw.amount)} ${L('币币', 'coins')}`;
+    if (rw.type === 'rm') return `${rm(rw.amount)} ${L('克拉金', 'Carat Gold')}`;
+    if (rw.type === 'gift' || rw.type === 'box') return `${rtName(rw.type)}「${esc(itemName(rw))}」×${num(rw.amount)}`;
+    if (['frame', 'vehicle', 'bubble'].includes(rw.type)) return `${rtName(rw.type)}「${esc(itemName(rw))}」${+rw.days ? rw.days + L(' 天', ' days') : L('永久', 'permanent')}`;
+    if (rw.type === 'badge') return `${L('徽章', 'Badge')}「${esc(itemName(rw))}」`;
+    return rtName(rw.type);
+  }
+  const rwDest = t => ({ coin: L('→ 币币钱包', '→ coin wallet'), rm: L('→ 克拉金钱包', '→ RM wallet'), gift: L('→ 背包（不计收礼流水）', '→ backpack (not gift income)'), box: L('→ 背包', '→ backpack'), frame: L('→ 我的装扮', '→ assets'), vehicle: L('→ 我的装扮', '→ assets'), bubble: L('→ 我的装扮', '→ assets'), badge: L('→ 徽章', '→ badges') })[t] || '';
+  const codeState = c => !c.active ? 'disabled' : c.expiresAt && C.now() > c.expiresAt ? 'expired' : c.claims.length >= c.maxClaims ? 'full' : 'active';
+  const blankCode = () => ({ code: '', rewards: [{ type: 'coin', itemId: '', amount: 100, days: 0, q: '' }], max: 10, days: 7, exclusive: '', reason: '' });
+  VIEWS.events = () => {
+    const s = S();
+    const list = [['codes', '兑换码', 'Redeem codes'], ['new', '创建兑换码', 'Create code', 0, can('code.create')], ['acts', '活动', 'Activities', 0, sup()]];
+    const t = sub('events', list); const head = tabs('events', list);
+    if (t === 'new') return head + codeBuilder();
+    if (t === 'acts') return head + table('acts', [[L('活动', 'Activity'), a => `<b>${esc(T(a.title))}</b><div class="tiny muted">${esc(T(a.desc))}</div>`], [L('类型', 'Type'), a => a.kind === 'firstPack' ? L('首充配套', 'First packs') : L('充值活动', 'Top-up event') + ' ' + pend()], [L('启用', 'Active'), a => can('econ.rules') ? `<label class="switch"><input type="checkbox" ${a.active ? 'checked' : ''} data-change="toggleAct" data-id="${a.id}"><span></span></label>` : (a.active ? L('启用', 'On') : L('停用', 'Off'))]], s.activities)
+      + `<div class="card mt12"><b>${L('首充配套（已确认规则）', 'First packs (confirmed)')}</b><div class="tbl-wrap mt8"><table class="tbl"><thead><tr><th>ID</th><th>${L('金额', 'Price')}</th><th>${L('币币', 'Coins')}</th><th>${L('赠币', 'Bonus')}</th><th>${L('返现', 'Cashback')}</th><th>${L('礼物', 'Gift')}</th><th>${L('已购人数', 'Buyers')}</th></tr></thead><tbody>${s.config.firstPacks.map(p => { const g = s.gifts.find(x => x.id === p.giftId); return `<tr><td>${p.id}</td><td>${rm(p.rmCents)}</td><td>${num(p.coins)}</td><td>${num(p.bonus)}</td><td>${rm(p.cashbackCents)}</td><td>${g ? esc(T(g.name)) : '—'} ${g && g.retired ? `<span class="tag gray">${L('礼物已清理', 'Gift retired')}</span>` : ''} ${pend()}</td><td>${Object.values(s.users).filter(u => u.packsUsed.includes(p.id)).length}</td></tr>`; }).join('')}</tbody></table></div></div>`;
+    return head + table('codes', [[L('兑换码', 'Code'), c => `<b class="mono" style="font-size:13px">${esc(c.code)}</b>${c.reason ? `<div class="tiny muted">${esc(c.reason)}</div>` : ''}`], [L('奖励', 'Rewards'), c => `<div class="small">${C.normRewards(c).map(rwLabel).join('<br>')}</div>`], [L('进度', 'Progress'), c => `${c.claims.length}/${c.maxClaims}<div class="progress" style="width:80px"><i style="width:${Math.min(100, c.claims.length / c.maxClaims * 100)}%"></i></div>`], [L('范围', 'Scope'), c => c.exclusive.length ? L(`指定 ${c.exclusive.length} 人`, `${c.exclusive.length} users`) : L('全平台', 'Everyone')], [L('有效期', 'Valid until'), c => c.expiresAt ? `<span class="tiny">${ft(c.expiresAt)}</span>` : L('永久', 'Permanent')], [L('状态', 'Status'), c => status(codeState(c))], ['', c => `<div class="row wrap"><button class="btn xs soft" data-a="codeView" data-id="${esc(c.code)}">${L('详情', 'Detail')}</button>${c.active && can('code.disable') ? `<button class="btn xs ghost" data-a="codeActive" data-id="${esc(c.code)}" data-on="0">${L('提前停用', 'Disable')}</button>` : ''}${!c.active && can('code.manage') ? `<button class="btn xs ghost" data-a="codeActive" data-id="${esc(c.code)}" data-on="1">${L('重新启用', 'Enable')}</button>` : ''}${can('code.create') ? `<button class="btn xs ghost" data-a="codeCopy" data-id="${esc(c.code)}">${L('复制配置', 'Copy')}</button>` : ''}</div>`]], s.redeemCodes.slice().reverse());
+  };
+  function codeBuilder() {
+    const c = ui.code = ui.code || blankCode();
+    const row = (rw, i) => { const opts = itemOptions(rw.type); const q = (rw.q || '').toLowerCase(); const fo = opts ? opts.filter(o => !q || o[1].toLowerCase().includes(q) || o[0] === rw.itemId) : null;
+      return `<div class="rw-row"><select class="select sm" id="rwt_${i}" data-change="rwType" data-i="${i}">${RT().map(([k, zh, en, ok]) => `<option value="${k}" ${rw.type === k ? 'selected' : ''} ${ok ? '' : 'disabled'}>${L(zh, en)}${ok ? '' : L('（未开放）', ' (not open)')}</option>`).join('')}</select>
+        ${opts ? `<div class="rw-item"><input class="input sm" id="rwq_${i}" placeholder="${L('搜索物品', 'Search item')}" value="${esc(rw.q || '')}" data-input="rwQ" data-i="${i}"><select class="select sm" id="rwi_${i}" data-change="rwItem" data-i="${i}"><option value="">${fo.length ? L('请选择', 'Select…') : L('暂无可选物品', 'No items available')}</option>${fo.map(o => `<option value="${o[0]}" ${rw.itemId === o[0] ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select></div>` : '<div class="rw-item"></div>'}
+        ${['coin', 'rm', 'gift', 'box'].includes(rw.type) ? `<label class="rw-n"><span class="tiny muted">${rw.type === 'rm' ? 'RM' : L('数量', 'Qty')}</span><input class="input sm" id="rwa_${i}" value="${rw.type === 'rm' ? (rw.amount / 100).toFixed(2) : rw.amount}" data-input="rwAmt" data-i="${i}" inputmode="decimal"></label>` : ''}
+        ${['frame', 'vehicle', 'bubble'].includes(rw.type) ? `<label class="rw-n"><span class="tiny muted">${L('天数（0=永久）', 'Days (0=perm)')}</span><input class="input sm" id="rwd_${i}" value="${rw.days}" data-input="rwDays" data-i="${i}" inputmode="numeric"></label>` : ''}
+        <span class="tiny muted rw-dest">${rwDest(rw.type)}</span><button class="icon-btn" data-a="rwDel" data-i="${i}" title="${L('删除', 'Delete')}">${icon('x')}</button></div>`; };
+    return `<section class="card"><div class="a-form2"><div class="field"><label>${L('兑换码（留空自动生成）', 'Code (blank = auto)')}</label><input class="input" id="cb_code" value="${esc(c.code)}" style="text-transform:uppercase" data-input="cbF" data-f="code" maxlength="24"></div>
+      <div class="field"><label>${L('领取上限（人）', 'Claim limit (users)')}</label><input class="input" id="cb_max" value="${c.max}" data-input="cbF" data-f="max" inputmode="numeric"></div>
+      <div class="field"><label>${L('有效期（天，0 = 永久）', 'Validity (days, 0 = permanent)')}</label><input class="input" id="cb_days" value="${c.days}" data-input="cbF" data-f="days" inputmode="numeric"></div>
+      <div class="field"><label>${L('原因（选填）', 'Reason (optional)')}</label><input class="input" id="cb_reason" value="${esc(c.reason)}" data-input="cbF" data-f="reason"></div></div>
+      <div class="field"><label>${L('指定用户（选填，用户名或 ID，逗号分隔；留空 = 全平台）', 'Specific users (optional; username/ID, comma; blank = everyone)')}</label><input class="input" id="cb_ex" value="${esc(c.exclusive)}" data-input="cbF" data-f="exclusive"></div>
+      <h4 class="mb8">${L('奖励组合', 'Rewards')}</h4><div class="rw-list">${c.rewards.map(row).join('')}</div>
+      <div class="row mt8"><select class="select sm" id="cb_addt">${RT().map(([k, zh, en, ok]) => `<option value="${k}" ${ok ? '' : 'disabled'}>${L(zh, en)}${ok ? '' : L('（未开放）', ' (not open)')}</option>`).join('')}</select><button class="btn sm soft" data-a="rwAdd">＋ ${L('添加奖励', 'Add reward')}</button></div>
+      <div id="cb_prev" class="mt16">${codePreview()}</div>
+      <div class="row end mt16"><button class="btn ghost" data-a="cbReset">${L('清空', 'Reset')}</button><button class="btn" data-a="cbCreate">${L('创建兑换码', 'Create code')}</button></div>
+      <p class="tiny muted">${L('每个账号每个兑换码限领一次。领取时全部奖励校验通过才一次性发放，不会部分到账、重复领取或超量领取。VIP 与房间背景奖励模块未完成，暂不可选。', 'One claim per account per code. All rewards are validated and granted together — no partial, duplicate or over-limit claims. VIP and room-background rewards are not finished and cannot be selected.')}</p></section>`;
+  }
+  const exIds = () => (ui.code.exclusive || '').split(/[,，\s]+/).filter(Boolean).map(x => C.findUser(x));
+  function codePreview() {
+    const c = ui.code; const max = /^\d+$/.test(String(c.max)) ? +c.max : 0; const ex = exIds(); const bad = ex.filter(x => !x).length;
+    const bud = C.codeBudget(c.rewards, max);
+    const budLines = Object.keys(bud).map(k => { const [type, itemId] = k.split(':'); const rw = { type, itemId, amount: bud[k], days: 0 }; const v = bud[k]; return type === 'coin' ? `${num(v)} ${L('币币', 'coins')}` : type === 'rm' ? `${rm(v)} ${L('克拉金', 'Carat Gold')}` : `${rtName(type)}「${esc(itemName(rw))}」×${num(v)}`; });
+    return `<div class="a-grid2"><div class="card-2 pad"><b class="small">${L('奖励预览（每人）', 'Reward preview (per user)')}</b><div class="small mt8">${c.rewards.map(r => (r.type !== 'coin' && r.type !== 'rm' && r.type !== 'badge' || r.type === 'badge') && itemOptions(r.type) && !r.itemId ? `<span style="color:var(--red)">${rtName(r.type)} · ${L('未选择物品', 'no item selected')}</span>` : rwLabel(r) + ` <span class="tiny muted">${rwDest(r.type)}</span>`).join('<br>') || '—'}</div></div>
+      <div class="card-2 pad"><b class="small">${L('预算预览（奖励 × 领取上限 ', 'Budget preview (reward × limit ')}${num(max)}）</b><div class="small mt8">${budLines.join('<br>') || '—'}</div><div class="tiny muted mt8">${ex.length ? L(`指定用户 ${ex.length - bad} 人`, `${ex.length - bad} specific users`) + (bad ? ` · <span style="color:var(--red)">${L(`${bad} 个未找到`, `${bad} not found`)}</span>` : '') : L('全平台可领', 'Open to everyone')} · ${+c.days ? L(`${c.days} 天后过期`, `expires in ${c.days} days`) : L('永久有效', 'never expires')}</div></div></div>`;
+  }
+  const refreshPrev = () => { const el = document.getElementById('cb_prev'); if (el) el.innerHTML = codePreview(); };
+  act.cbF = el => { ui.code[el.dataset.f] = el.value; refreshPrev(); };
+  act.rwType = el => { const rw = ui.code.rewards[+el.dataset.i]; rw.type = el.value; rw.itemId = ''; rw.q = ''; rw.amount = el.value === 'rm' ? 100 : el.value === 'coin' ? 100 : 1; rw.days = 0; render(); };
+  act.rwItem = el => { ui.code.rewards[+el.dataset.i].itemId = el.value; refreshPrev(); };
+  act.rwQ = el => { ui.code.rewards[+el.dataset.i].q = el.value; render(); };
+  act.rwAmt = el => { const rw = ui.code.rewards[+el.dataset.i]; const v = el.value.trim(); rw.amount = rw.type === 'rm' ? (/^\d+(\.\d{1,2})?$/.test(v) ? Math.round(parseFloat(v) * 100) : NaN) : (/^\d+$/.test(v) ? +v : NaN); refreshPrev(); };
+  act.rwDays = el => { const v = el.value.trim(); ui.code.rewards[+el.dataset.i].days = /^\d+$/.test(v) ? +v : NaN; refreshPrev(); };
+  act.rwDel = el => { ui.code.rewards.splice(+el.dataset.i, 1); render(); };
+  act.rwAdd = () => { const t = document.getElementById('cb_addt').value; ui.code.rewards.push({ type: t, itemId: '', amount: t === 'coin' || t === 'rm' ? 100 : 1, days: 0, q: '' }); render(); };
+  act.cbReset = () => { ui.code = blankCode(); render(); };
+  act.cbCreate = () => {
+    const c = ui.code; const ex = exIds(); if (ex.some(x => !x)) return toast(L('有指定用户未找到', 'Some specific users were not found'), 'err');
+    const code = guard(() => C.createCode(me, { code: c.code.trim() || undefined, rewards: c.rewards.map(r => ({ type: r.type, itemId: r.itemId || null, amount: r.type === 'badge' || ['frame', 'vehicle', 'bubble'].includes(r.type) ? 1 : r.amount, days: r.days })), maxClaims: /^\d+$/.test(String(c.max)) ? +c.max : NaN, days: /^\d+$/.test(String(c.days)) ? +c.days : NaN, exclusive: ex.map(u => u.id), reason: c.reason }));
+    if (code) { ui.code = null; ui.sub.events = 'codes'; toast(L('已创建 ', 'Created ') + code, 'ok'); render(); }
+  };
+  act.codeCopy = el => { const c = S().redeemCodes.find(x => x.code === el.dataset.id); ui.code = { code: '', rewards: C.normRewards(c).map(r => ({ type: r.type, itemId: r.itemId || '', amount: r.amount, days: r.days || 0, q: '' })), max: c.maxClaims, days: c.expiresAt ? Math.max(1, Math.round((c.expiresAt - c.createdAt) / C.DAY)) : 0, exclusive: c.exclusive.map(id => user(id) ? user(id).username : id).join(','), reason: c.reason || '' }; ui.sub.events = 'new'; render(); toast(L('已复制配置，请设置新兑换码', 'Configuration copied; set a new code'), 'ok'); };
+  act.codeActive = async el => { const on = el.dataset.on === '1'; const r = await confirmBox(on ? L('重新启用兑换码', 'Enable code') : L('提前停用兑换码', 'Disable code early'), `<b class="mono">${esc(el.dataset.id)}</b>`, { danger: !on }); if (!r) return; if (guard(() => C.setCodeActive(me, el.dataset.id, on))) toast(L('已更新', 'Updated'), 'ok'); };
+  act.codeView = el => {
+    const c = S().redeemCodes.find(x => x.code === el.dataset.id); const rw = C.normRewards(c); const bud = C.codeBudget(rw, c.maxClaims);
+    modal({ title: L('兑换码详情 · ', 'Code · ') + esc(c.code), cls: 'wide', body: `<dl class="kv"><dt>${L('状态', 'Status')}</dt><dd>${status(codeState(c))}</dd><dt>${L('进度', 'Progress')}</dt><dd>${c.claims.length}/${c.maxClaims}</dd><dt>${L('有效期', 'Valid until')}</dt><dd>${c.expiresAt ? ft(c.expiresAt) : L('永久', 'Permanent')}</dd><dt>${L('范围', 'Scope')}</dt><dd>${c.exclusive.length ? c.exclusive.map(id => esc(uname(id))).join('、') : L('全平台', 'Everyone')}</dd><dt>${L('创建', 'Created')}</dt><dd>${esc(uname(c.createdBy))} · ${ft(c.createdAt)}</dd><dt>${L('原因', 'Reason')}</dt><dd>${esc(c.reason || '—')}</dd></dl>
+      <h4 class="mt12 mb8">${L('奖励（每人）', 'Rewards (per user)')}</h4><div class="small">${rw.map(r => rwLabel(r) + ` <span class="tiny muted">${rwDest(r.type)}</span>`).join('<br>')}</div>
+      <h4 class="mt12 mb8">${L('预算（× 上限）', 'Budget (× limit)')}</h4><div class="small">${Object.keys(bud).map(k => { const [type, itemId] = k.split(':'); return type === 'coin' ? `${num(bud[k])} ${L('币币', 'coins')}` : type === 'rm' ? rm(bud[k]) : `${rtName(type)}「${esc(itemName({ type, itemId }))}」×${num(bud[k])}`; }).join('<br>')}</div>
+      <h4 class="mt12 mb8">${L('领取名单', 'Claims')} (${c.claims.length})</h4><div class="list">${c.claims.slice().reverse().map(x => `<div class="li">${plainUser(x.userId)}<span class="grow small">${(x.rewards || rw).map(rwLabel).join('、')}</span><span class="tiny">${ft(x.at)}</span></div>`).join('') || `<div class="empty small">${L('暂无领取', 'No claims')}</div>`}</div>` });
+  };
+  act.toggleAct = el => { if (!guard(() => C.adminTx(me, 'econ.rules', s => { const a = s.activities.find(x => x.id === el.dataset.id); a.active = el.checked; C.alog(me, 'events', 'toggle_activity', a.id, 'ok', { after: { active: a.active } }); }))) el.checked = !el.checked; };
+
+  /* ---------- 经济与规则（Super Admin） ---------- */
+  VIEWS.config = () => {
+    const c = S().config; const f = (id, label, val) => `<div class="field"><label>${label} ${pend()}</label><input class="input sm" id="${id}" value="${esc(val)}"></div>`;
+    const sw = (id, label, val) => `<div class="li"><span class="grow small">${label} ${pend()}</span><label class="switch"><input type="checkbox" id="${id}" ${val ? 'checked' : ''}><span></span></label></div>`;
+    return `<div class="notice-bar mb12">${icon('info')}<span>${L('仅 Super Admin。已确认的规则（汇率、提现汇率、70/30 分成、首充）只读展示；标为「待确认」的为可配置示例，保存后写入操作日志。', 'Super Admin only. Confirmed rules (rates, 70/30 split, first packs) are read-only; items marked Pending are configurable samples and saving is logged.')}</span></div>
+      <div class="a-grid2">
+        <section class="card"><h3>${L('钱包与交易', 'Wallet & transactions')}</h3><dl class="kv"><dt>${L('充值汇率', 'Top-up rate')}</dt><dd>RM1 = ${c.coinsPerRm} ${L('币币', 'coins')} <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('内部提现汇率', 'Withdraw rate')}</dt><dd>${c.withdrawCoinsPerRm} ${L('币币', 'coins')} = RM1 <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('礼物分成', 'Gift split')}</dt><dd>${c.giftReceiverPct}% / ${c.giftPlatformPct}% <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('新用户', 'New user')}</dt><dd>${rm(c.newUserRmCents)} / ${c.newUserCoins}</dd></dl>
+          ${f('cf_wstep', L('提现步长（币币）', 'Withdraw step'), c.withdrawStep)}${f('cf_minrc', L('自定义充值最低（分）', 'Min custom top-up (cents)'), c.customRechargeMinCents)}${f('cf_budget', L('奖励预算 = 平台 30% 收入 × %', 'Reward budget % of platform income'), c.rewardBudgetPct)}
+          <div class="list">${sw('cf_reg', L('开放自助注册', 'Open self sign-up'), c.registrationOpen)}</div></section>
+        <section class="card"><h3>${L('等级与 VIP', 'Level & VIP')}</h3>${f('cf_lb', L('等级曲线 base（累计 = base × n^exp）', 'Level base'), c.level.base)}${f('cf_le', 'exp', c.level.exp)}
+          ${f('cf_vp', L('VIP 周期（天）', 'VIP period (days)'), c.vip.periodDays)}${f('cf_vt', L('VIP1/2/3 门槛（逗号分隔）', 'VIP1/2/3 thresholds'), c.vip.tiers.map(t => t.threshold).join(','))}
+          <div class="list">${sw('cf_vhr', L('隐身同时隐藏所在房间', 'Invisible also hides room'), c.vipHideRoom)}${sw('cf_vhv', L('隐身访问不留访客记录', 'Invisible leaves no visit'), c.vipHideVisit)}</div></section>
+        <section class="card"><h3>${L('公会', 'Guild')}</h3>${f('cf_gd', L('退出暂缓天数', 'Exit defer days'), c.guild.exitDeferDays)}${f('cf_gp', L('结算周期（天）', 'Period (days)'), c.guild.periodDays)}${f('cf_gt', L('奖励档位：流水:会长%:成员%（分号分隔）', 'Tiers flow:leader%:member% (;)'), c.guild.rewardTiers.map(t => `${t.flow}:${t.leaderPct}:${t.memberPct}`).join(';'))}
+          <div class="field"><label>${L('流水口径', 'Flow basis')} ${pend()}</label><select class="select sm" id="cf_gb"><option value="received" ${c.guild.flowBasis === 'received' ? 'selected' : ''}>${L('成员收礼原价', 'Gifts received (face)')}</option><option value="sent" ${c.guild.flowBasis === 'sent' ? 'selected' : ''}>${L('成员送礼原价', 'Gifts sent (face)')}</option></select></div>
+          <div class="list">${sw('cf_gauto', L('暂缓到期自动批准退出', 'Auto-approve after deferral'), c.guild.exitAutoApprove)}</div></section>
+        <section class="card"><h3>${L('商城 · 勋章 · 任务', 'Mall · medals · tasks')}</h3>
+          <div class="field"><label>${L('重复购买', 'Repeat purchase')} ${pend()}</label><select class="select sm" id="cf_mr"><option value="stack" ${c.mallRepeat === 'stack' ? 'selected' : ''}>${L('累积时长', 'Stack duration')}</option><option value="separate" ${c.mallRepeat === 'separate' ? 'selected' : ''}>${L('独立一件', 'Separate item')}</option></select></div>
+          ${f('cf_fm', L('粉丝勋章每级经验', 'Fan medal exp / level'), c.fanMedal.expPerLevel)}
+          <h4 class="mb8">${L('公会任务奖励（币币）', 'Guild task rewards')} ${pend()}</h4>${S().guildTasks.map(t => `<div class="row mb8"><span class="grow small">${esc(T(t.name))}</span><input class="input sm" style="width:90px" id="tk_${t.id}" value="${t.reward}"></div>`).join('')}
+          <p class="tiny muted">${L('盲盒概率、礼物价格、VIP 1–5、排行榜奖励等本轮不处理，此处不提供修改。', 'Blind-box odds, gift prices, VIP 1–5 and ranking rewards are out of scope this round and not editable here.')}</p></section>
+      </div><div class="row end mt16"><button class="btn" data-a="saveConfig">${L('保存配置', 'Save configuration')}</button></div>`;
+  };
+  act.saveConfig = async () => {
+    const v = id => document.getElementById(id).value.trim(), ck = id => document.getElementById(id).checked, n = id => Number(v(id));
+    const tiers = v('cf_vt').split(',').map(Number); const gt = v('cf_gt').split(';').map(x => x.split(':').map(Number));
+    if ([n('cf_wstep'), n('cf_minrc'), n('cf_lb'), n('cf_vp'), n('cf_gd'), n('cf_gp'), n('cf_fm')].some(x => !(x > 0) || !Number.isInteger(x)) || tiers.length !== 3 || tiers.some(x => !(x > 0)) || gt.some(t => t.length !== 3 || t.some(x => !(x >= 0)))) return toast(L('请检查数值格式（正整数）', 'Check number formats'), 'err');
+    if (n('cf_wstep') % S().config.withdrawCoinsPerRm) return toast(I.errMsg({ code: 'WITHDRAW_STEP' }), 'err');
+    const r = await confirmBox(L('保存规则配置', 'Save configuration'), L('配置将立即生效于用户端。', 'Changes take effect immediately.'), { note: 'optional' }); if (!r) return;
+    if (guard(() => C.adminTx(me, 'econ.rules', s => { const c = s.config; const before = C.clone(c); c.withdrawStep = n('cf_wstep'); c.customRechargeMinCents = n('cf_minrc'); c.rewardBudgetPct = Math.min(100, n('cf_budget')); c.registrationOpen = ck('cf_reg');
+      c.level.base = n('cf_lb'); c.level.exp = n('cf_le') || 2; c.vip.periodDays = n('cf_vp'); c.vip.tiers = tiers.map((t, i) => ({ lv: i + 1, threshold: t })); c.vipHideRoom = ck('cf_vhr'); c.vipHideVisit = ck('cf_vhv');
+      c.guild.exitDeferDays = n('cf_gd'); c.guild.periodDays = n('cf_gp'); c.guild.rewardTiers = gt.map(([flow, leaderPct, memberPct]) => ({ flow, leaderPct, memberPct })).sort((a, b) => a.flow - b.flow); c.guild.flowBasis = v('cf_gb'); c.guild.exitAutoApprove = ck('cf_gauto');
+      c.mallRepeat = v('cf_mr'); c.fanMedal.expPerLevel = n('cf_fm');
+      s.guildTasks.forEach(t => { const x = parseInt(v('tk_' + t.id), 10); if (x > 0) t.reward = x; });
+      C.alog(me, 'config', 'save_config', 'config', 'ok', { note: r.note, before: { withdrawStep: before.withdrawStep, vip: before.vip.tiers.map(t => t.threshold) }, after: { withdrawStep: c.withdrawStep, vip: c.vip.tiers.map(t => t.threshold) } }); }))) toast(L('配置已保存', 'Configuration saved'), 'ok');
+  };
+
+  /* ---------- 07 隐私日志（仅 Super Admin、只读、自动审计、无原因弹窗） ---------- */
+  function plog(cat, target) { if (me && C.isSuper(me)) guard(() => C.privacyLog(me, cat, target)); }
+  const PRIV = [['views', '动态浏览记录', 'Moment views'], ['visits', '主页访问记录', 'Profile visits'], ['chat', '聊天记录审查', 'Chat audit']];
+  VIEWS.privacy = () => {
+    const s = S(); const t = sub('privacy', PRIV);
+    const head = `<div class="notice-bar mb12">${icon('eye')}<span>${L('仅 Super Admin 可见，不可通过自定义权限分配。只读：不能编辑、不能冒充用户。每次查询自动记录（管理员、时间、查询对象、类别）。玩家删除的记录对 Super Admin 仍可见。保存期限待确认。', 'Super Admin only; cannot be granted via custom permissions. Read-only: no editing, no impersonation. Every query is logged (admin, time, target, category). Records deleted by players remain visible to Super Admin. Retention period pending.')} ${pend('保存期限', 'Retention')}</span></div>` + tabs('privacy', PRIV);
+    const pq = (ui.q.pq || '').trim(); const pu = pq ? findUsers(pq).map(u => u.id) : null;
+    const filt = `<div class="filters"><div class="a-search sm">${icon('search')}<input id="pq" placeholder="${L('按用户筛选：昵称 / 用户名 / ID（回车）', 'Filter by user: nickname / username / ID (Enter)')}" value="${esc(ui.q.pq || '')}" data-enter="pq"></div>${pq ? `<button class="btn xs ghost" data-a="pqClear">${L('清除', 'Clear')}</button>` : ''}</div>`;
+    if (t === 'views') { const rows = s.momentViews.filter(v => { const m = s.moments.find(x => x.id === v.momentId); return !pu || pu.includes(v.viewer) || (m && pu.includes(m.author)); }).slice().reverse();
+      return head + filt + table('mviews', [[L('浏览者', 'Viewer'), v => plainUser(v.viewer)], [L('作者', 'Author'), v => { const m = s.moments.find(x => x.id === v.momentId); return m ? plainUser(m.author) : '—'; }], [L('动态', 'Moment'), v => { const m = s.moments.find(x => x.id === v.momentId); return m ? `<span class="small">${esc((m.text || '').slice(0, 40))}</span> ${m.status !== 'ok' ? mStatus(m) : ''}` : esc(v.momentId); }], [L('时间', 'Time'), v => `<span class="tiny">${ft(v.at)}</span>`]], rows, 12); }
+    if (t === 'visits') { const rows = s.profileVisits.filter(v => !pu || pu.includes(v.visitor) || pu.includes(v.host)).slice().reverse();
+      return head + filt + table('visits', [[L('访客', 'Visitor'), v => plainUser(v.visitor)], [L('被访问者', 'Visited user'), v => plainUser(v.host)], [L('时间', 'Time'), v => `<span class="tiny">${ft(v.at)}</span>`]], rows, 12); }
+    return head + chatAudit();
+  };
+  act.pq = el => { ui.q.pq = el.value; const t = sub('privacy', PRIV); const us = findUsers(el.value); plog(t, us.length === 1 ? us[0].id : 'search:' + el.value.trim()); ui.page = {}; render(); };
+  act.pqClear = () => { ui.q.pq = ''; render(); };
+  const delBefore = (uid2, cid) => ((S().convMeta[uid2] || {})[cid] || {}).deletedBefore || 0;
+  function chatAudit() {
+    const s = S(); const c = ui.chat;
+    const step1 = `<div class="card mb12"><b class="small">① ${L('搜索用户（昵称 / 用户名 / ID）', 'Find user (nickname / username / ID)')}</b><div class="row mt8"><input class="input grow" id="ca_q" value="${esc(c.q || '')}" data-enter="caFind" placeholder="${L('输入后回车', 'Type and press Enter')}"><button class="btn sm" data-a="caFind">${L('搜索', 'Search')}</button></div>
+      ${c.results ? `<div class="list mt8">${c.results.map(id => `<div class="li ${c.uid === id ? 'on' : ''}" data-a="caUser" data-id="${id}" style="cursor:pointer">${plainUser(id)}<span class="grow"></span><span class="tiny muted">${s.dms.filter(d => d.users.includes(id)).length} ${L('个会话', 'chats')}</span></div>`).join('') || `<div class="small muted">${L('未找到用户', 'No users found')}</div>`}</div>` : ''}</div>`;
+    if (!c.uid || !user(c.uid)) return `<div class="notice-bar sim mb12">${icon('info')}<span>${L('原型中的私聊为本机模拟数据（含自动回复），不是真实的跨用户 / 跨设备聊天。', 'DMs in this prototype are local simulated data (incl. auto-replies), not real cross-user chats.')}</span></div>` + step1;
+    const convs = s.dms.filter(d => d.users.includes(c.uid)).map(d => ({ d, peer: d.users.find(x => x !== c.uid) || c.uid, last: d.msgs.length ? d.msgs[d.msgs.length - 1].at : 0 })).sort((a, b) => b.last - a.last);
+    const step2 = `<div class="card mb12"><b class="small">② ${esc(uname(c.uid))} ${L('的聊天列表', '— chat list')}</b><div class="list mt8">${convs.map(({ d, peer, last }) => { const del = delBefore(c.uid, d.id) > 0, pdel = delBefore(peer, d.id) > 0; return `<div class="li ${c.cid === d.id ? 'on' : ''}" data-a="caConv" data-id="${d.id}" style="cursor:pointer">${plainUser(peer)}<span class="grow tiny muted">${d.msgs.length} ${L('条', 'msgs')} · ${ft(last)}</span>${del ? `<span class="tag gray">${L('该玩家已删除', 'Deleted by this user')}</span>` : ''}${pdel ? `<span class="tag gray">${L('对方已删除', 'Deleted by peer')}</span>` : ''}</div>`; }).join('') || `<div class="small muted">${L('暂无聊天', 'No chats')}</div>`}</div></div>`;
+    const d = c.cid && s.dms.find(x => x.id === c.cid && x.users.includes(c.uid));
+    if (!d) return step1 + step2;
+    const peer = d.users.find(x => x !== c.uid) || c.uid; const kw = (c.kw || '').toLowerCase();
+    const from = c.from ? new Date(c.from + 'T00:00:00').getTime() : 0, to = c.to ? new Date(c.to + 'T23:59:59').getTime() : Infinity;
+    const msgs = d.msgs.filter(m => m.at >= from && m.at <= to && (!kw || (m.text || '').toLowerCase().includes(kw) || (m.sticker && T((C.STICKERS.find(x => x.id === m.sticker) || { name: { zh: '', en: '' } }).name).toLowerCase().includes(kw))));
+    const dA = delBefore(c.uid, d.id), dB = delBefore(peer, d.id);
+    const step3 = `<div class="card"><div class="row between wrap"><b class="small">③ ${esc(uname(c.uid))} ⇄ ${esc(uname(peer))}</b><span class="tiny muted">${L(`共 ${d.msgs.length} 条，显示 ${msgs.length} 条`, `${d.msgs.length} total, ${msgs.length} shown`)}</span></div>
+      <div class="filters mt8"><div class="a-search sm">${icon('search')}<input id="ca_kw" value="${esc(c.kw || '')}" placeholder="${L('关键词', 'Keyword')}"></div><input type="date" class="input sm" id="ca_from" value="${esc(c.from || '')}"><span class="tiny">—</span><input type="date" class="input sm" id="ca_to" value="${esc(c.to || '')}"><button class="btn sm soft" data-a="caFilter">${L('筛选', 'Filter')}</button>${c.kw || c.from || c.to ? `<button class="btn xs ghost" data-a="caClear">${L('清除', 'Clear')}</button>` : ''}</div>
+      <div class="ca-log">${msgs.map(m => { const mine = m.from === c.uid; const st = m.sticker && C.STICKERS.find(x => x.id === m.sticker); const hidden = (m.at <= dA ? [uname(c.uid)] : []).concat(m.at <= dB ? [uname(peer)] : []);
+        return `<div class="ca-msg ${mine ? 'me' : ''}"><div class="ca-meta">${esc(uname(m.from))} · ${ft(m.at)}${hidden.length ? ` · <span class="tag gray">${L('已被删除：', 'Deleted by: ')}${hidden.map(esc).join('、')}</span>` : ''}</div><div class="ca-bub">${st ? `<img src="${st.src}" alt="" class="ca-stk"><span class="tiny muted">[${L('表情', 'Sticker')} ${esc(T(st.name))}]</span>` : ''}${m.img ? `<img src="${m.img}" class="ca-img">` : ''}${m.text ? esc(m.text) : ''}</div></div>`; }).join('') || `<div class="empty small">${L('没有符合条件的消息', 'No matching messages')}</div>`}</div>
+      <p class="tiny muted mt8">${L('只读查看，无法编辑、删除或以该用户身份发送消息。', 'Read-only: cannot edit, delete or send as this user.')}</p></div>`;
+    return step1 + step2 + step3;
+  }
+  act.caFind = () => { const q = document.getElementById('ca_q').value.trim(); ui.chat = { q, results: findUsers(q).slice(0, 30).map(u => u.id) }; plog('chat_search', 'search:' + q); render(); };
+  act.caUser = el => { ui.chat = { ...ui.chat, uid: el.dataset.id, cid: null, kw: '', from: '', to: '' }; plog('chat_list', el.dataset.id); render(); };
+  act.caConv = el => { ui.chat = { ...ui.chat, cid: el.dataset.id, kw: '', from: '', to: '' }; const d = S().dms.find(x => x.id === el.dataset.id); plog('chat_messages', d ? d.users.join('|') : el.dataset.id); render(); };
+  act.caFilter = () => { ui.chat = { ...ui.chat, kw: document.getElementById('ca_kw').value.trim(), from: document.getElementById('ca_from').value, to: document.getElementById('ca_to').value }; const d = S().dms.find(x => x.id === ui.chat.cid); plog('chat_filter', (d ? d.users.join('|') : '') + (ui.chat.kw ? ' kw:' + ui.chat.kw : '') + (ui.chat.from || ui.chat.to ? ` ${ui.chat.from}~${ui.chat.to}` : '')); render(); };
+  act.caClear = () => { ui.chat = { ...ui.chat, kw: '', from: '', to: '' }; render(); };
+
+  /* ---------- 08 管理员与权限 ---------- */
+  VIEWS.admins = () => {
+    const s = S(); const q = (ui.q.aq || '').toLowerCase(); const rf = ui.q.arole || '';
+    const rows = s.adminAccts.filter(a => { const u = user(a.uid); return u && (!q || u.nickname.toLowerCase().includes(q) || u.username.toLowerCase().includes(q) || u.displayId.includes(q)) && (!rf || a.roles.includes(rf)); });
+    return `<div class="notice-bar sim mb12">${icon('info')}<span>${L('每位管理员使用自己的账号，不共用 Super Admin 账号。角色只是权限模板，可再勾选调整。无权限的 Tab 与按钮不显示，数据层也逐次校验；但这是本机原型，正式后端必须独立验证每次操作的权限及管理范围。暂停或撤销后立即失效，不影响其普通玩家账号。', 'Every admin uses their own account; the Super Admin account is never shared. Roles are templates; permissions can be adjusted. Tabs and buttons without permission are hidden and the data layer checks each call — but this is a local prototype; the production backend must verify every operation and scope. Suspend/revoke take effect immediately and do not affect the player account.')}</span></div>
+      <div class="filters"><div class="a-search sm">${icon('search')}<input id="aq" placeholder="${L('昵称 / 用户名 / ID', 'Nickname / username / ID')}" value="${esc(ui.q.aq || '')}" data-input="aq"></div><select class="select sm" id="arole" data-change="arole"><option value="">${L('全部角色', 'All roles')}</option>${C.ROLES.map(r => `<option value="${r[0]}" ${rf === r[0] ? 'selected' : ''}>${L(r[1], r[2])}</option>`).join('')}</select><button class="btn sm" data-a="adminEdit" data-id="">${icon('plus')} ${L('新增管理员', 'Add admin')}</button></div>`
+      + table('admins', [[L('管理员', 'Admin'), a => plainUser(a.uid)], [L('角色', 'Roles'), a => a.roles.map(r => `<span class="tag ${r === 'super' ? 'gold' : ''}">${roleName(r)}</span>`).join(' ')], [L('权限', 'Permissions'), a => a.roles.includes('super') ? `<span class="tiny">${L('全部', 'All')}</span>` : `<span class="tiny">${a.perms.length} ${L('项', 'perms')}</span>`], [L('管理范围', 'Scope'), a => `<span class="tiny">${a.scope && a.scope.guildId ? L('公会 ', 'Guild ') + esc((s.guilds.find(g => g.id === a.scope.guildId) || {}).name || '') : ''}${a.scope && (a.scope.roomIds || []).length ? ' ' + L('房间 ', 'Rooms ') + a.scope.roomIds.length : ''}</span>` || '—'], [L('状态', 'Status'), a => status(a.status)], [L('添加', 'Added'), a => `<span class="tiny">${esc(uname(a.addedBy))} · ${ft(a.at)}</span>`], ['', a => `<div class="row wrap"><button class="btn xs soft" data-a="adminEdit" data-id="${a.uid}">${L('权限', 'Permissions')}</button>${a.uid !== me ? (a.status === 'active' ? `<button class="btn xs ghost" data-a="adminStatus" data-id="${a.uid}" data-s="suspended">${L('暂停', 'Suspend')}</button>` : `<button class="btn xs ghost" data-a="adminStatus" data-id="${a.uid}" data-s="active">${L('恢复', 'Restore')}</button>`) + `<button class="btn xs danger" data-a="adminStatus" data-id="${a.uid}" data-s="revoked">${L('撤销', 'Revoke')}</button>` : ''}<button class="btn xs ghost" data-a="adminLogs" data-id="${a.uid}">${L('日志', 'Logs')}</button></div>`]], rows);
+  };
+  act.aq = el => { ui.q.aq = el.value; render(); };
+  act.arole = el => { ui.q.arole = el.value; render(); };
+  act.adminLogs = el => { ui.logQ = { admin: el.dataset.id }; ui.sub.logs = 'audit'; go('logs'); render(); };
+  act.adminStatus = async el => {
+    const s2 = el.dataset.s; const t = { suspended: L('暂停管理员', 'Suspend admin'), active: L('恢复管理员', 'Restore admin'), revoked: L('撤销管理员身份', 'Revoke admin') }[s2];
+    const r = await confirmBox(t, plainUser(el.dataset.id) + `<p class="small muted">${s2 === 'revoked' ? L('撤销后移除全部后台角色与权限，立即生效；其普通玩家账号不受影响。', 'Removes all admin roles and permissions immediately; the player account is unaffected.') : s2 === 'suspended' ? L('暂停后其后台权限立即失效。', 'Admin access stops immediately.') : ''}</p>`, { danger: s2 !== 'active' }); if (!r) return;
+    if (guard(() => C.setAdminStatus(me, el.dataset.id, s2))) toast(L('已更新', 'Updated'), 'ok');
+  };
+  act.adminEdit = el => {
+    const s = S(); const ex = el.dataset.id ? C.adminAcct(el.dataset.id) : null;
+    const st = { uid: ex ? ex.uid : '', roles: ex ? ex.roles.slice() : [], perms: ex ? ex.perms.slice() : [], rooms: ex && ex.scope ? (ex.scope.roomIds || []).slice() : [], q: '' };
+    const ov = modal({ title: ex ? L('调整管理员权限', 'Edit admin permissions') : L('新增管理员（从现有用户中选择）', 'Add admin (from existing users)'), cls: 'wide adm-modal', body: '', foot: `<button class="btn ghost" data-r="0">${L('取消', 'Cancel')}</button><button class="btn" data-r="1">${L('保存', 'Save')}</button>` });
+    const freeRooms = () => s.rooms.filter(r => !gActive(r.guildId));
+    const draw = () => {
+      const isS = st.roles.includes('super'); const res = !ex && st.q ? findUsers(st.q).filter(u => !C.adminAcct(u.id)).slice(0, 8) : [];
+      const leadG = st.uid && s.guilds.find(g => g.leader === st.uid && g.status === 'active');
+      ov.querySelector('.modal-b').innerHTML = `${ex ? `<div class="mb12">${plainUser(ex.uid)}</div>` : `<div class="field"><label>${L('选择用户', 'Choose user')}</label><input class="input" id="ae_q" value="${esc(st.q)}" placeholder="${L('昵称 / 用户名 / ID', 'Nickname / username / ID')}">${st.uid ? `<div class="mt8">${plainUser(st.uid)}</div>` : ''}<div class="list mt8">${res.map(u => `<div class="li" data-pick="${u.id}" style="cursor:pointer">${plainUser(u.id)}</div>`).join('')}</div></div>`}
+        <h4 class="mb8">${L('角色（可多选，作为权限模板）', 'Roles (multi-select; templates)')}</h4><div class="perm-grid">${C.ROLES.map(r => `<label class="check"><input type="checkbox" data-role="${r[0]}" ${st.roles.includes(r[0]) ? 'checked' : ''}> ${L(r[1], r[2])}</label>`).join('')}</div>
+        ${st.roles.includes('guild_leader') ? `<p class="small ${leadG ? '' : 'err-t'}">${leadG ? L(`公会长范围：仅限其所属公会「${esc(leadG.name)}」（自动）`, `Guild scope: own guild "${esc(leadG.name)}" (automatic)`) : L('该用户不是任何公会的会长，不能设为公会长。', 'This user does not lead any guild.')}</p>` : ''}
+        ${st.roles.includes('room_admin') ? `<h4 class="mb8 mt12">${L('授权房间（仅非公会房间；公会房间由会长管理）', 'Authorised rooms (non-guild only)')}</h4><div class="perm-grid">${freeRooms().map(r => `<label class="check"><input type="checkbox" data-room="${r.id}" ${st.rooms.includes(r.id) ? 'checked' : ''}> ${esc(T(r.name))}</label>`).join('')}</div>` : ''}
+        ${isS ? `<p class="small mt12">${L('Super Admin 拥有全部权限（含专属权限）。', 'Super Admin has every permission, incl. exclusive ones.')}</p>` : `<h4 class="mb8 mt12">${L('权限（勾选调整）', 'Permissions (adjust)')}</h4>${C.PERM_GROUPS.map(([k, zh, en, ps]) => `<div class="perm-g"><b class="small">${L(zh, en)}</b><div class="perm-grid">${ps.map(p => p[3] === 'pending' ? `<label class="check dis"><input type="checkbox" disabled> ${L(p[1], p[2])} <span class="tag gray">${L('未开放', 'Not open')}</span></label>` : `<label class="check"><input type="checkbox" data-perm="${p[0]}" ${st.perms.includes(p[0]) ? 'checked' : ''}> ${L(p[1], p[2])}</label>`).join('')}</div></div>`).join('')}
+          <div class="perm-g"><b class="small">🔒 ${L('Super Admin 专属（不可分配）', 'Super Admin only (not assignable)')}</b><div class="perm-grid">${C.SUPER_ONLY.map(p => `<label class="check dis"><input type="checkbox" disabled> ${permName(p)}</label>`).join('')}</div></div>`}`;
+    };
+    draw();
+    ov.addEventListener('input', e => { if (e.target.id === 'ae_q') { st.q = e.target.value; clearTimeout(ov._t); ov._t = setTimeout(() => { draw(); const i = ov.querySelector('#ae_q'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200); } });
+    ov.addEventListener('click', e => { const p = e.target.closest('[data-pick]'); if (p) { st.uid = p.dataset.pick; st.q = ''; draw(); } });
+    ov.addEventListener('change', e => {
+      const t = e.target;
+      if (t.dataset.role) { st.roles = st.roles.filter(r => r !== t.dataset.role); if (t.checked) st.roles.push(t.dataset.role); const keepCustom = st.perms.filter(p => !C.permsFromRoles(C.ROLES.map(r => r[0])).includes(p)); st.perms = [...new Set([...C.permsFromRoles(st.roles), ...keepCustom])].filter(p => !C.PENDING_PERMS.includes(p) || true); draw(); }
+      else if (t.dataset.perm) { st.perms = st.perms.filter(p => p !== t.dataset.perm); if (t.checked) st.perms.push(t.dataset.perm); }
+      else if (t.dataset.room) { st.rooms = st.rooms.filter(r => r !== t.dataset.room); if (t.checked) st.rooms.push(t.dataset.room); }
+    });
+    ov.querySelectorAll('[data-r]').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.r === '0') return ov._close();
+      if (!st.uid) return toast(L('请选择用户', 'Choose a user'), 'err');
+      if (guard(() => C.saveAdmin(me, st.uid, st.roles, st.roles.includes('super') ? [] : st.perms, { roomIds: st.rooms }))) { ov._close(); toast(L('已保存，立即生效', 'Saved; effective immediately'), 'ok'); }
+    }));
+  };
+
+  /* ---------- 游戏管理（Super Admin）：开放 / 暂停、配置（版本日志）、夺宝礼物、记录查询、测试 ---------- */
+  const GNAMES = { dww: ['童话奇遇记', 'Fairy Tale Adventure'], yyj: ['星月奇遇', 'Star & Moon Journey'], carrot: ['克兔挖萝卜', 'Carrot Adventure'], treasure: ['夺宝乐园', 'Treasure Hunt'], slot: ['克拉欢乐机', 'Carat Fun'] };
+  VIEWS.games = () => {
+    const G = C.ensureGames();
+    const list = [['ov', '总览', 'Overview'], ['cfg', '配置', 'Config'], ['tr', '夺宝礼物', 'Treasure items'], ['rec', '记录查询', 'Records'], ['test', '测试', 'Testing']];
+    const t = sub('games', list); const head = `<div class="notice-bar sim mb12">${icon('info')}<span>${L('第一阶段框架：游戏使用独立测试币币，不接入真实钱包。概率与奖励均为测试参数，待确认。后台不提供指定中奖、修改开奖结果或针对个人调整概率的功能。', 'Phase 1: games use separate test coins, not the real wallet. Odds and rewards are test parameters (pending). No winner picking, result editing or per-user odds.')}</span></div>` + tabs('games', list);
+    if (t === 'cfg') { const k = ui.q.gcfg || 'dww';
+      return head + `<div class="filters"><select class="select sm" id="gcfgSel" data-change="gcfgSel">${Object.keys(GNAMES).map(x => `<option value="${x}" ${x === k ? 'selected' : ''}>${L(...GNAMES[x])}</option>`).join('')}</select><span class="tiny muted">${L('配置版本', 'Config version')} v${G.cfg.ver}</span></div>
+        <textarea class="textarea mono" id="gcfgTxt" rows="18" style="font-size:12px">${esc(JSON.stringify(G.cfg[k], null, 2))}</textarea><div class="row mt8"><input class="input sm grow" id="gcfgNote" placeholder="${L('修改说明（选填）', 'Note (optional)')}"><button class="btn sm" data-a="gcfgSave" data-k="${k}">${L('保存配置', 'Save')}</button></div>
+        <h4 class="mt16 mb8">${L('配置修改日志', 'Config log')}</h4>` + table('gcfglog', [[L('时间', 'Time'), x => `<span class="tiny">${ft(x.at)}</span>`], [L('管理员', 'Admin'), x => esc(uname(x.admin))], [L('游戏', 'Game'), x => L(...(GNAMES[x.game] || [x.game, x.game]))], [L('版本', 'Ver'), x => 'v' + x.ver], [L('说明', 'Note'), x => `<span class="small">${esc(x.note)}</span>`]], G.cfgLog, 8); }
+    if (t === 'tr') return head + `<button class="btn sm mb12" data-a="trEdit" data-id="">${icon('plus')} ${L('新增夺宝礼物', 'Add item')}</button>` + table('tritems', [[L('礼物', 'Gift'), it => { const g = S().gifts.find(x => x.id === it.giftId); return `<div class="row">${A.giftArt(g.art, 34)}<b class="small">${esc(T(g.name))}</b></div>`; }], [L('价值', 'Value'), it => num(it.value)], [L('开奖门槛', 'Threshold'), it => `${num(C.trThreshold(it.value))} · ${C.trThreshold(it.value) / G.cfg.treasure.gemPrice} ${L('颗', 'gems')}`], [L('上架', 'Start'), it => `<span class="tiny">${ft(it.startAt)}</span>`], [L('下架', 'End'), it => `<span class="tiny">${ft(it.endAt)}</span>`], [L('状态', 'Status'), it => status(it.status === 'on' ? 'active' : it.status === 'expired' ? 'expired' : 'disabled')], [L('轮次', 'Rounds'), it => G.treasure.rounds.filter(r => r.itemId === it.id).map(r => r.status === 'drawn' ? '✓' : r.status === 'expired' ? '✕' : '…').join('') || '—'], ['', it => `<button class="btn xs soft" data-a="trEdit" data-id="${it.id}">${L('编辑', 'Edit')}</button>`]], G.treasure.items, 12)
+      + `<h4 class="mt16 mb8">${L('开奖 / 到期记录', 'Draws & expiries')}</h4>` + table('trrounds', [[L('礼物', 'Gift'), r => esc(T(S().gifts.find(x => x.id === G.treasure.items.find(i => i.id === r.itemId).giftId).name)) + ' #' + r.no], [L('状态', 'Status'), r => r.status], [L('进度', 'Progress'), r => `${r.filled}/${r.need}`], [L('得主', 'Winner'), r => r.winner ? plainUser(r.winner) : '—'], [L('得主投入', 'Winner gems'), r => r.winnerGems ? `${r.winnerGems} (${(r.share * 100).toFixed(1)}%)${r.lucky ? ' 🍀' : ''}` : '—'], [L('时间', 'Time'), r => `<span class="tiny">${ft(r.drawnAt || r.endedAt || r.openedAt)}</span>`]], G.treasure.rounds.slice().reverse(), 10);
+    if (t === 'rec') { const q = ui.q.grec || {}; let rows = G.records.slice().reverse();
+      if (q.user) { const us = Object.values(S().users).filter(u => u.id === q.user || u.username === q.user || u.nickname.includes(q.user) || u.displayId === q.user).map(u => u.id); rows = rows.filter(r => us.includes(r.uid)); }
+      if (q.game) rows = rows.filter(r => r.game === q.game); if (q.id) rows = rows.filter(r => r.id === q.id || String(r.round) === q.id); if (q.from) rows = rows.filter(r => r.at >= new Date(q.from + 'T00:00:00+08:00').getTime()); if (q.to) rows = rows.filter(r => r.at <= new Date(q.to + 'T23:59:59+08:00').getTime());
+      return head + `<div class="filters"><input class="input sm" id="grU" placeholder="${L('UID / 用户名 / 昵称', 'UID / user / nickname')}" value="${esc(q.user || '')}"><select class="select sm" id="grG"><option value="">${L('全部游戏', 'All games')}</option>${Object.keys(GNAMES).map(x => `<option value="${x}" ${q.game === x ? 'selected' : ''}>${L(...GNAMES[x])}</option>`).join('')}</select><input class="input sm" id="grI" placeholder="${L('记录 ID / 回合', 'Record ID / round')}" value="${esc(q.id || '')}"><input class="input sm" type="date" id="grF" value="${esc(q.from || '')}"><input class="input sm" type="date" id="grT" value="${esc(q.to || '')}"><button class="btn sm" data-a="grQ">${L('查询', 'Search')}</button></div>`
+        + table('grec', [[L('时间', 'Time'), r => `<span class="tiny">${ft(r.at)}</span>`], [L('用户', 'User'), r => plainUser(r.uid)], [L('游戏', 'Game'), r => L(...(GNAMES[r.game] || [r.game, r.game]))], [L('记录 / 回合', 'ID / round'), r => `<span class="mono tiny">${r.id}${r.round != null ? ' · ' + r.round : ''}</span>`], [L('消耗', 'Cost'), r => num(r.cost || 0)], [L('奖励', 'Reward'), r => `${r.rewardType === 'gift' ? L('礼物 ', 'Gift ') : ''}${num(r.reward || 0)}`], [L('结算', 'Status'), r => r.status], [L('前 → 后', 'Before → after'), r => r.before != null ? `<span class="tiny">${num(r.before)} → ${num(r.after)}</span>` : '—']], rows, 15); }
+    if (t === 'test') { const sim = ui.q.gsim;
+      return head + `<section class="card"><h3>${L('概率模拟（不写入任何数据）', 'Odds simulation (no data written)')}</h3><div class="filters"><select class="select sm" id="gsG">${['dww', 'carrot', 'slot', 'yyj'].map(x => `<option value="${x}">${L(...GNAMES[x])}</option>`).join('')}</select><select class="select sm" id="gsN"><option>10000</option><option>100000</option></select><button class="btn sm" data-a="gSim">${L('运行', 'Run')}</button></div>
+        ${sim ? `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${L('结果', 'Result')}</th><th>${L('次数', 'Count')}</th><th>${L('实测比例', 'Observed')}</th><th>${L('配置比例', 'Configured')}</th></tr></thead><tbody>${Object.keys(sim.out).sort((a, b) => sim.out[b] - sim.out[a]).map(k => `<tr><td>${esc(k)}</td><td class="num">${num(sim.out[k])}</td><td class="num">${(sim.out[k] / sim.n * 100).toFixed(3)}%</td><td class="num">${sim.exp[k] != null ? (sim.exp[k] * 100).toFixed(3) + '%' : '—'}</td></tr>`).join('')}</tbody></table></div>` : ''}</section>
+        <section class="card mt12"><h3>${L('一致性检查', 'Consistency check')}</h3><button class="btn sm" data-a="gAudit">${L('检查重复结算 / 测试余额与流水', 'Check duplicates / balances vs ledger')}</button>${ui.q.gaudit ? `<div class="mt8 small">${ui.q.gaudit.length ? ui.q.gaudit.map(esc).join('<br>') : '✔ ' + L('未发现问题', 'No issues found')}</div>` : ''}</section>
+        <section class="card mt12"><h3>${L('测试币币', 'Test coins')}</h3><div class="filters"><input class="input sm" id="gsU" placeholder="${L('用户名 / ID', 'Username / ID')}"><input class="input sm" id="gsA" placeholder="1000000" inputmode="numeric"><button class="btn sm" data-a="gSetSim">${L('设置余额', 'Set balance')}</button></div><p class="tiny muted">${L('测试数据与正式用户钱包分开。', 'Test data is separate from real wallets.')}</p></section>`; }
+    const players = k => new Set(G.records.filter(r => r.game === k).map(r => r.uid)).size;
+    return head + table('gov', [[L('游戏', 'Game'), k => `<b>${L(...GNAMES[k])}</b>`], [L('开放状态', 'Open'), k => `<label class="switch"><input type="checkbox" ${G.cfg[k].open ? 'checked' : ''} data-change="gOpen" data-k="${k}"><span></span></label> <span class="tiny">${G.cfg[k].open ? L('已开放', 'Open') : L('未开放', 'Closed')}</span>`], [L('参与人数', 'Players'), k => num(players(k))], [L('记录数', 'Records'), k => num(G.records.filter(r => r.game === k).length)], [L('测试状态', 'Test status'), () => `<span class="tag gold">${L('测试参数', 'Test params')}</span>`]], Object.keys(GNAMES), 10);
+  };
+  act.gcfgSel = el => { ui.q.gcfg = el.value; render(); };
+  act.gcfgSave = el => { let obj; try { obj = JSON.parse(document.getElementById('gcfgTxt').value); } catch (e) { return toast(L('JSON 格式错误', 'Invalid JSON'), 'err'); } if (guard(() => C.setGameConfig(me, el.dataset.k, obj, document.getElementById('gcfgNote').value))) toast(L('已保存，版本已更新', 'Saved; version bumped'), 'ok'); };
+  act.gOpen = el => { if (!guard(() => C.setGameOpen(me, el.dataset.k, el.checked))) el.checked = !el.checked; else toast(el.checked ? L('已开放', 'Opened') : L('已暂停', 'Paused'), 'ok'); };
+  act.grQ = () => { const v = id => document.getElementById(id).value.trim(); ui.q.grec = { user: v('grU'), game: v('grG'), id: v('grI'), from: v('grF'), to: v('grT') }; ui.page.grec = 1; render(); };
+  act.gSim = () => { const g = document.getElementById('gsG').value, n = +document.getElementById('gsN').value; const out = C.simulateGame(g, n); const c = C.gameCfg()[g]; const exp = {};
+    const norm = w => { const s = Object.values(w).reduce((a, b) => a + b, 0); Object.keys(w).forEach(k => { exp[k] = w[k] / s; }); };
+    if (g === 'dww') { const sp = c.special; const rest = 1 - sp.all - sp.forest - sp.dream; const s = Object.values(c.weights).reduce((a, b) => a + b, 0); Object.keys(c.weights).forEach(k => { exp[k] = c.weights[k] / s * rest; }); exp['★all'] = sp.all; exp['★forest'] = sp.forest; exp['★dream'] = sp.dream; }
+    else if (g === 'carrot') norm(c.weights); else if (g === 'yyj') { const w = {}; c.starPool.forEach(([k, v]) => { w[k] = v; }); norm(w); }
+    else { const s = Object.values(c.weights).reduce((a, b) => a + b, 0); const p = Object.values(c.weights).map(x => x / s); const three = p.reduce((a, x) => a + x * x * x, 0); const none = 6 * p[0] * p[1] * p[2]; exp.three = three; exp.none = none; exp.two = 1 - three - none; }
+    ui.q.gsim = { out, n, exp }; render(); };
+  act.gAudit = () => { ui.q.gaudit = C.gameAudit(); render(); };
+  act.gSetSim = () => { const u = C.findUser(document.getElementById('gsU').value.trim()); const a = document.getElementById('gsA').value.trim(); if (!u || !/^\d+$/.test(a)) return toast(I.errMsg({ code: 'NOT_FOUND' }), 'err'); if (guard(() => C.setSim(me, u.id, +a))) toast(L('已设置', 'Set'), 'ok'); };
+  act.trEdit = el => {
+    const G = C.ensureGames(); const it = el.dataset.id && G.treasure.items.find(x => x.id === el.dataset.id); const g = it && S().gifts.find(x => x.id === it.giftId);
+    const dt = t => { const d = new Date(t + 8 * 3600000); return d.toISOString().slice(0, 16); }; let img = null;
+    const ov = modal({ title: it ? L('编辑夺宝礼物', 'Edit item') : L('新增夺宝礼物', 'Add item'), cls: 'wide', body: `<div class="a-form2"><div class="field"><label>${L('名称（中文）', 'Name (zh)')}</label><input class="input" id="te_zh" value="${esc(g ? g.name.zh : '')}"></div><div class="field"><label>Name (EN)</label><input class="input" id="te_en" value="${esc(g ? g.name.en : '')}"></div><div class="field"><label>${L('价值（币币）', 'Value (coins)')}</label><input class="input" id="te_v" value="${it ? it.value : ''}" inputmode="numeric"></div><div class="field"><label>${L('开奖门槛（自动）', 'Threshold (auto)')}</label><input class="input" id="te_th" disabled value="${it ? C.trThreshold(it.value) : ''}"></div><div class="field"><label>${L('上架时间（MYT）', 'Start (MYT)')}</label><input class="input" type="datetime-local" id="te_s" value="${dt(it ? it.startAt : C.now())}"></div><div class="field"><label>${L('下架时间（MYT）', 'End (MYT)')}</label><input class="input" type="datetime-local" id="te_e" value="${dt(it ? it.endAt : C.now() + 7 * C.DAY)}"></div><div class="field"><label>${L('状态', 'Status')}</label><select class="select" id="te_st"><option value="on" ${!it || it.status === 'on' ? 'selected' : ''}>${L('上架', 'On')}</option><option value="off" ${it && it.status === 'off' ? 'selected' : ''}>${L('下架', 'Off')}</option></select></div><div class="field"><label>${L('礼物图片', 'Image')}</label><input type="file" class="input" id="te_img" accept="image/png,image/webp,image/jpeg"></div></div>`, foot: `<button class="btn" id="te_go">${L('保存', 'Save')}</button>` });
+    ov.querySelector('#te_v').addEventListener('input', e => { const v = parseInt(e.target.value, 10); ov.querySelector('#te_th').value = v > 0 ? C.trThreshold(v) : ''; });
+    ov.querySelector('#te_img').addEventListener('change', e => { const f = e.target.files[0]; if (!f) return; const r = new FileReader(); r.onload = () => { img = r.result; }; r.readAsDataURL(f); });
+    ov.querySelector('#te_go').addEventListener('click', () => { const v = k => ov.querySelector(k).value.trim(); const ts = s => new Date(s + ':00+08:00').getTime();
+      if (guard(() => C.saveTreasureItem(me, { id: it && it.id, zh: v('#te_zh'), en: v('#te_en'), value: parseInt(v('#te_v'), 10), startAt: ts(v('#te_s')), endAt: ts(v('#te_e')), status: v('#te_st'), img }))) { ov._close(); toast(L('已保存', 'Saved'), 'ok'); } });
+  };
+
+  /* ---------- 系统与日志 ---------- */
+  const MODN = { games: ['游戏', 'Games'], auth: ['登录', 'Sign-in'], users: ['用户', 'Users'], wallet: ['钱包', 'Wallet'], content: ['内容', 'Content'], rooms: ['房间', 'Rooms'], guilds: ['公会', 'Guilds'], shop: ['礼物商城', 'Shop'], events: ['兑换码', 'Codes'], config: ['规则', 'Rules'], privacy: ['隐私', 'Privacy'], admins: ['管理员', 'Admins'], finance: ['财务', 'Finance'], system: ['系统', 'System'] };
+  const short = v => v == null ? '' : typeof v === 'object' ? esc(JSON.stringify(v).slice(0, 80)) : esc(v);
+  VIEWS.logs = () => {
+    const s = S(); const all = sup();
+    const list = [['audit', all ? '操作日志' : '我的操作记录', all ? 'Audit log' : 'My activity'], ['system', '系统工具', 'System tools', 0, all]];
+    const t = sub('logs', list); const head = tabs('logs', list);
+    if (t === 'system') { const off = s.meta.timeOffset;
+      return head + `<div class="a-grid2"><section class="card"><h3>${L('模拟时间推进', 'Time travel')} ${sim('演示工具', 'Demo tool')}</h3><p class="small muted">${L('用于测试：10 天未登录需重新登录、商城到期、公会退出暂缓、VIP 周期、兑换码过期。', 'Test re-login, mall expiry, exit deferral, VIP periods and code expiry.')}</p><div class="big-time">${ft(C.now())}</div><div class="tiny muted mb12">${L('偏移', 'Offset')}: ${(off / C.DAY).toFixed(1)} ${L('天', 'days')}</div><div class="row wrap">${[1, 3, 7, 11].map(d => `<button class="btn sm soft" data-a="tt" data-d="${d}">+${d} ${L('天', 'd')}</button>`).join('')}<button class="btn sm ghost" data-a="tt" data-d="0">${L('恢复真实时间', 'Reset')}</button></div></section>
+        <section class="card"><h3>${L('演示数据', 'Demo data')}</h3><p class="small muted">${L('重置将清空本机所有用户端与后台数据并恢复初始演示状态（Super Admin：adminyue）。', 'Reset wipes local data and restores the demo (Super Admin: adminyue).')}</p><button class="btn danger sm" data-a="resetAll">${icon('refresh')} ${L('重置演示数据', 'Reset demo data')}</button>
+          ${(s.legacyAdmins || []).length ? `<h4 class="mt16 mb8">${L('已停用的旧共用后台账号', 'Retired shared admin logins')}</h4><div class="list">${s.legacyAdmins.map(a => `<div class="li small"><b class="grow">${esc(a.username)}</b><span class="tag gray">${L('已停用', 'Disabled')}</span></div>`).join('')}</div>` : ''}</section></div>
+        <section class="card mt16"><h3>${L('需要正式后端的部分（本原型未实现）', 'Needs a real backend (not in this prototype)')}</h3><ul class="small"><li>${L('服务器端登录、会话过期、RBAC 与每次请求的权限 / 范围校验', 'Server-side auth, session expiry, RBAC and per-request permission/scope checks')}</li><li>${L('文件上传到对象存储并校验格式 / 大小 / 内容', 'Uploads to object storage with validation')}</li><li>${L('数据库事务、幂等键与行级锁（防重复 / 超量领取）', 'DB transactions, idempotency keys, row locks')}</li><li>${L('真实跨用户聊天与房间（WebSocket）及聊天存储 / 保存期限', 'Real cross-user chat & rooms (WebSocket) with retention')}</li><li>${L('不可篡改的审计日志存储', 'Tamper-evident audit storage')}</li></ul></section>`; }
+    const lq = ui.logQ || {}; const admins = [...new Set(s.audit.map(a => a.admin))];
+    let rows = s.audit.filter(a => all ? true : a.admin === me);
+    if (all && lq.admin) rows = rows.filter(a => a.admin === lq.admin); if (lq.module) rows = rows.filter(a => (a.module || '') === lq.module);
+    return head + `<div class="filters">${all ? `<select class="select sm" id="lg_a" data-change="lgA"><option value="">${L('全部管理员', 'All admins')}</option>${admins.map(a => `<option value="${esc(a)}" ${lq.admin === a ? 'selected' : ''}>${esc(uname(a))}</option>`).join('')}</select>` : ''}<select class="select sm" id="lg_m" data-change="lgM"><option value="">${L('全部模块', 'All modules')}</option>${Object.keys(MODN).map(k => `<option value="${k}" ${lq.module === k ? 'selected' : ''}>${L(...MODN[k])}</option>`).join('')}</select></div>`
+      + table('audit', [[L('时间', 'Time'), a => `<span class="tiny">${ft(a.at)}</span>`], [L('管理员', 'Admin'), a => `<b class="small">${esc(uname(a.admin))}</b>`], [L('模块', 'Module'), a => a.module ? L(...(MODN[a.module] || [a.module, a.module])) : `<span class="tiny muted">${L('旧记录', 'legacy')}</span>`], [L('操作', 'Action'), a => `<span class="tag gray">${esc(a.action)}</span>`], [L('对象', 'Target'), a => user(a.target) ? plainUser(a.target) : `<span class="mono tiny">${esc(a.target)}</span>`], [L('结果', 'Result'), a => a.result ? `<span class="tag">${esc(a.result)}</span>` : '—'], [L('金额', 'Amount'), a => a.amount != null ? `<b class="num">${fmtW(a.wallet, a.amount)}</b>` : ''], [L('操作前 → 后', 'Before → after'), a => a.before != null || a.after != null ? `<span class="tiny">${a.wallet ? fmtW(a.wallet, a.before) + ' → ' + fmtW(a.wallet, a.after) : short(a.before) + ' → ' + short(a.after)}</span>` : ''], [L('备注', 'Note'), a => `<span class="tiny">${esc(a.reason || a.note || '')}${a.category ? esc(a.category) : ''}</span>`]], rows, 15);
+  };
+  act.lgA = el => { ui.logQ = { ...ui.logQ, admin: el.value }; ui.page.audit = 1; render(); };
+  act.lgM = el => { ui.logQ = { ...ui.logQ, module: el.value }; ui.page.audit = 1; render(); };
+  act.tt = async el => { const d = +el.dataset.d; const r = await confirmBox(L('模拟时间推进', 'Time travel'), d ? L(`将平台时间推进 ${d} 天。`, `Advance platform time by ${d} days.`) : L('恢复真实时间。', 'Reset to real time.')); if (!r) return; if (guard(() => C.adminTx(me, 'super', s => { s.meta.timeOffset = d ? s.meta.timeOffset + d * C.DAY : 0; C.alog(me, 'system', 'time_travel', 'clock', 'ok', { after: { days: d } }); }))) { C.processAutoExits(); toast(L('时间已调整', 'Time adjusted'), 'ok'); } };
+  act.resetAll = async () => { const r = await confirmBox(L('重置演示数据', 'Reset demo data'), L('此操作不可撤销。', 'This cannot be undone.'), { danger: true, ok: L('重置', 'Reset') }); if (!r || !sup()) return; C.reset(); sessionStorage.removeItem(AK); localStorage.removeItem('carat_session'); location.hash = ''; location.reload(); };
+
+  /* ---------- boot ---------- */
+  document.addEventListener('DOMContentLoaded', () => {
+    C.load(); C.processAutoExits();
+    let tm = 0; C.subscribe(() => { if (tm) return; tm = setTimeout(() => { tm = 0; if (me) render(); }, 16); });
+    window.addEventListener('storage', e => { if (e.key === 'carat_v1_state') { C.load(); if (me) render(); } });
+    document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el) return; const fn = act[el.dataset.a]; if (!fn) return; e.preventDefault(); fn(el, e); });
+    document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter && act[e.target.dataset.enter]) { e.preventDefault(); act[e.target.dataset.enter](e.target); } if (e.key === 'Escape') { const o = [...document.getElementById('modal-root').children].pop(); if (o) o._close(); else act.closeDrawer(); } });
+    let tmr; document.addEventListener('input', e => { const n = e.target.dataset && e.target.dataset.input; if (n && act[n] && !e.target.closest('.overlay')) { clearTimeout(tmr); const t = e.target; tmr = setTimeout(() => act[n](t), n.startsWith('rw') || n === 'cbF' ? 120 : 250); } });
+    document.addEventListener('change', e => { const n = e.target.dataset && e.target.dataset.change; if (n && act[n] && !e.target.closest('.overlay')) act[n](e.target, e); });
+    window.addEventListener('hashchange', () => { if (!me) return; const h = location.hash.replace('#', ''); if (h && h !== ui.mod && MODS.some(m => m[0] === h)) { go(h); render(); } });
+    try { const s = JSON.parse(sessionStorage.getItem(AK) || 'null'); if (s && s.uid && Date.now() - s.at < 8 * 3600000) me = s.uid; } catch (e) { /* ignore */ }
+    const h = location.hash.replace('#', ''); if (me && h && MODS.some(m => m[0] === h)) { if (sessionOk()) go(h); }
+    render();
+  });
+})();

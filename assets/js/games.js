@@ -1,0 +1,171 @@
+/* CARAT 五大游戏 · 玩家端（第一阶段框架）
+ * 素材：assets/games/<游戏>/<id>.webp（缺失时显示带名称的占位，替换文件即可，无需改逻辑）
+ * 钱包：测试币币（C.simBal），与真实币币分开；奖品礼物进入「游戏背包（测试）」 */
+(function () {
+  'use strict';
+  const C = window.CaratStore, A = window.CaratArt, I = window.CaratI18n, App = window.App;
+  const { esc, user, meU, num, rid, ava, L, T, icon, toast, modal, closeAll, guard, once, gift } = Object.assign({}, App);
+  const S = () => C.S; const act = App.actions; const ui = App.ui;
+  const GAMES = [['dww', '童话奇遇记', 'Fairy Tale Adventure', '#C79BE8'], ['yyj', '星月奇遇', 'Star & Moon Journey', '#7C8CF0'], ['carrot', '克兔挖萝卜', 'Carrot Adventure', '#7CC95B'], ['treasure', '夺宝乐园', 'Treasure Hunt', '#4FB8A8'], ['slot', '克拉欢乐机', 'Carat Fun', '#F2B24C']];
+  const gname = k => { const g = GAMES.find(x => x[0] === k); return g ? L(g[1], g[2]) : k; };
+  const ph = (src, label, color, cls = '') => `<span class="gph ${cls}" style="--c:${color || '#C9A24B'}"><b>${esc(label)}</b>${src ? `<img src="${src}" alt="" onerror="this.remove()">` : ''}</span>`;
+  const coin = v => `<span class="gcoin">${icon('diamond')}${num(v)}</span>`;
+  const testTag = () => `<span class="gtest">${L('测试', 'TEST')}</span>`;
+  let timer = 0;
+
+  /* ---------- 游戏大厅（房间内游戏入口，不离开房间） ---------- */
+  act.openGames = () => {
+    C.ensureGames();
+    const open = GAMES.filter(x => C.gameCfg()[x[0]].open);
+    modal({ id: 'games', sheet: true, cls: 'wide', title: L('游戏', 'Games'), body: open.length ? `<div class="ghub">${open.map(([k, zh, en, c]) => `<button class="ghub-card" data-a="openGame" data-k="${k}" style="--c:${c}">${ph('assets/games/' + k + '/logo.webp', L(zh, en), c, 'logo')}<b>${L(zh, en)}</b></button>`).join('')}</div>
+      <p class="tiny muted center mt12">${testTag()} ${L('游戏目前使用测试币币，不影响真实钱包', 'Games currently use test coins and do not affect your real wallet')}</p>` : `<div class="empty">${A.emblem(90, 'sleep')}<div>${L('游戏即将开放，敬请期待', 'Games are coming soon')}</div></div>` });
+  };
+  act.openGame = el => { const k = el.dataset.k; ui.game = { k, tab: k === 'yyj' ? 'star' : null, chip: null, sel: null, mats: {}, target: null, last: null }; closeAll();
+    modal({ id: 'gameM', cls: 'game-modal g-' + k, title: '', body: '<div id="gameBody"></div>', onClose: () => { clearInterval(timer); ui.game = null; } });
+    renderGame(); clearInterval(timer); if (k === 'dww' || k === 'carrot' || k === 'treasure') timer = setInterval(tickGame, 500); };
+  function head(k) { return `<div class="g-head">${ph('assets/games/' + k + '/logo.webp', gname(k), GAMES.find(x => x[0] === k)[3], 'logo sm')}<b class="grow">${gname(k)} ${testTag()}</b><span class="g-bal">${icon('diamond')}<b>${num(C.simBal(App.me))}</b></span>
+    <button class="icon-btn" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="icon-btn" data-a="gRecords" title="${L('记录', 'Records')}">${icon('list')}</button><button class="icon-btn" data-a="closeModal">${icon('x')}</button></div>`; }
+  function renderGame() { const b = document.getElementById('gameBody'); if (!b || !ui.game) return; const k = ui.game.k; b.innerHTML = head(k) + `<div class="g-main">${VIEW[k]()}</div>`; }
+  App.renderGame = renderGame;
+  const run = fn => { const r = once(fn); if (r && !r.duplicate) renderGame(); return r; };
+  const VIEW = {};
+
+  /* ---------- 01 童话奇遇记 ---------- */
+  let lastRound = null, lastPhase = null;
+  function tickGame() {
+    if (!document.getElementById('gameBody') || !ui.game) return clearInterval(timer);
+    const k = ui.game.k;
+    if (k === 'dww') { const rd = C.dwwRound(); if (rd.no !== lastRound || rd.phase !== lastPhase) { lastRound = rd.no; lastPhase = rd.phase; C.tx(() => C.dwwSync()); renderGame(); } else { const el = document.getElementById('dwwCd'); if (el) el.textContent = Math.max(0, Math.ceil(((rd.phase === 'bet' ? rd.betEndsAt : rd.endsAt) - C.now()) / 1000)) + 's'; } }
+    else { const el = document.querySelector('[data-cd]'); if (el) { const t = +el.dataset.cd; el.textContent = fmtLeft(t - C.now()); } }
+  }
+  const fmtLeft = ms => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return d ? `${d}${L('天', 'd')} ${h}${L('时', 'h')}` : `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`; };
+  VIEW.dww = () => {
+    const G = C.ensureGames(), c = G.cfg.dww; const rd = C.dwwRound(); const chip = ui.game.chip || c.chips[0];
+    const mine = (G.dww.bets[rd.no] || []).filter(b => b.uid === App.me); const myOn = id => mine.filter(b => b.charId === id).reduce((s, b) => s + b.amount, 0);
+    const prev = rd.no - 1; const pres = G.dww.results[prev] || (G.dww.bets[prev] ? null : C.dwwResult(prev)); const top = C.dwwRoundTop(prev);
+    const showRes = rd.phase === 'draw' ? C.dwwResult(rd.no) : null;
+    const sp = { forest: L('森林奇遇', 'Forest Wonder'), dream: L('梦幻奇遇', 'Dream Wonder'), all: L('童话盛典', 'Fairy Tale Gala') };
+    return `<div class="dww-bar"><button class="chip" data-a="dwwBoard">${icon('crown')} ${L('今日榜', 'Today')}</button><span>${L('第', 'Round ')}<b>${num(rd.no)}</b>${L(' 回合', '')}</span><span class="dww-phase ${rd.phase}">${rd.phase === 'bet' ? L('下注中', 'Betting') : L('开奖中', 'Drawing')} <b id="dwwCd">${Math.ceil(((rd.phase === 'bet' ? rd.betEndsAt : rd.endsAt) - C.now()) / 1000)}s</b></span></div>
+      ${showRes ? `<div class="dww-result">${showRes.type !== 'single' ? `<b>${sp[showRes.type]}！</b>` : ''}${showRes.win.map(id => { const ch = C.DWW_CHARS.find(x => x.id === id); return ph('assets/games/dww/' + id + '.webp', T(ch.name), ch.color, 'xs'); }).join('')}</div>` : ''}
+      <div class="dww-grid">${['forest', 'dream'].map(sr => `<div class="dww-series"><span class="tiny">${sr === 'forest' ? L('森林系列', 'Forest') : L('梦幻系列', 'Dream')}</span><div class="dww-row">${C.DWW_CHARS.filter(x => x.series === sr).map(ch => `<button class="dww-ch ${showRes && showRes.win.includes(ch.id) ? 'win' : ''}" data-a="dwwBet" data-id="${ch.id}" ${rd.phase !== 'bet' ? 'disabled' : ''}>${ph('assets/games/dww/' + ch.id + '.webp', T(ch.name), ch.color)}<b>${esc(T(ch.name))}</b><span class="mult">×${ch.mult}</span>${myOn(ch.id) ? `<span class="mybet">${num(myOn(ch.id))}</span>` : ''}</button>`).join('')}</div></div>`).join('')}</div>
+      <div class="g-chips">${c.chips.map(v => `<button class="chip ${chip === v ? 'on' : ''}" data-a="gChip" data-v="${v}">${num(v)}</button>`).join('')}<span class="tiny muted">${L('选择金额后点人物下注', 'Pick an amount, then tap a character')}</span></div>
+      <div class="g-sub"><span>${L('本轮下注', 'My bets')} <b>${num(mine.reduce((s, b) => s + b.amount, 0))}</b></span>${pres ? `<span>${L('上一轮', 'Last')}: ${pres.win.length > 1 ? sp[pres.type] : esc(T(C.DWW_CHARS.find(x => x.id === pres.win[0]).name))}</span>` : ''}</div>
+      ${top.length ? `<div class="g-top3">${top.map((r, i) => `<span>${['🥇', '🥈', '🥉'][i]} ${ava(r.uid, 22, { link: false, frame: false })} ${esc(user(r.uid).nickname)} ${coin(r.reward)}</span>`).join('')}</div>` : ''}`;
+  };
+  act.gChip = el => { ui.game.chip = +el.dataset.v; renderGame(); };
+  act.dwwBet = el => { const c = C.gameCfg().dww; run(() => C.dwwBet(App.me, el.dataset.id, ui.game.chip || c.chips[0], rid())); };
+  act.dwwBoard = () => { const b = C.dwwBoardDay(); modal({ id: 'gSub', title: L('今日排行榜 Top 20', 'Today Top 20'), body: `<div class="list">${b.map((r, i) => `<div class="li"><span class="rank-n">${i + 1}</span>${ava(r.uid, 32, { link: false })}<b class="grow small">${esc(user(r.uid).nickname)}</b>${coin(r.reward)}</div>`).join('') || `<div class="empty small muted">${L('今天还没有人上榜', 'No one yet today')}</div>`}</div><p class="tiny muted">${L('每日 00:00（马来西亚时间）重置，不发放排行奖励', 'Resets daily 00:00 MYT · no ranking rewards')}</p>` }); };
+
+  /* ---------- 02 星月奇遇 ---------- */
+  VIEW.yyj = () => {
+    const G = C.ensureGames(), c = G.cfg.yyj; const t = ui.game.tab; const inv = G.yyj.inv[App.me] || { star: 0, moon: 0 };
+    const tabs = `<div class="seg mb12">${[['star', '星星奇遇', 'Star'], ['moon', '月亮奇遇', 'Moon'], ['synth', '心愿合成', 'Wish Synthesis']].map(([k, zh, en]) => `<button class="${t === k ? 'on' : ''}" data-a="yyjTab" data-k="${k}">${L(zh, en)}</button>`).join('')}</div>`;
+    if (t === 'synth') return tabs + synthView();
+    const price = t === 'star' ? c.starPrice : c.moonPrice; const pool = t === 'star' ? c.starPool : c.moonPool; const slots = t === 'star' ? c.starNewSlots : c.moonNewSlots; const last = ui.game.last;
+    return tabs + `<div class="yyj-top">${ph('assets/games/yyj/' + t + '.webp', t === 'star' ? '★' : '☾', t === 'star' ? '#F6C94C' : '#8FA2F0', 'item')}<div class="grow"><b>${t === 'star' ? L('星星', 'Stars') : L('月亮', 'Moons')}</b> ×${num(inv[t])}<div class="tiny muted">${coin(price)} / ${L('个', 'each')}</div></div></div>
+      <div class="yyj-act"><div><span class="tiny muted">${L('购买', 'Buy')}</span>${c.qtys.map(q => `<button class="btn sm soft" data-a="yyjBuy" data-n="${q}">${q} · ${num(q * price)}</button>`).join('')}</div>
+        <div><span class="tiny muted">${L('使用', 'Use')}</span>${c.qtys.map(q => `<button class="btn sm" data-a="yyjUse" data-n="${q}" ${inv[t] < q ? 'disabled' : ''}>${L(`使用 ${q}`, `Use ${q}`)}</button>`).join('')}</div></div>
+      ${last && last.kind === 'use' ? `<div class="g-res">${Object.keys(last.gifts).map(id => `<span class="g-prize">${A.giftArt(gift(id).art, 46)}<b>${esc(T(gift(id).name))}</b><i>×${last.gifts[id]}</i></span>`).join('')}</div>` : ''}
+      <h4 class="mb8 mt12">${L('奖池', 'Prize pool')} <span class="tiny muted">${L('候选配置，待确认', 'Candidate — pending')}</span></h4>
+      <div class="yyj-pool">${pool.map(([id]) => `<span class="g-prize sm">${A.giftArt(gift(id).art, 40)}<b>${esc(T(gift(id).name))}</b>${coin(gift(id).price)}</span>`).join('')}${Array.from({ length: slots }, (_, i) => `<span class="g-prize sm pend">${ph('', L('新礼物', 'New') + (i + 1), '#B8B0D8', 'xs')}<b>${L('待定', 'TBD')}</b></span>`).join('')}</div>
+      <div class="yyj-jp"><b>${L('全服大奖', 'Server Jackpot')}</b><span class="tiny">${L('累计参与', 'Total plays')} ${num(G.yyj.jackpot.progress)} · ${c.jackpot.enabled ? L(`剩余 ${G.yyj.jackpot.remain}`, `${G.yyj.jackpot.remain} left`) : L('规则待确认，暂未开放', 'Rules pending — not active')}</span></div>`;
+  };
+  function synthView() {
+    const c = C.gameCfg().yyj.synth; const tg = ui.game.target; const mats = ui.game.mats; const list = C.yyjMaterials(App.me);
+    const pr = tg ? C.yyjProb(tg, mats) : { value: 0, p: 0 }; const last = ui.game.last;
+    return `<div class="yyj-targets">${c.targets.map(id => `<button class="g-prize ${tg === id ? 'on' : ''}" data-a="yyjTarget" data-id="${id}">${A.giftArt(gift(id).art, 46)}<b>${esc(T(gift(id).name))}</b>${coin(gift(id).price)}</button>`).join('')}</div>
+      ${tg ? `<h4 class="mb8 mt12">${L('选择材料（仅限星月奇遇获得的礼物）', 'Materials (Star & Moon prizes only)')}</h4>
+      <div class="list yyj-mats">${list.map(m => `<div class="li">${A.giftArt(gift(m.giftId).art, 34)}<div class="grow"><b class="small">${esc(T(gift(m.giftId).name))}</b><div class="tiny muted">${coin(m.price)} · ${L('库存', 'Have')} ${m.qty} · ${m.source === 'yyj_star' ? L('星星', 'Star') : L('月亮', 'Moon')}</div></div><button class="icon-btn" data-a="yyjMat" data-k="${m.key}" data-d="-1">−</button><b class="qty">${mats[m.key] || 0}</b><button class="icon-btn" data-a="yyjMat" data-k="${m.key}" data-d="1" ${(mats[m.key] || 0) >= m.qty ? 'disabled' : ''}>＋</button></div>`).join('') || `<div class="empty small muted">${L('还没有可用材料，先去星星或月亮奇遇吧', 'No materials yet — try Stars or Moons first')}</div>`}</div>
+      <div class="yyj-sum"><span>${L('目标', 'Target')} ${coin(gift(tg).price)}</span><span>${L('材料总价值', 'Materials')} ${coin(pr.value)}</span><span>${L('成功概率', 'Success')} <b>${(pr.p * 100).toFixed(2)}%</b></span></div>
+      <p class="tiny muted">${L('成功或失败，已提交的材料全部消耗，不退还。概率为测试公式，待确认。', 'Materials are consumed either way. Probability uses a test formula (pending).')}</p>
+      <button class="btn block" data-a="yyjSynth" ${pr.value ? '' : 'disabled'}>${L('开始合成', 'Synthesize')}</button>` : `<p class="small muted mt12">${L('先选择想要合成的目标礼物', 'Choose a target gift first')}</p>`}
+      ${last && last.kind === 'synth' ? `<div class="g-res ${last.success ? 'ok' : 'fail'}">${last.success ? L('合成成功！', 'Success!') : L('合成失败', 'Failed')}</div>` : ''}`;
+  }
+  act.yyjTab = el => { ui.game.tab = el.dataset.k; ui.game.last = null; renderGame(); };
+  act.yyjBuy = el => run(() => C.yyjBuy(App.me, ui.game.tab, +el.dataset.n, rid()));
+  act.yyjUse = el => { const r = once(() => C.yyjUse(App.me, ui.game.tab, +el.dataset.n, rid())); if (r && !r.duplicate) { ui.game.last = r; renderGame(); } };
+  act.yyjTarget = el => { ui.game.target = el.dataset.id; ui.game.mats = {}; ui.game.last = null; renderGame(); };
+  act.yyjMat = el => { const m = ui.game.mats; m[el.dataset.k] = Math.max(0, (m[el.dataset.k] || 0) + (+el.dataset.d)); renderGame(); };
+  act.yyjSynth = () => { const r = once(() => C.yyjSynth(App.me, ui.game.target, ui.game.mats, rid())); if (r && !r.duplicate) { ui.game.last = r; ui.game.mats = {}; renderGame(); } };
+
+  /* ---------- 03 克兔挖萝卜 ---------- */
+  const carrotIc = (id, cls) => { const ct = C.CARROTS.find(x => x.id === id); return ph('assets/games/carrot/' + id + '.webp', T(ct.name).replace(/萝卜$|Carrot$/, ''), ct.color, cls || 'xs'); };
+  VIEW.carrot = () => {
+    const G = C.ensureGames(), c = G.cfg.carrot; const h = C.harvestOf(App.me); const chests = G.carrot.chests[App.me] || 0; const gs = C.goldenState(); const last = ui.game.last;
+    return `<div class="crt-top"><div class="grow"><span class="tiny">${L('丰收值', 'Harvest')}</span><div class="progress crt-h"><i style="width:${Math.min(100, h.pct)}%"></i></div><span class="tiny">${Math.floor(h.pct)}%</span></div>
+        <button class="btn sm soft" data-a="crtChest" ${chests ? '' : 'disabled'}>${ph('assets/games/carrot/chest.webp', '箱', '#C9A24B', 'xs')} ${L('藏宝箱', 'Chest')} ×${chests}</button></div>
+      <div class="crt-gold ${gs.on ? 'on' : ''}">${gs.on ? L('黄金萝卜田开放中，剩余', 'Golden Field open · ends in') : L('距离黄金萝卜田开放', 'Golden Field opens in')} <b data-cd="${gs.on ? gs.endsAt : gs.nextAt}">${fmtLeft((gs.on ? gs.endsAt : gs.nextAt) - C.now())}</b></div>
+      <div class="crt-field ${gs.on ? 'gold' : ''}">${ph('assets/games/carrot/' + (gs.on ? 'field_gold' : 'field') + '.webp', '', gs.on ? '#E8B530' : '#9EDB76', 'bg')}${ph('assets/games/carrot/farmer.webp', L('克兔农夫', 'Farmer Ketu'), '#F4EFE2', 'farmer')}</div>
+      <div class="g-chips">${[1, 10, 100].map(n => `<button class="btn" data-a="crtDig" data-n="${n}">${L(`挖 ${n} 次`, `Dig ×${n}`)} · ${num(c.prices[n])}</button>`).join('')}</div>
+      ${last && last.game === 'carrot' ? `<div class="g-res">${last.kind === 'chest' ? `${L('藏宝箱', 'Chest')} ${coin(last.reward)}` : `${Object.keys(last.gifts).map(id => `<span class="g-prize sm">${carrotIc(id)}<i>×${last.gifts[id]}</i></span>`).join('')}<div class="g-sum">${L('获得', 'Won')} ${coin(last.reward)} · ${L('盈亏', 'Net')} <b class="${last.reward - last.cost >= 0 ? 'amt-pos' : 'amt-neg'}">${last.reward - last.cost >= 0 ? '+' : ''}${num(last.reward - last.cost)}</b>${last.chests ? ` · ${L('获得藏宝箱', 'Chest')} ×${last.chests}` : ''}${last.supers ? ` · ${L('超级大丰收', 'Super Harvest')}！` : ''}</div>`}</div>` : ''}
+      <div class="crt-kinds">${C.CARROTS.map(x => `<span>${carrotIc(x.id)}<i class="tiny">${esc(T(x.name))}</i></span>`).join('')}</div>`;
+  };
+  act.crtDig = el => { const r = once(() => C.digCarrot(App.me, +el.dataset.n, rid())); if (r && !r.duplicate) { ui.game.last = r; renderGame(); } };
+  act.crtChest = () => { const r = once(() => C.openCarrotChest(App.me, rid())); if (r && !r.duplicate) { ui.game.last = r; renderGame(); } };
+
+  /* ---------- 04 夺宝乐园 ---------- */
+  VIEW.treasure = () => {
+    const G = C.ensureGames(); C.tx(() => C.trSweep()); const gems = G.treasure.gems[App.me] || 0;
+    return `<div class="tr-top">${ph('assets/games/treasure/gem.webp', '◆', '#3FAE6A', 'item')}<div class="grow"><b>${L('克拉宝石', 'Carat Gems')}</b> ×${num(gems)}<div class="tiny muted">${coin(G.cfg.treasure.gemPrice)} / ${L('颗', 'gem')}</div></div><button class="btn sm soft" data-a="trBuy">${L('兑换宝石', 'Get gems')}</button><button class="chip" data-a="trBoard">${icon('crown')} ${L('夺宝荣耀榜', 'Hall of Glory')}</button></div>
+      <div class="tr-grid">${G.treasure.items.map(it => { const g = gift(it.giftId); const on = it.status === 'on' && C.now() >= it.startAt && C.now() < it.endAt; const r = on ? C.trRound(it, false) : null;
+        const pct = r ? Math.floor(r.filled / r.need * 100) : 0; const myIn = r ? G.treasure.entries.filter(e => e.roundId === r.id && e.uid === App.me).reduce((s, e) => s + e.gems, 0) : 0;
+        return `<div class="tr-card ${on ? '' : 'off'}">${A.giftArt(g.art, 72)}<b>${esc(T(g.name))}</b>${coin(it.value)}<div class="progress"><i style="width:${pct}%"></i></div><div class="tiny">${pct}% · ${on ? `<span data-cd="${it.endAt}">${fmtLeft(it.endAt - C.now())}</span>` : (it.status === 'expired' || C.now() >= it.endAt ? L('已到期', 'Expired') : L('未开始', 'Not started'))}</div><div class="tiny muted">${L('我的投入', 'Mine')} ${myIn}</div><button class="btn sm block" data-a="trJoin" data-id="${it.id}" ${on ? '' : 'disabled'}>${L('参与', 'Join')}</button></div>`; }).join('')}</div>`;
+  };
+  act.trBuy = () => { const ov = modal({ id: 'gSub', title: L('兑换克拉宝石', 'Get Carat Gems'), body: `<div class="chips">${[1, 10, 50, 100].map(n => `<button class="chip" data-n="${n}">${n}</button>`).join('')}</div><div class="field mt12"><label>${L('数量', 'Amount')}（100 ${L('币币 = 1 颗', 'coins = 1 gem')}）</label><input class="input" id="gemN" inputmode="numeric" value="10"></div>`, foot: `<button class="btn block" id="gemGo">${L('兑换', 'Exchange')}</button>` });
+    ov.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { ov.querySelector('#gemN').value = b.dataset.n; }));
+    ov.querySelector('#gemGo').addEventListener('click', () => { const v = ov.querySelector('#gemN').value.trim(); if (!/^[1-9]\d*$/.test(v)) return toast(I.errMsg({ code: 'BAD_QTY' }), 'err'); if (once(() => C.buyGems(App.me, +v, rid()))) { ov._close(); renderGame(); } }); };
+  act.trJoin = el => {
+    const G = C.ensureGames(); const it = G.treasure.items.find(x => x.id === el.dataset.id); const g = gift(it.giftId); const r = C.trRound(it, false);
+    const myIn = r ? G.treasure.entries.filter(e => e.roundId === r.id && e.uid === App.me).reduce((s, e) => s + e.gems, 0) : 0; const need = C.trThreshold(it.value) / G.cfg.treasure.gemPrice;
+    const ov = modal({ id: 'gSub', title: L(`参与「${T(g.name)}」`, `Join "${T(g.name)}"`), body: `<div class="chips">${[1, 5, 10, 50].map(n => `<button class="chip" data-n="${n}">${n}</button>`).join('')}</div><div class="field mt12"><label>${L('投入克拉宝石', 'Gems to put in')}</label><input class="input" id="trN" inputmode="numeric" value="1"></div>
+      <p class="tiny muted">${L(`你本轮已投入 ${myIn} 颗。若本轮开奖，你的中奖概率 = 你的投入 ÷ ${need}（本轮所需总数）= ${(myIn / need * 100).toFixed(2)}%。活动到期未完成的回合不开奖，已投入宝石不退还。`, `You have put in ${myIn} this round. If drawn, your chance = your gems ÷ ${need} (round total) = ${(myIn / need * 100).toFixed(2)}%. Rounds unfinished at expiry are cancelled; gems are not refunded.`)}</p>`, foot: `<button class="btn block" id="trGo">${L('确认参与', 'Join')}</button>` });
+    ov.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { ov.querySelector('#trN').value = b.dataset.n; }));
+    ov.querySelector('#trGo').addEventListener('click', () => { const v = ov.querySelector('#trN').value.trim(); if (!/^[1-9]\d*$/.test(v)) return toast(I.errMsg({ code: 'BAD_QTY' }), 'err'); const res = once(() => C.joinTreasure(App.me, it.id, +v, rid())); if (res && !res.duplicate) { ov._close(); if (res.draw) toast(res.draw.winner === App.me ? L('恭喜你夺宝成功！', 'You won!') : L('本轮已开奖', 'Round drawn'), 'ok'); renderGame(); } });
+  };
+  act.trBoard = () => { const b = C.trBoard(); modal({ id: 'gSub', cls: 'wide', title: L('夺宝荣耀榜 · 本 30 天', 'Hall of Glory · 30 days'), body: `<div class="list">${b.map((r, i) => `<div class="li"><span class="rank-n">${i + 1}</span>${ava(r.uid, 34, { link: false })}<b class="small">${esc(user(r.uid).nickname)}</b><span class="grow tr-gifts">${Object.keys(r.gifts).map(id => `<span>${A.giftArt(gift(id).art, 26)}${num(gift(id).price)} ×${r.gifts[id]}</span>`).join('')}</span></div>`).join('') || `<div class="empty small muted">${L('本周期还没有人夺宝成功', 'No winners this cycle yet')}</div>`}</div><p class="tiny muted">${L('纯荣誉展示，不发放奖励', 'Honor only — no rewards')}</p>` }); };
+
+  /* ---------- 05 克拉欢乐机 ---------- */
+  VIEW.slot = () => {
+    const c = C.gameCfg().slot; const bet = ui.game.chip || c.bets[0]; const last = ui.game.last; const reels = last && last.game === 'slot' ? last.result.reels : ['cara', 'carao', 'ketu'];
+    const sym = id => { const s = C.SLOT_SYMS.find(x => x.id === id); return ph(s.img, T(s.name), '#F6E2A6', 'reel'); };
+    return `<div class="slot-machine ${ui.game.spinning ? 'spin' : ''}">${ph('assets/games/slot/frame.webp', '', '#F2B24C', 'bg')}<div class="slot-reels">${reels.map(id => `<div class="slot-reel">${sym(id)}</div>`).join('')}</div></div>
+      <div class="g-chips">${c.bets.map(v => `<button class="chip ${bet === v ? 'on' : ''}" data-a="gChip" data-v="${v}">${num(v)}</button>`).join('')}</div>
+      <button class="btn lg block" data-a="slotSpin" ${ui.game.spinning ? 'disabled' : ''}>${L('开始转动', 'Spin')}</button>
+      ${last && last.game === 'slot' && !ui.game.spinning ? `<div class="g-res">${last.reward ? `${L('获得', 'Won')} ${coin(last.reward)}` : L('没有中奖', 'No win')} · ${L('盈亏', 'Net')} <b class="${last.reward - last.cost >= 0 ? 'amt-pos' : 'amt-neg'}">${last.reward - last.cost >= 0 ? '+' : ''}${num(last.reward - last.cost)}</b></div>` : ''}`;
+  };
+  act.slotSpin = () => { if (ui.game.spinning) return; const c = C.gameCfg().slot; const r = once(() => C.slotSpin(App.me, ui.game.chip || c.bets[0], rid())); if (!r || r.duplicate) return; ui.game.spinning = true; renderGame(); setTimeout(() => { if (!ui.game) return; ui.game.spinning = false; ui.game.last = r; renderGame(); }, 1200); };
+
+  /* ---------- 规则 / 记录 ---------- */
+  const RULES = {
+    dww: () => L('全服同一回合：30 秒下注，5 秒开奖，自动进入下一回合。开奖结果为 8 个人物之一；特殊结果「森林奇遇」「梦幻奇遇」「童话盛典」可能同时开出多个人物。奖励 = 下注 × 倍数（含本金）。单次奖励 ≥ 5,000 触发全服横幅。普通人物概率与下注档位为测试参数，待确认。', 'Server-wide rounds: 30s betting + 5s draw. One of 8 characters wins; special results may award several. Reward = bet × multiplier (includes stake). Rewards ≥ 5,000 trigger a server banner. Probabilities and chips are test parameters (pending).'),
+    yyj: () => L('星星 200 / 月亮 500 测试币币，购买与使用分开，库存保留。使用后从对应奖池获得礼物，进入游戏背包并记录来源。心愿合成只能使用星月奇遇获得的礼物；成功或失败材料均消耗；显示的成功率即实际概率（测试公式，待确认）。单个礼物价值 ≥ 5,000 触发全服横幅。全服大奖规则待确认。', 'Stars 200 / Moons 500 test coins; buy and use are separate. Prizes go to the game backpack with their source. Only Star & Moon prizes can be synthesized; materials are consumed either way; the shown chance is the real chance (test formula, pending). Single prizes ≥ 5,000 trigger a server banner. Jackpot rules pending.'),
+    carrot: () => L('每次 100 测试币币，支持 1 / 10 / 100 次，无折扣；每次必得萝卜奖励（币币），不保证回本。丰收值满 100% 获得克兔藏宝箱；每天 00:00（马来西亚时间）所有玩家丰收值减 10 个百分点，最低 0%。黄金萝卜田每天 00:00、06:00、12:00、18:00 开放 10 分钟。奖励、概率、丰收增长、宝箱与超级大丰收均为测试参数，待确认。单次奖励 ≥ 5,000 触发全服横幅。', '100 test coins per dig (×1/×10/×100, no discount). Every dig yields a coin reward; no guaranteed profit. 100% harvest = a Ketu chest; harvest drops 10 points daily at 00:00 MYT (min 0%). Golden Field opens 00:00, 06:00, 12:00, 18:00 for 10 min. Rewards and odds are test parameters (pending). Rewards ≥ 5,000 trigger a server banner.'),
+    treasure: () => L(`100 测试币币 = 1 颗克拉宝石。每款礼物的每轮所需总量 = 礼物价值 × 105%，向上取整至 100 币币（例：5,200 → 55 颗）。达到 100% 后按个人投入占比随机抽出唯一得主，投入少也有机会；不人为指定、不暗中调整。未到期自动开启下一轮。活动到期未完成的回合直接取消、不开奖、已投入宝石不退还（仅测试环境，正式启用前需合规审核）。得主投入占比 ≤ 5% 时显示为幸运夺宝（只影响通报文案）。`, `100 test coins = 1 Carat Gem. Each round needs gift value × 105%, rounded up to 100 coins (e.g. 5,200 → 55 gems). At 100% one winner is drawn in proportion to their share — small entries can win; no manual picks or hidden adjustments. A new round opens automatically until expiry. Rounds unfinished at expiry are cancelled with no draw and no refund (test only; needs compliance review before launch). Winners with ≤ 5% share are shown as lucky wins (announcement wording only).`),
+    slot: () => L('三格转轮，图案只有克拉、克拉男孩、克兔。三个相同 5 倍，两个相同 0.5 倍，三个不同 0（含本金）。只有三个相同会在公屏「游戏」发送纯文字通报。符号概率为测试参数，待确认。', 'Three reels with Cara, Carao and Ketu only. Three of a kind ×5, two ×0.5, none ×0 (includes stake). Only three of a kind posts a plain text notice in the Games feed. Symbol odds are test parameters (pending).')
+  };
+  act.gRules = () => modal({ id: 'gSub', title: gname(ui.game.k) + ' · ' + L('玩法说明', 'Rules'), body: `<p class="small" style="margin-top:0">${RULES[ui.game.k]()}</p><p class="tiny muted">${testTag()} ${L('目前使用测试币币，所有参数为测试版本，不代表正式上线规则。', 'Uses test coins; all parameters are test versions, not final.')}</p>` });
+  act.gRecords = () => {
+    const k = ui.game.k; const G = C.ensureGames(); const mine = G.records.filter(r => r.uid === App.me && (r.game === k || (k === 'yyj' && r.game === 'bag'))).slice(-200).reverse();
+    const sum = r => k === 'dww' ? (r.used || []).map(b => `${esc(T(C.DWW_CHARS.find(x => x.id === b.charId).name))} ${num(b.amount)}`).join('、') + ` → ${r.result.win.map(id => esc(T(C.DWW_CHARS.find(x => x.id === id).name))).join('/')}`
+      : k === 'slot' ? r.result.reels.map(id => esc(T(C.SLOT_SYMS.find(x => x.id === id).name))).join(' · ')
+      : k === 'carrot' ? (r.kind === 'chest' ? L('藏宝箱', 'Chest') : Object.keys(r.gifts).map(id => `${esc(T(C.CARROTS.find(x => x.id === id).name))}×${r.gifts[id]}`).join(' '))
+      : k === 'treasure' ? `${esc(T(gift(G.treasure.items.find(x => x.id === r.itemId).giftId).name))} #${r.roundNo} · ${r.used.gems}${L('颗', ' gems')} · ${r.win ? L('中奖', 'Won') : L('未中奖', 'Lost')}`
+      : r.kind === 'buy' ? L('购买', 'Buy') + ' ' + JSON.stringify(r.used).replace(/["{}]/g, '') : r.kind === 'synth' ? `${L('合成', 'Synth')} ${esc(T(gift(r.target).name))} ${(r.prob * 100).toFixed(1)}% · ${r.success ? L('成功', 'OK') : L('失败', 'Fail')}` : r.kind === 'send' ? L('赠送', 'Sent') : Object.keys(r.gifts || {}).map(id => `${esc(T(gift(id).name))}×${r.gifts[id]}`).join(' ');
+    const rows = mine.map(r => `<tr><td class="tiny">${new Date(r.at).toLocaleString(I.lang === 'en' ? 'en-GB' : 'zh-CN', { hour12: false })}</td><td class="small">${sum(r)}</td><td class="num">${r.cost ? num(r.cost) : '—'}</td><td class="num">${r.rewardType === 'gift' ? L('礼物 ', 'Gift ') + num(r.reward) : num(r.reward || 0)}</td>${k === 'dww' || k === 'carrot' || k === 'slot' ? `<td class="num ${r.reward - r.cost >= 0 ? 'amt-pos' : 'amt-neg'}">${r.reward - r.cost >= 0 ? '+' : ''}${num(r.reward - r.cost)}</td>` : ''}</tr>`).join('');
+    const extra = k === 'dww' ? `<h4 class="mb8 mt12">${L('全服最近 100 轮', 'Last 100 rounds')}</h4><div class="dww-hist">${Array.from({ length: 100 }, (_, i) => C.dwwRound().no - 1 - i).filter(n => n >= 0).map(n => { const rr = C.dwwResult(n); return `<span title="#${n}">${rr.win.length > 1 ? '★' : esc(T(C.DWW_CHARS.find(x => x.id === rr.win[0]).name)).slice(0, 2)}</span>`; }).join('')}</div>`
+      : k === 'treasure' ? `<h4 class="mb8 mt12">${L('全服开奖记录', 'All draws')}</h4><div class="list">${G.treasure.rounds.filter(r => r.status === 'drawn').slice(-50).reverse().map(r => { const it = G.treasure.items.find(x => x.id === r.itemId); return `<div class="li">${ava(r.winner, 28, { link: false })}<b class="small">${esc(user(r.winner).nickname)}</b><span class="grow small">${esc(T(gift(it.giftId).name))} ${coin(it.value)}</span><span class="tiny muted">${new Date(r.drawnAt).toLocaleString(I.lang === 'en' ? 'en-GB' : 'zh-CN', { hour12: false })}</span></div>`; }).join('') || `<div class="small muted">—</div>`}</div>` : '';
+    modal({ id: 'gSub', cls: 'wide', title: gname(k) + ' · ' + L('我的记录', 'My records'), body: `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${L('时间', 'Time')}</th><th>${L('内容', 'Detail')}</th><th>${L('消耗', 'Cost')}</th><th>${L('获得', 'Won')}</th>${k === 'dww' || k === 'carrot' || k === 'slot' ? `<th>${L('盈亏', 'Net')}</th>` : ''}</tr></thead><tbody>${rows || `<tr><td colspan="5" class="small muted center">${L('暂无记录', 'No records yet')}</td></tr>`}</tbody></table></div>${extra}` });
+  };
+  /* 游戏背包（测试）：在「礼物与背包」中显示 */
+  App.gameBagView = () => {
+    const b = (C.ensureGames().bag[App.me] || {}); const ks = Object.keys(b).filter(k => b[k] > 0); if (!ks.length) return '';
+    const SRC = { yyj_star: ['星星奇遇', 'Stars'], yyj_moon: ['月亮奇遇', 'Moons'], yyj_synth: ['心愿合成', 'Synthesis'], treasure: ['夺宝乐园', 'Treasure'], gifted: ['他人赠送', 'Gifted'], self: ['自己赠送', 'Self'] };
+    return `<h4 class="mt16 mb8">${L('游戏奖品', 'Game prizes')} ${testTag()}</h4><div class="bag-list">${ks.map(k => { const [gid, src] = k.split('|'); const g = gift(gid); return `<div class="bag-row">${A.giftArt(g.art, 44)}<div class="grow"><b>${esc(T(g.name))}</b><div class="small muted">${L('数量', 'Qty')} ${b[k]} · ${icon('diamond')}${num(g.price)} · ${L(...(SRC[src] || [src, src]))}</div></div><div class="bag-acts"><button class="btn sm ghost" data-a="gBagSend" data-k="${k}">${L('赠送', 'Send')}</button></div></div>`; }).join('')}</div>`;
+  };
+  act.gBagSend = el => {
+    const k = el.dataset.k; const pool = [App.me, ...new Set(S().follows.filter(f => f.from === App.me).map(f => f.to))].filter(x => user(x)); let to = null;
+    const ov = modal({ id: 'gSub', title: L('赠送游戏奖品（测试）', 'Send game prize (test)'), body: `<div class="chips">${pool.map(x => `<button class="to-chip" data-to="${x}">${ava(x, 24, { link: false, frame: false })}<span>${x === App.me ? L('自己', 'Me') : esc(user(x).nickname)}</span></button>`).join('')}</div><p class="tiny muted mt8">${L('测试阶段仅转移礼物，不产生币币入账、不计魅力（待确认）', 'Test phase: item transfer only — no coins or charm (pending)')}</p>`, foot: `<button class="btn block" id="gbGo">${L('赠送 1 个', 'Send 1')}</button>` });
+    ov.querySelectorAll('[data-to]').forEach(b => b.addEventListener('click', () => { to = b.dataset.to; ov.querySelectorAll('[data-to]').forEach(x => x.classList.toggle('on', x === b)); }));
+    ov.querySelector('#gbGo').addEventListener('click', () => { if (!to) return toast(I.errMsg({ code: 'NO_RECIPIENT' }), 'err'); if (once(() => C.gameBagSend(App.me, to, k, 1, rid()))) { ov._close(); toast(L('已送出', 'Sent'), 'ok'); App.render(); } });
+  };
+})();
