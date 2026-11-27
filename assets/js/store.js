@@ -515,9 +515,7 @@
         }
         if (fromBackpack) { // 背包礼物（首充赠送）：待确认 — 由平台承担收礼方 70%
           S.backpack[fromId][giftId] -= qty;
-          // 背包礼物来自首充配套（玩家已付 RM）：平台币币不够时，从该笔配套收入拨入，不应阻止赠送
-          if (S.platform.coins < recv) platformEntry(recv - S.platform.coins, 'pack_gift_reserve', { from: fromId, giftId, qty }, txId);
-          platformEntry(-recv, 'backpack_gift_subsidy', { from: fromId, to: toId, giftId, qty }, txId);
+          // 背包礼物本来就是玩家自己的：想送就送，不经过平台余额、不做任何额外限制
           postEntry(to, 'coin', recv, 'gift_recv', { from: fromId, giftId, qty, value, backpack: true, roomId, self: toId === fromId }, txId);
         } else {
           postEntry(from, 'coin', -value, 'gift_send', { to: toId, giftId, qty, value, roomId, self: toId === fromId, batch: list.length }, txId);
