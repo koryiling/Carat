@@ -1620,6 +1620,37 @@
     if (n) Object.values(S.roomMsgs).forEach(ms => { ms.sort((a, b) => a.at - b.at); if (ms.length > 300) ms.splice(0, ms.length - 300); });
     return n; });
   }
+  /* 其他设备的送礼事件 → 本机呈现（心动值、魅力、财富、房间消息、飘屏） */
+  function ingestGifts(list, mine) {
+    return tx(() => {
+      const seen = S.meta.giftSeen = S.meta.giftSeen || []; const out = [];
+      list.forEach(ev => {
+        const b = ev.body || {}; if (S.meta.giftCursor && ev.id <= S.meta.giftCursor) return;
+        S.meta.giftCursor = Math.max(S.meta.giftCursor || 0, ev.id);
+        if (b.lid && seen.includes(b.lid)) return;
+        const from = byCloud(ev.from_user); if (!from) return;
+        if (!b.bag) from.giftSpent = (from.giftSpent || 0) + (+b.spent || 0);
+        const rid = ev.room_id && S.rooms.some(r => r.id === ev.room_id) ? ev.room_id : null;
+        (b.recv || []).forEach(r => { const to = byCloud(r.to); if (!to) return;
+          S.ledger.push({ id: uid('E'), txId: b.lid || uid('T'), userId: to.id, wallet: 'coin', amount: +r.coins || 0, balanceAfter: to.coins, cat: 'gift_recv', meta: { from: from.id, giftId: r.giftId, qty: r.qty, value: +r.value || 0, roomId: rid, self: to.id === from.id, remote: true }, at: now() }); });
+        const tos = (b.tos || []).map(byCloud).filter(Boolean).map(u => u.id);
+        if (rid) tos.forEach(t => { addHeart(rid, t, +b.heart || 0); if (S.roomMsgs[rid]) S.roomMsgs[rid].push({ id: uid('RM'), uid: from.id, kind: 'gift', to: t, giftId: b.giftId, qty: b.qty, at: now() }); });
+        (b.bcs || []).forEach(x => { S.broadcasts.push({ id: uid('BC'), scope: x.scope, from: from.id, to: tos[0], tos: tos.slice(), giftId: x.giftId || b.giftId, qty: b.qty, total: x.total, roomId: rid, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); });
+        out.push({ from: from.id, tos, giftId: b.giftId, qty: b.qty, roomId: rid, anim: !!b.anim });
+      });
+      if (mine) mine.forEach(l => { seen.push(l); }); if (seen.length > 200) seen.splice(0, seen.length - 200);
+      return out;
+    });
+  }
+  function markGiftSeen(lid) { S.meta.giftSeen = S.meta.giftSeen || []; S.meta.giftSeen.push(lid); }
+  function applySeats(rid, seats) { // 云端麦位 → 本机
+    return tx(() => { const r = S.rooms.find(x => x.id === rid); if (!r || !Array.isArray(seats)) return false;
+      seats.forEach((c, i) => { if (!r.seats[i]) return; const u = c && c.u ? byCloud(c.u) : null; r.seats[i].uid = u ? u.id : null; r.seats[i].locked = !!(c && c.locked); r.seats[i].muted = !!(c && c.muted); });
+      return true; });
+  }
+  function setPresence(map, meId) { // map: cloudId → roomId|null（在线名单）
+    return tx(() => { Object.values(S.users).forEach(u => { if (!u.cloudId || u.id === meId) return; const on = Object.prototype.hasOwnProperty.call(map, u.cloudId); u.online = on; u.roomId = on ? (map[u.cloudId] || null) : null; }); return true; });
+  }
   function upsertCloudUser(p, adm, password) {
     return tx(() => {
       let u = Object.values(S.users).find(x => x.cloudId === p.id) || Object.values(S.users).find(x => x.username.toLowerCase() === String(p.username).toLowerCase());
@@ -1640,7 +1671,7 @@
   G.CaratStore = {
     get S() { return S; }, load, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
-    register, login, findUser, completeProfile, updateProfile, upsertCloudUser, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs,
+    register, login, findUser, completeProfile, updateProfile, upsertCloudUser, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applySeats, setPresence,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,

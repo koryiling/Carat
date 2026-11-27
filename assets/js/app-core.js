@@ -381,7 +381,7 @@
         <header class="room-top"><button class="icon-btn light" data-a="back">${icon('back')}</button>
           <div class="room-id"><span class="room-thumb">${A.cover(r.cover)}</span><div class="grow"><b class="ellipsis">${esc(T(r.name))}</b><span>ID: ${r.displayId}${g ? ' · ' + esc(I.lang === 'en' ? g.nameEn : g.name) : ''}</span></div></div>
           ${roomGiftBar(r)}
-          <span class="room-online">${r.seats.filter(s => s.uid).length + 12} ${L('在线', 'online')}</span>
+          <span class="room-online">${Math.max(1, Object.values(S().users).filter(x => x.online && x.roomId === r.id).length)} ${L('在线', 'online')}</span>
           <button class="icon-btn light" data-a="shareRoom">${icon('share')}</button><button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
         <div class="room-body">
           <section class="room-stage">
@@ -596,6 +596,11 @@
   const animQ = []; let animBusy = false;
   const soundOn = () => { try { return localStorage.getItem('carat_gift_sound') !== 'off'; } catch (e) { return true; } };
   function playSound(g) { if (!g.sound || !soundOn()) return; Promise.resolve(window.ImgStore ? window.ImgStore.resolve(g.sound) : g.sound).then(src => { if (!src) return; const a = new Audio(src); a.volume = .8; return a.play(); }).catch(() => {}); }
+  App.remoteGift = list => list.forEach(x => { // 其他人送的礼物：在同一个房间才播放动画
+    const here = parse().name === 'room' ? parse().arg : null; if (!x.anim || !x.roomId || x.roomId !== here) return;
+    const g = gift(x.giftId); if (!g) return; const fu = user(x.from); const who = x.tos.length > 1 ? L(x.tos.length + ' 人', x.tos.length + ' people') : (user(x.tos[0]) || {}).nickname || '';
+    enqueueAnim(g, `${esc(fu ? fu.nickname : '')} → ${esc(who)} ×${x.qty}`);
+  });
   function enqueueAnim(g, info) { if (animQ.length >= 12) return; animQ.push({ g, info }); if (!animBusy) nextAnim(); }
   function nextAnim() {
     const it = animQ.shift(); if (!it) { animBusy = false; return; } animBusy = true;

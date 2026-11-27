@@ -70,8 +70,8 @@
   }
   // 本地先完成（动画、榜单等照常），同时把同一笔交给服务器；服务器结果覆盖本地余额，被拒则回到服务器余额
   function send(localId, call) {
-    call.then(r => { if (r.error) throw wrap(r.error); if (r.data) C.setCloudWallet(localId, r.data); })
-      .catch(e => { say(errText(e)); syncWallet(localId); });
+    return call.then(r => { if (r.error) throw wrap(r.error); if (r.data) C.setCloudWallet(localId, r.data); return r.data; })
+      .catch(e => { say(errText(e)); syncWallet(localId); return null; });
   }
   const op = (localId, name, args, req) => send(localId, sb.rpc('wallet_op', { p_op: name, p_args: args, p_req: req ? cid(localId) + ':' + req : null }));
   function coinDelta(fn) { // 记下这次本地操作写入的账单，算出扣了多少、谁收了多少
@@ -93,14 +93,20 @@
       return r;
     };
     C.sendGift = (fromId, tos, giftId, qty, roomId, req, bag) => {
+      const from = C.S.users[fromId]; const sp0 = from ? from.giftSpent || 0 : 0; const bc0 = (C.S.broadcasts || []).length;
       const { r, es } = coinDelta(() => sg(fromId, tos, giftId, qty, roomId, req, bag));
+      if (!cid(fromId) || !r || r === true) return r;
       const spent = es.filter(e => e.userId === fromId && e.cat === 'gift_send').reduce((a, e) => a - e.amount, 0);
-      if (cid(fromId) && spent > 0) {
-        const m = {}; es.filter(e => e.cat === 'gift_recv' && cid(e.userId)).forEach(e => { m[cid(e.userId)] = (m[cid(e.userId)] || 0) + e.amount; });
-        op(fromId, 'spend', { coins: spent, cat: 'gift_send', meta: { giftId, qty }, credits: Object.keys(m).map(to => ({ to, coins: m[to] })) }, req);
-        // 收礼方若在本机也有镜像，等服务器入账后刷新
-        Object.keys(m).forEach(c => { const u = localOf(c); if (u && u.id !== fromId) setTimeout(() => syncWallet(u.id), 1500); });
-      }
+      const recv = es.filter(e => e.cat === 'gift_recv' && cid(e.userId)).map(e => ({ to: cid(e.userId), coins: e.amount, value: e.meta.value || 0, giftId: e.meta.giftId, qty: e.meta.qty }));
+      const lid = r.txId; C.tx(() => C.markGiftSeen(lid));
+      const body = { lid, giftId, qty, tos: [...new Set(tos)].map(cid).filter(Boolean), heart: r.value, spent: (from.giftSpent || 0) - sp0, recv,
+        bcs: (C.S.broadcasts || []).slice(bc0).filter(b => b.scope).map(b => ({ scope: b.scope, total: b.total, giftId: b.giftId })), anim: !!r.anim, bag: !!bag };
+      const post = tx => sb.from('gift_events').insert({ room_id: roomId || null, from_user: cid(fromId), body: Object.assign(body, { tx }) }).then(log);
+      if (spent > 0) {
+        const m = {}; recv.forEach(x => { m[x.to] = (m[x.to] || 0) + x.coins; });
+        op(fromId, 'spend', { coins: spent, cat: 'gift_send', meta: { giftId, qty }, credits: Object.keys(m).map(to => ({ to, coins: m[to] })) }, req)
+          .then(d => { if (d && d.tx) post(d.tx); });
+      } else if (bag) post(null);
       return r;
     };
     C.walletOp = (actor, userId, wallet, o, amount, note, req) => {
@@ -153,6 +159,10 @@
       sb.from('rooms').select('*').eq('status', 'open'), sb.from('room_apps').select('*').order('created_at'),
       sb.from('room_msgs').select('*').order('id', { ascending: false }).limit(300)
     ]);
+    const [st, ge] = await Promise.all([
+      sb.from('room_state').select('*'),
+      sb.from('gift_events').select('*').gt('id', C.S.meta.giftCursor || 0).order('id').limit(2000)
+    ]);
     if (p.data) {
       const wm = {}; (w.data || []).forEach(x => { wm[x.user_id] = x; });
       p.data.forEach(x => { if (wm[x.id]) x._wallet = wm[x.id]; });
@@ -161,13 +171,44 @@
     if (rm.data) C.mirrorRooms(rm.data);
     if (ap.data) C.mirrorRoomApps(ap.data);
     if (ms.data) C.ingestRoomMsgs(ms.data.reverse());
+    if (st.data) st.data.forEach(x => { lastSeats[x.room_id] = JSON.stringify(x.seats); C.applySeats(x.room_id, x.seats); });
+    if (rm.data) rm.data.forEach(x => cloudRooms.add(x.id));
+    if (ge.data && ge.data.length) C.ingestGifts(ge.data);
+    pulled = true;
   }
+  /* ---------- 阶段 4：麦位与在线状态 ---------- */
+  const lastSeats = {}; const cloudRooms = new Set(); let pulled = false; let pres = null; let myCloud = null; let presAt = 0; let lastRoomTracked;
+  const seatJson = r => JSON.stringify(r.seats.map(x => ({ u: x.uid ? cid(x.uid) || null : null, locked: !!x.locked, muted: !!x.muted })));
+  let seatTm = 0;
+  function watchLocal() { // 本机改了麦位 → 推送；本人换房间 → 更新在线状态
+    if (seatTm) return; seatTm = setTimeout(() => { seatTm = 0;
+      if (!sb || !pulled || !myCloud) return;
+      C.S.rooms.forEach(r => { if (!cloudRooms.has(r.id)) return; const j = seatJson(r); if (lastSeats[r.id] === j) return; lastSeats[r.id] = j;
+        sb.from('room_state').upsert({ room_id: r.id, seats: JSON.parse(j), updated_by: myCloud, updated_at: new Date().toISOString() }).then(log); });
+      const me = localOf(myCloud); const room = me ? me.roomId || null : null;
+      if (pres && room !== lastRoomTracked) { lastRoomTracked = room; pres.track({ r: room }); }
+    }, 120);
+  }
+  function startPresence(cloudId) {
+    myCloud = cloudId; if (pres) return;
+    pres = sb.channel('online', { config: { presence: { key: cloudId } } });
+    pres.on('presence', { event: 'sync' }, () => {
+      const st = pres.presenceState(); const map = {};
+      Object.keys(st).forEach(k => { const metas = st[k] || []; const m = metas[metas.length - 1] || {}; map[k] = m.r || null; });
+      const me = localOf(cloudId); C.setPresence(map, me && me.id);
+      if (!presAt) presAt = Date.now();
+      if (Date.now() - presAt > 15000) C.tx(() => { // 已离线的人自动下麦（房主 1 号麦保留）
+        C.S.rooms.forEach(r => { if (!cloudRooms.has(r.id)) return; r.seats.forEach((x, i) => { if (i === 0 || !x.uid) return; const c = cid(x.uid); if (c && !(c in map)) x.uid = null; }); });
+      });
+    }).subscribe(status => { if (status === 'SUBSCRIBED') { const me = localOf(cloudId); lastRoomTracked = me ? me.roomId || null : null; pres.track({ r: lastRoomTracked }); } });
+  }
+  if (sb && C) { C.subscribe(watchLocal); G.addEventListener('hashchange', () => setTimeout(watchLocal, 200)); }
   // 打开页面时：已登录 → 同步，并订阅实时变化
   let chan = null;
   async function boot() {
     if (!sb || !C) return;
     const { data } = await sb.auth.getSession(); const s = data && data.session; if (!s) return;
-    await pullAll();
+    await pullAll(); startPresence(s.user.id);
     const u = localOf(s.user.id); if (u) syncWallet(u.id);
     // 之前只存在本机、还没送到云端的开厅申请 → 补送
     if (u) C.S.roomApps.filter(x => x.uid === u.id && x.status === 'pending' && !x.cloudId).forEach(x => {
@@ -179,10 +220,15 @@
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'room_msgs' }, ev => { if (!localOf(ev.new.user_id)) pullAll(); else C.ingestRoomMsgs([ev.new]); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'room_apps' }, ev => { if (ev.new && ev.new.id) { if (!localOf(ev.new.user_id)) pullAll(); else C.mirrorRoomApps([ev.new]); } })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'rooms' }, () => pullAll())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'room_state' }, ev => { const x = ev.new; if (!x || !x.room_id) return; if ((x.seats || []).some(y => y && y.u && !localOf(y.u))) return pullAll(); lastSeats[x.room_id] = JSON.stringify(x.seats); C.applySeats(x.room_id, x.seats); })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'gift_events' }, ev => {
+        if (!localOf(ev.new.from_user)) return pullAll();
+        const out = C.ingestGifts([ev.new]); if (out && out.length && G.App && G.App.remoteGift) G.App.remoteGift(out);
+      })
       .subscribe();
   }
   if (sb) {
-    sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN') setTimeout(boot, 300); if (ev === 'SIGNED_OUT' && chan) { sb.removeChannel(chan); chan = null; } });
+    sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN') setTimeout(boot, 300); if (ev === 'SIGNED_OUT') { if (chan) { sb.removeChannel(chan); chan = null; } if (pres) { sb.removeChannel(pres); pres = null; } myCloud = null; } });
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') boot(); });
     setTimeout(boot, 500);
   }
