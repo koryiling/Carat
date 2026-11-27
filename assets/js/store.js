@@ -1584,6 +1584,7 @@
       u.nickname = p.nickname || u.nickname; u.signature = p.signature || ''; u.region = p.region || '';
       if (p.profile_done) { u.gender = p.gender; u.birthday = p.birthday; u.profileDone = true; }
       if (p._wallet) { u.rmCents = +p._wallet.rm_cents; u.coins = +p._wallet.coins; }
+      u.status = p.status === 'banned' ? 'banned' : 'active'; if (u.status === 'banned') u.online = false;
       return u.id;
     }));
   }
@@ -1642,6 +1643,19 @@
       return out;
     });
   }
+  /* 通用共享数据：整条覆盖本机（items 已转换为本机用户 id） */
+  function applyDocs(coll, items) {
+    return tx(() => { const arr = S[coll]; if (!Array.isArray(arr)) return false;
+      items.forEach(({ id, data, deleted }) => { const i = arr.findIndex(x => x.id === id); if (deleted) { if (i >= 0) arr.splice(i, 1); return; } if (i >= 0) arr[i] = data; else arr.push(data); });
+      if (coll === 'guilds') { const inG = {}; S.guilds.forEach(g => { if (g.status === 'active') (g.members || []).forEach(m => { inG[m.uid] = g.id; }); });
+        Object.values(S.users).forEach(u => { if (!u.cloudId) return; u.guildId = inG[u.id] || null; }); }
+      return true; });
+  }
+  function applyRoomMeta(id, data, status) {
+    return tx(() => { const r = S.rooms.find(x => x.id === id); if (!r) return false;
+      ['name', 'notice', 'tags', 'cover', 'cat', 'official', 'closeReason', 'guildId', 'admins'].forEach(k => { if (k in data) r[k] = data[k]; });
+      r.status = status === 'closed' ? 'closed' : 'open'; return true; });
+  }
   function markGiftSeen(lid) { S.meta.giftSeen = S.meta.giftSeen || []; S.meta.giftSeen.push(lid); }
   function applySeats(rid, seats) { // 云端麦位 → 本机
     return tx(() => { const r = S.rooms.find(x => x.id === rid); if (!r || !Array.isArray(seats)) return false;
@@ -1671,7 +1685,7 @@
   G.CaratStore = {
     get S() { return S; }, load, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
-    register, login, findUser, completeProfile, updateProfile, upsertCloudUser, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applySeats, setPresence,
+    register, login, findUser, completeProfile, updateProfile, upsertCloudUser, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,

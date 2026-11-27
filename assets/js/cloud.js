@@ -55,6 +55,8 @@
   }
   /* ---------- 阶段 2：钱包（余额以云端为准） ---------- */
   const C = G.CaratStore;
+  // 线上版只用真实数据：本机若残留演示数据（机器人、演示房间），清掉重来
+  if (sb && C && !C.S.meta.clean) { try { localStorage.removeItem('carat_session'); sessionStorage.removeItem('carat_session'); } catch (e) {} C.reset(); }
   const cid = id => { const u = C && C.S.users[id]; return u && u.cloudId; };
   const localOf = cloudId => C && Object.values(C.S.users).find(u => u.cloudId === cloudId);
   function say(msg) {
@@ -109,6 +111,8 @@
       } else if (bag) post(null);
       return r;
     };
+    const sus = C.setUserStatus;
+    if (sus) C.setUserStatus = (actor, userId, status, note) => { const r = sus(actor, userId, status, note); const t = cid(userId); if (t) sb.rpc('admin_set_user_status', { p_target: t, p_status: status }).then(log); return r; };
     C.walletOp = (actor, userId, wallet, o, amount, note, req) => {
       const r = wo(actor, userId, wallet, o, amount, note, req);
       const t = cid(userId);
@@ -156,10 +160,11 @@
     if (!sb || !C) return;
     const [p, w, rm, ap, ms] = await Promise.all([
       sb.from('profiles').select('*'), sb.from('wallets').select('user_id,rm_cents,coins'),
-      sb.from('rooms').select('*').eq('status', 'open'), sb.from('room_apps').select('*').order('created_at'),
+      sb.from('rooms').select('*'), sb.from('room_apps').select('*').order('created_at'),
       sb.from('room_msgs').select('*').order('id', { ascending: false }).limit(300)
     ]);
-    const [st, ge] = await Promise.all([
+    const [dc, st, ge] = await Promise.all([
+      sb.from('docs').select('*'),
       sb.from('room_state').select('*'),
       sb.from('gift_events').select('*').gt('id', C.S.meta.giftCursor || 0).order('id').limit(2000)
     ]);
@@ -172,10 +177,57 @@
     if (ap.data) C.mirrorRoomApps(ap.data);
     if (ms.data) C.ingestRoomMsgs(ms.data.reverse());
     if (st.data) st.data.forEach(x => { lastSeats[x.room_id] = JSON.stringify(x.seats); C.applySeats(x.room_id, x.seats); });
-    if (rm.data) rm.data.forEach(x => cloudRooms.add(x.id));
+    if (rm.data) rm.data.forEach(x => { cloudRooms.add(x.id); applyRoomRow(x); });
+    if (dc.data) applyRemoteDocs(dc.data);
     if (ge.data && ge.data.length) C.ingestGifts(ge.data);
     pulled = true;
   }
+  /* ---------- 阶段 5：通用共享数据（公会等）、房间资料 ---------- */
+  const COLLS = ['guilds', 'guildApps', 'guildJoinApps', 'guildExits', 'guildRewards'];
+  const lastDocs = {}; COLLS.forEach(c => { lastDocs[c] = {}; });
+  const UID_RE = /^Ud{4,}$/;
+  function toCloud(v) { // 本机用户 id → "cu:云端id"（不同设备的本机 id 不同）
+    if (typeof v === 'string') { if (UID_RE.test(v)) { const c = cid(v); return c ? 'cu:' + c : v; } return v; }
+    if (Array.isArray(v)) return v.map(toCloud);
+    if (v && typeof v === 'object') { const o = {}; Object.keys(v).forEach(k => { o[UID_RE.test(k) && cid(k) ? 'cu:' + cid(k) : k] = toCloud(v[k]); }); return o; }
+    return v;
+  }
+  let missing = false;
+  function fromCloud(v) {
+    if (typeof v === 'string') { if (v.startsWith('cu:')) { const u = localOf(v.slice(3)); if (!u) missing = true; return u ? u.id : null; } return v; }
+    if (Array.isArray(v)) return v.map(fromCloud);
+    if (v && typeof v === 'object') { const o = {}; Object.keys(v).forEach(k => { let kk = k; if (k.startsWith('cu:')) { const u = localOf(k.slice(3)); kk = u ? u.id : k; } o[kk] = fromCloud(v[k]); }); return o; }
+    return v;
+  }
+  function applyRemoteDocs(rows) { // 返回 false 表示有未知用户，需要先拉用户
+    missing = false; const by = {};
+    const conv = rows.map(r => ({ coll: r.coll, id: r.id, deleted: r.deleted, data: r.deleted ? null : fromCloud(r.data) }));
+    if (missing) return false;
+    conv.forEach(r => { if (!lastDocs[r.coll]) return; (by[r.coll] = by[r.coll] || []).push(r); lastDocs[r.coll][r.id] = r.deleted ? null : JSON.stringify(toCloud(r.data)); });
+    Object.keys(by).forEach(c => C.applyDocs(c, by[c]));
+    return true;
+  }
+  function pushDocs() {
+    const rows = [];
+    COLLS.forEach(c => { const arr = C.S[c] || []; const seen = new Set();
+      arr.forEach(it => { if (!it || !it.id) return; seen.add(it.id); const d = toCloud(it); const j = JSON.stringify(d); if (lastDocs[c][it.id] === j) return; lastDocs[c][it.id] = j; rows.push({ coll: c, id: it.id, data: d, deleted: false, updated_by: myCloud, updated_at: new Date().toISOString() }); });
+      Object.keys(lastDocs[c]).forEach(id => { if (!seen.has(id) && lastDocs[c][id]) { lastDocs[c][id] = null; rows.push({ coll: c, id, data: {}, deleted: true, updated_by: myCloud, updated_at: new Date().toISOString() }); } });
+    });
+    if (rows.length) sb.from('docs').upsert(rows).then(log);
+  }
+  const lastRoomMeta = {};
+  const roomMeta = r => JSON.stringify({ data: toCloud({ name: r.name, displayId: r.displayId, tags: r.tags, cover: r.cover, cat: r.cat, notice: r.notice, official: !!r.official, closeReason: r.closeReason || '', guildId: r.guildId || null, admins: r.admins || [] }), status: r.status === 'closed' ? 'closed' : 'open' });
+  function pushRoomMeta() {
+    C.S.rooms.forEach(r => {
+      if (!cloudRooms.has(r.id)) { // 以前只建在本机的房间（房主已有云端账号）→ 补传
+        if (cid(r.owner) && (cid(r.owner) === myCloud || C.adminAcct(localOf(myCloud) && localOf(myCloud).id))) { cloudRooms.add(r.id); pushRoom(r.id); }
+        return;
+      }
+      const j = roomMeta(r); if (lastRoomMeta[r.id] === j) return; lastRoomMeta[r.id] = j;
+      const m = JSON.parse(j); sb.from('rooms').update({ data: m.data, status: m.status }).eq('id', r.id).then(log); });
+  }
+  function applyRoomRow(x) { missing = false; const d = fromCloud(x.data || {}); if (missing) return false; C.applyRoomMeta(x.id, d, x.status); const r = C.S.rooms.find(y => y.id === x.id); if (r) lastRoomMeta[x.id] = roomMeta(r); return true; }
+
   /* ---------- 阶段 4：麦位与在线状态 ---------- */
   const lastSeats = {}; const cloudRooms = new Set(); let pulled = false; let pres = null; let myCloud = null; let presAt = 0; let lastRoomTracked;
   const seatJson = r => JSON.stringify(r.seats.map(x => ({ u: x.uid ? cid(x.uid) || null : null, locked: !!x.locked, muted: !!x.muted })));
@@ -185,6 +237,7 @@
       if (!sb || !pulled || !myCloud) return;
       C.S.rooms.forEach(r => { if (!cloudRooms.has(r.id)) return; const j = seatJson(r); if (lastSeats[r.id] === j) return; lastSeats[r.id] = j;
         sb.from('room_state').upsert({ room_id: r.id, seats: JSON.parse(j), updated_by: myCloud, updated_at: new Date().toISOString() }).then(log); });
+      pushDocs(); pushRoomMeta();
       const me = localOf(myCloud); const room = me ? me.roomId || null : null;
       if (pres && room !== lastRoomTracked) { lastRoomTracked = room; pres.track({ r: room }); }
     }, 120);
@@ -220,6 +273,9 @@
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'room_msgs' }, ev => { if (!localOf(ev.new.user_id)) pullAll(); else C.ingestRoomMsgs([ev.new]); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'room_apps' }, ev => { if (ev.new && ev.new.id) { if (!localOf(ev.new.user_id)) pullAll(); else C.mirrorRoomApps([ev.new]); } })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'rooms' }, () => pullAll())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rooms' }, ev => { if (ev.new && !applyRoomRow(ev.new)) pullAll(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'docs' }, ev => { if (ev.new && ev.new.coll && !applyRemoteDocs([ev.new])) pullAll(); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, ev => { if (ev.new && ev.new.id) C.mirrorCloudUsers([ev.new]); })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'room_state' }, ev => { const x = ev.new; if (!x || !x.room_id) return; if ((x.seats || []).some(y => y && y.u && !localOf(y.u))) return pullAll(); lastSeats[x.room_id] = JSON.stringify(x.seats); C.applySeats(x.room_id, x.seats); })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'gift_events' }, ev => {
         if (!localOf(ev.new.from_user)) return pullAll();
