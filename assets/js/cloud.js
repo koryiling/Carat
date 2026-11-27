@@ -11,7 +11,7 @@
   const sb = off ? null : G.supabase.createClient(URL_, KEY, { auth: { persistSession: true, storageKey: 'carat_cloud_auth' } });
   const required = /^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !G.CARAT_DEMO && !/[?&](demo|local)=1/.test(location.search);
   const C = G.CaratStore;
-  if (sb) G.CARAT_NO_EXT = true; // 线上版图片由服务器提供，不再在本机反复转存
+  if (sb) { G.CARAT_NO_EXT = true; G.CARAT_MEM = true; } // 线上版：图片由服务器提供；每个分页各自一份数据，不互相覆盖
   const mail = u => String(u).trim().toLowerCase() + '@carat.app';
   const err = (code, msg) => { const e = new Error(msg || code); e.code = code === 'CLOUD' ? (msg || code) : code; e.cloud = true; return e; };
   const MAP = { 'Invalid login credentials': 'LOGIN_FAILED', 'User already registered': 'USERNAME_TAKEN' };
@@ -42,7 +42,7 @@
   }
   let pulling = null;
   let pullTm = 0;
-  function pullSoon() { if (pullTm) return; pullTm = setTimeout(() => { pullTm = 0; pull(); }, 250); } // 连续很多更新时合并成一次
+  function pullSoon() { if (pullTm) return; pullTm = setTimeout(() => { pullTm = 0; pull(); }, 500); } // 多人同时操作时合并成一次
   function pull() {
     if (!sb || !live) return Promise.resolve();
     if (pending) { again = true; return Promise.resolve(); }
@@ -94,7 +94,7 @@
     const atx = C.adminTx;
     C.adminTx = (actor, perm, fn) => {
       if (!live) return atx(actor, perm, fn);
-      const before = JSON.parse(localStorage.getItem(SKEY) || '{}');
+      const before = JSON.parse(C.rawState() || '{}');
       const r = atx(actor, perm, fn);
       const after = C.S; const patch = { top: {}, users: {} };
       Object.keys(after).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed' || k === 'audit') return; if (JSON.stringify(after[k]) !== JSON.stringify(before[k])) patch.top[k] = after[k]; });

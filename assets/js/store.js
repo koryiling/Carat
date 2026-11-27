@@ -12,10 +12,16 @@
   const KEY = 'carat_v1_state';
   const VERSION = 10;
   const memStore = {};
-  const LS = (() => {
+  const realLS = (() => {
     try { const t = '__c'; G.localStorage.setItem(t, t); G.localStorage.removeItem(t); return G.localStorage; }
-    catch (e) { return { getItem: k => (k in memStore ? memStore[k] : null), setItem: (k, v) => { memStore[k] = String(v); }, removeItem: k => { delete memStore[k]; } }; }
+    catch (e) { return null; }
   })();
+  // G.CARAT_MEM（线上版由 cloud.js 打开）：读写都在本分页内存，浏览器存档只当下次打开的缓存
+  const LS = {
+    getItem: k => { if (!realLS || G.CARAT_MEM) { if (!(k in memStore) && realLS) { try { const v = realLS.getItem(k); if (v != null) memStore[k] = v; } catch (e) { /* ignore */ } } return k in memStore ? memStore[k] : null; } return realLS.getItem(k); },
+    setItem: (k, v) => { if (!realLS || G.CARAT_MEM) { memStore[k] = String(v); if (realLS) { try { realLS.setItem(k, v); } catch (e) { /* 缓存满了不影响使用 */ } } return; } realLS.setItem(k, v); },
+    removeItem: k => { delete memStore[k]; if (realLS) realLS.removeItem(k); }
+  };
 
   const DAY = 86400000;
   let S = null;              // current state
@@ -1722,7 +1728,7 @@
     });
   }
   G.CaratStore = {
-    get S() { return S; }, load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
+    get S() { return S; }, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,

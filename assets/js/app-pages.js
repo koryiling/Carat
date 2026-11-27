@@ -446,7 +446,7 @@
   act.addPhotos = async el => {
     const files = [...el.files].slice(0, 9); const add = [];
     for (const f of files) { try { add.push({ src: await compress(f, 700) }); } catch (e) { /* skip */ } }
-    el.value = ''; guard(() => C.updateProfile(App.me, { photos: [...(meU().photos || []), ...add].slice(0, 12) })) && toast(L('照片已上传', 'Photos added'), 'ok');
+    el.value = ''; if (!add.length) return toast(L('图片无法读取，请换一张', 'Cannot read these images'), 'err'); saveImg({ photos: [...(meU().photos || []), ...add].slice(0, 12) }, L('照片已上传', 'Photos added'));
   };
   act.rmPhoto = async el => { if (await confirmBox(L('删除这张照片？', 'Remove this photo?'), { danger: true })) { const ph = (meU().photos || []).slice(); ph.splice(+el.dataset.i, 1); guard(() => C.updateProfile(App.me, { photos: ph })); } };
 
@@ -466,9 +466,16 @@
     }
   };
   act.saveProfile = () => { if (guard(() => C.updateProfile(App.me, { nickname: document.getElementById('ed_nick').value.trim(), region: document.getElementById('ed_region').value.trim(), signature: document.getElementById('ed_sign').value.trim() }))) { toast(L('已保存', 'Saved'), 'ok'); go('me'); } };
-  act.setAvatar = async el => { const f = el.files[0]; if (!f) return; const src = await compress(f, 300); guard(() => C.updateProfile(App.me, { avatarImg: src })); };
+  // 图片类资料：上传到服务器，成功 / 失败都有提示
+  function saveImg(patch, okMsg) {
+    const CL = window.CaratCloud;
+    if (!(CL && CL.live)) { if (guard(() => C.updateProfile(App.me, patch))) toast(okMsg, 'ok'); return; }
+    toast(L('上传中…', 'Uploading…'));
+    CL.remote('updateProfile', App.me, patch).then(() => { toast(okMsg, 'ok'); }).catch(e => toast(L('上传失败：', 'Upload failed: ') + I.errMsg(e), 'err'));
+  }
+  act.setAvatar = async el => { const f = el.files[0]; el.value = ''; if (!f) return; let src; try { src = await compress(f, 300); } catch (e) { return toast(L('这张图片无法读取，请换一张', 'Cannot read this image'), 'err'); } saveImg({ avatarImg: src }, L('头像已更新', 'Avatar updated')); };
   act.clearAvatar = () => guard(() => C.updateProfile(App.me, { avatarImg: null }));
-  act.setBg = async el => { const f = el.files[0]; if (!f) return; const src = await compress(f, 1000); guard(() => C.updateProfile(App.me, { bgImg: src })); };
+  act.setBg = async el => { const f = el.files[0]; el.value = ''; if (!f) return; let src; try { src = await compress(f, 1000); } catch (e) { return toast(L('这张图片无法读取，请换一张', 'Cannot read this image'), 'err'); } saveImg({ bgImg: src }, L('背景已更新', 'Background updated')); };
   act.clearBg = () => guard(() => C.updateProfile(App.me, { bgImg: null }));
 
   /* 他人主页 */

@@ -42,7 +42,8 @@
       const rd = C.dwwRound(); const G = C.ensureGames(); const CL = window.CaratCloud;
       const hasRes = !!G.dww.results[rd.no], hasBets = !!(G.dww.bets[rd.no] || []).length, settled = !!G.dww.settled[rd.no];
       if (CL && CL.live && rd.phase === 'draw' && (!hasRes || (hasBets && !settled))) CL.pull();
-      const key = rd.no + rd.phase + hasRes + settled;
+      const podOn = rd.phase === 'bet' && C.now() - rd.startAt < 4500; const prevSet = !!G.dww.settled[rd.no - 1];
+      const key = rd.no + rd.phase + hasRes + settled + podOn + prevSet;
       if (key !== lastKey) { const first = rd.no !== lastRound || rd.phase !== lastPhase; lastKey = key; lastRound = rd.no; lastPhase = rd.phase; if (first) C.tx(() => C.dwwSync()); renderGame(); }
       else { const el = document.getElementById('dwwCd'); if (el) el.textContent = Math.max(0, Math.ceil(((rd.phase === 'bet' ? rd.betEndsAt : rd.endsAt) - C.now()) / 1000)); }
     }
@@ -62,14 +63,18 @@
     const card = ch => `<button class="dw-card s-${ch.series} ${win(ch.id) ? 'win' : ''}" data-a="dwwPick" data-id="${ch.id}" ${rd.phase !== 'bet' ? 'aria-disabled="true"' : ''}>
         <span class="dw-pic"><img src="${dwwImg(ch.id)}" alt="" draggable="false"></span><span class="dw-nm">${esc(T(ch.name))}</span><b class="dw-mx">${ch.mult}×</b>
         <span class="dw-amt ${myOn(ch.id) ? 'on' : ''}">${icon('diamond')}<i>${myOn(ch.id) ? num(myOn(ch.id)) : '-'}</i></span></button>`;
-    const settled = !!G.dww.settled[rd.no]; const recs = settled ? G.records.filter(r => r.game === 'dww' && r.round === rd.no) : [];
+    // 结算画面：开奖开始约 3 秒后出现，延续到下一轮开头约 4 秒
+    const drawMs = (c.roundSec - c.betSec) * 1000; const podNo = rd.phase === 'draw' ? rd.no : (C.now() - rd.startAt < 4500 ? rd.no - 1 : null);
+    const podStart = rd.phase === 'draw' ? rd.betEndsAt : rd.startAt - drawMs; const podRes = podNo != null ? G.dww.results[podNo] : null;
+    const podDelay = Math.max(0, podStart + 3000 - C.now()); const podStill = C.now() > podStart + 3700;
+    const settled = podNo != null && !!G.dww.settled[podNo]; const recs = settled ? G.records.filter(r => r.game === 'dww' && r.round === podNo) : [];
     const top = recs.filter(r => r.reward > 0).sort((a, b) => b.reward - a.reward).slice(0, 3); const payout = recs.reduce((s, r) => s + (r.reward || 0), 0);
-    const myRec = recs.find(r => r.uid === App.me); const showPod = rd.phase === 'draw' && res && (settled || !(G.dww.bets[rd.no] || []).length) && ui.game.podClosed !== rd.no;
+    const myRec = recs.find(r => r.uid === App.me); const showPod = podNo != null && podRes && (settled || !(G.dww.bets[podNo] || []).length) && ui.game.podClosed !== podNo;
     const slot = (r, n) => r ? `<div class="dp-slot r${n}"><span class="dp-rank">${n}</span>${ava(r.uid, n === 1 ? 54 : 44, { link: false, frame: false })}<b>${esc((user(r.uid) || {}).nickname || '')}</b><i>+${num(r.reward)}</i><span class="dp-base"></span></div>`
       : `<div class="dp-slot r${n} empty"><span class="dp-rank">${n}</span><span class="dp-none">?</span><b>${L('虚位以待', 'Open spot')}</b><i>&nbsp;</i><span class="dp-base"></span></div>`;
-    const pod = showPod ? `<div class="dw-pod" data-a="dwwPodClose"><div class="dw-pod-card">
-        <b class="dp-title">${L('第 ' + num(rd.no) + ' 轮 · 开奖', 'Round ' + num(rd.no) + ' result')}</b>
-        <div class="dp-win">${res.type !== 'single' ? `<em>${sp[res.type]}</em>` : ''}${res.win.slice(0, 8).map(id => `<img src="${dwwImg(id)}" alt="">`).join('')}</div>
+    const pod = showPod ? `<div class="dw-pod ${podStill ? 'still' : ''}" data-a="dwwPodClose" data-no="${podNo}" style="--dl:${podDelay}ms"><div class="dw-pod-card">
+        <b class="dp-title">${L('第 ' + num(podNo) + ' 轮 · 开奖', 'Round ' + num(podNo) + ' result')}</b>
+        <div class="dp-win">${podRes.type !== 'single' ? `<em>${sp[podRes.type]}</em>` : ''}${podRes.win.slice(0, 8).map(id => `<img src="${dwwImg(id)}" alt="">`).join('')}</div>
         <div class="dp-podium">${slot(top[1], 2)}${slot(top[0], 1)}${slot(top[2], 3)}</div>
         <div class="dp-sum"><span>${L('本轮总派奖', 'Total paid')}<b>${icon('diamond')}${num(payout)}</b></span><span>${L('我的收益', 'My result')}<b class="${myRec ? (myRec.reward - myRec.cost >= 0 ? 'up' : 'down') : ''}">${myRec ? (myRec.reward ? '+' + num(myRec.reward) : L('未中奖', 'No win')) : L('本轮未下注', 'No bet')}</b></span></div>
         <span class="tiny dp-tip">${L('点一下关闭', 'Tap to close')}</span></div></div>` : '';
@@ -93,7 +98,7 @@
     const r = guard(() => C.dwwBet(App.me, el.dataset.id, chip, rid())); if (r) renderGame(); // 不用防连点：点几次下几次
     if (r) { const card = document.querySelector('.dw-card[data-id="' + el.dataset.id + '"]'); if (card) { const f = document.createElement('i'); f.className = 'dw-plus'; f.textContent = '+' + num(chip); card.appendChild(f); setTimeout(() => f.remove(), 700); } }
   };
-  act.dwwPodClose = () => { ui.game.podClosed = C.dwwRound().no; renderGame(); };
+  act.dwwPodClose = el => { ui.game.podClosed = +el.dataset.no; renderGame(); };
   act.dwwTopup = () => { closeAll(); App.go('wallet'); };
   act.gChip = el => { ui.game.chip = +el.dataset.v; renderGame(); };
   act.dwwBet = el => { const c = C.gameCfg().dww; run(() => C.dwwBet(App.me, el.dataset.id, ui.game.chip || c.chips[0], rid())); };
