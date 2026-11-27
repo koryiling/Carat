@@ -334,16 +334,20 @@ console.log('\n[五大游戏：测试币币环境]');
   ok('未开放时不能游戏', throws(() => C.slotSpin(u, 100, 'g5closed'), 'GAME_CLOSED') === true);
   ['dww', 'yyj', 'carrot', 'treasure', 'slot'].forEach(k => C.setGameOpen(SUPER, k, true));
   ok('Admin 可开放游戏', ['dww', 'yyj', 'carrot', 'treasure', 'slot'].every(k => C.gameCfg()[k].open === true));
-  const real0 = C.S.users[u].coins; const sim0 = C.simBal(u);
+  C.walletOp(SUPER, u, 'coin', 'add', 1000000, '游戏测试', 'g5top0'); const real0 = C.S.users[u].coins; const sim0 = C.simBal(u);
   ok('测试币币独立初始余额', sim0 === C.gameCfg().simStart);
   // 克拉欢乐机
   C.setRng(() => 0.1); const s1 = C.slotSpin(u, 1000, 'g5sl1');
-  ok('欢乐机三个相同 → 5 倍（含本金）', s1.result.kind === 'three' && s1.reward === 5000 && C.simBal(u) === sim0 - 1000 + 5000);
+  ok('欢乐机三个相同 → 5 倍（含本金）', s1.result.kind === 'three' && s1.reward === 5000 && C.S.users[u].coins === real0 - 1000 + 5000);
   const nt = C.S.games.notices.slice(-1)[0]; ok('欢乐机三连：公屏游戏类别纯文字通报，不发全服横幅', nt.game === 'slot' && nt.style === 'plain' && !C.S.broadcasts.some(b => b.kind === 'game' && b.game === 'slot'));
   let seq = [0.1, 0.1, 0.9]; C.setRng(() => seq.shift()); const s2 = C.slotSpin(u, 100, 'g5sl2'); ok('两个相同 → 0.5 倍', s2.result.kind === 'two' && s2.reward === 50);
   seq = [0.1, 0.5, 0.9]; C.setRng(() => seq.shift()); const s3 = C.slotSpin(u, 100, 'g5sl3'); ok('三个不同 → 0', s3.result.kind === 'none' && s3.reward === 0);
   const s1b = C.slotSpin(u, 1000, 'g5sl1'); ok('同一操作不重复结算', s1b.duplicate === true);
-  ok('真实币币不受游戏影响', C.S.users[u].coins === real0);
+  ok('开放后游戏使用真实币币', C.S.users[u].coins === real0 + 3850 && C.simBal(u) === sim0);
+  C.setGameOpen(SUPER, 'slot', false); ok('未开放：普通玩家不能玩', throws(() => C.slotSpin(u, 100, 'g5t1'), 'GAME_CLOSED') === true);
+  const sb0 = C.simBal(SUPER), sc0 = C.S.users[SUPER].coins, nb0 = C.S.games.notices.length; C.setRng(() => 0.1); C.slotSpin(SUPER, 1000, 'g5t2');
+  ok('未开放：Super Admin 用测试币币测试，不影响真实币币、不发通报', C.simBal(SUPER) === sb0 + 4000 && C.S.users[SUPER].coins === sc0 && C.S.games.notices.length === nb0);
+  C.setGameOpen(SUPER, 'slot', true);
   // 克兔挖萝卜
   C.setRng(() => 0.999); const d1 = C.digCarrot(u, 10, 'g5cd1');
   ok('挖 10 次扣 1,000、奖励全部为币币并汇总', d1.cost === 1000 && d1.rewardType === 'coin' && Object.values(d1.gifts).reduce((a, b) => a + b, 0) === 10);
@@ -380,7 +384,7 @@ console.log('\n[五大游戏：测试币币环境]');
   ok('游戏奖品不能走正式送礼（避免进入真实经济）', throws(() => C.sendGift(u, v, 'g_yyj_s1', 1, null, 'g5gs1', true), 'SIM_GIFT') === true);
   C.gameBagSend(u, v, 'g_yyj_s1|yyj_synth', 1, 'g5gb1'); ok('游戏奖品测试赠送：仅转移物品（来源=他人赠送）', C.S.games.bag[v]['g_yyj_s1|gifted'] === 1);
   // 夺宝乐园
-  C.buyGems(u, 100, 'g5gm1'); C.buyGems(v, 3, 'g5gm2'); ok('100 币币 = 1 颗克拉宝石', C.S.games.treasure.gems[u] === 100);
+  C.walletOp(SUPER, v, 'coin', 'add', 10000, '游戏测试', 'g5top1'); C.buyGems(u, 100, 'g5gm1'); C.buyGems(v, 3, 'g5gm2'); ok('100 币币 = 1 颗克拉宝石', C.S.games.treasure.gems[u] === 100);
   const it = C.S.games.treasure.items[0]; C.joinTreasure(v, it.id, 2, 'g5tj1'); C.setRng(() => 0.99); const j = C.joinTreasure(u, it.id, 100, 'g5tj2');
   ok('投入不超过本轮所需（55 颗）', j.put === 53 && j.draw);
   const rn = C.S.games.treasure.rounds.find(r => r.itemId === it.id && r.status === 'drawn');

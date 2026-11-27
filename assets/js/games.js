@@ -16,14 +16,16 @@
   /* ---------- 游戏大厅（房间内游戏入口，不离开房间） ---------- */
   act.openGames = () => {
     C.ensureGames();
-    const open = GAMES.filter(x => C.gameCfg()[x[0]].open);
-    modal({ id: 'games', sheet: true, cls: 'wide', title: L('游戏', 'Games'), body: open.length ? `<div class="ghub">${open.map(([k, zh, en, c]) => `<button class="ghub-card" data-a="openGame" data-k="${k}" style="--c:${c}">${ph('assets/games/' + k + '/logo.webp', L(zh, en), c, 'logo')}<b>${L(zh, en)}</b></button>`).join('')}</div>
-      ${open.some(x => x[0] !== 'dww') ? `<p class="tiny muted center mt12">${testTag()} ${L('标有「测试」的游戏使用测试币币，不影响真实钱包', 'Games marked TEST use test coins and do not affect your real wallet')}</p>` : ''}` : `<div class="empty">${A.emblem(90, 'sleep')}<div>${L('游戏即将开放，敬请期待', 'Games are coming soon')}</div></div>` });
+    const sup = C.isSuper(App.me); const isOpen = k => C.gameCfg()[k].open; // Super Admin 看得到全部游戏（未开放的进入测试模式）
+    const open = GAMES.filter(x => isOpen(x[0]) || sup);
+    modal({ id: 'games', sheet: true, cls: 'wide', title: L('游戏', 'Games'), body: open.length ? `<div class="ghub">${open.map(([k, zh, en, c]) => `<button class="ghub-card" data-a="openGame" data-k="${k}" style="--c:${c}">${ph('assets/games/' + k + '/logo.webp', L(zh, en), c, 'logo')}<b>${L(zh, en)}</b>${isOpen(k) ? '' : testTag()}</button>`).join('')}</div>
+      ${open.some(x => !isOpen(x[0])) ? `<p class="tiny muted center mt12">${testTag()} ${L('未开放的游戏只有 Super Admin 可以测试：使用测试币币，不发礼物、不飘屏，不影响真实钱包', 'Closed games are visible to Super Admins only for testing: test coins, no prizes, no banners, real wallet untouched')}</p>` : ''}` : `<div class="empty">${A.emblem(90, 'sleep')}<div>${L('游戏即将开放，敬请期待', 'Games are coming soon')}</div></div>` });
   };
   act.openGame = el => { const k = el.dataset.k; ui.game = { k, tab: k === 'yyj' ? 'star' : null, chip: null, sel: null, mats: {}, target: null, last: null }; closeAll();
     modal({ id: 'gameM', cls: 'game-modal g-' + k, title: '', body: '<div id="gameBody"></div>', onClose: () => { clearInterval(timer); ui.game = null; } });
     renderGame(); clearInterval(timer); if (k === 'dww' || k === 'carrot' || k === 'treasure') timer = setInterval(tickGame, 500); };
-  function head(k) { return `<div class="g-head">${ph('assets/games/' + k + '/logo.webp', gname(k), GAMES.find(x => x[0] === k)[3], 'logo sm')}<b class="grow">${gname(k)} ${testTag()}</b><span class="g-bal">${icon('diamond')}<b>${num(C.simBal(App.me))}</b></span>
+  const gLive = k => !!C.gameCfg()[k].open; const gBal = k => gLive(k) ? ((user(App.me) || {}).coins || 0) : C.simBal(App.me); // 开放用真币币，未开放（测试）用测试币币
+  function head(k) { return `<div class="g-head">${ph('assets/games/' + k + '/logo.webp', gname(k), GAMES.find(x => x[0] === k)[3], 'logo sm')}<b class="grow">${gname(k)} ${gLive(k) ? '' : testTag()}</b><span class="g-bal">${icon('diamond')}<b>${num(gBal(k))}</b></span>
     <button class="icon-btn" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="icon-btn" data-a="gRecords" title="${L('记录', 'Records')}">${icon('list')}</button><button class="icon-btn" data-a="closeModal">${icon('x')}</button></div>`; }
   function renderGame() { const b = document.getElementById('gameBody'); if (!b || !ui.game) return; const k = ui.game.k; b.innerHTML = k === 'dww' ? VIEW.dww() : head(k) + `<div class="g-main">${VIEW[k]()}</div>`; }
   App.renderGame = renderGame;
@@ -39,7 +41,7 @@
     else { const el = document.querySelector('[data-cd]'); if (el) { const t = +el.dataset.cd; el.textContent = fmtLeft(t - C.now()); } }
   }
   const fmtLeft = ms => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return d ? `${d}${L('天', 'd')} ${h}${L('时', 'h')}` : `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`; };
-  const dwwImg = id => 'assets/games/dww/' + id + '.svg';
+  const dwwImg = id => 'assets/games/dww/' + id + '.webp';
   VIEW.dww = () => { // 版面参考设计稿：标题牌、倒数圆、4×2 人物卡、三个特殊结果、下注栏、最近结果
     const G = C.ensureGames(), c = G.cfg.dww; const rd = C.dwwRound(); const me = user(App.me);
     const chip = c.chips.includes(ui.game.chip) ? ui.game.chip : c.chips[0]; const sel = ui.game.sel;
@@ -56,7 +58,7 @@
       <div class="dw-top"><button class="dw-ic" data-a="dwwBoard" title="${L('今日榜', 'Today')}">${icon('crown')}</button>
         <div class="dw-title"><b>${L('童话奇遇记', 'Fairy Tale Adventure')}</b><span>Fairy Tale Adventure</span></div>
         <div class="dw-tr"><button class="dw-ic" data-a="gRecords" title="${L('记录', 'Records')}">${icon('list')}</button><button class="dw-ic" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="dw-ic" data-a="closeModal">${icon('x')}</button></div></div>
-      <div class="dw-stat"><span class="dw-bal">${icon('diamond')}<b>${num(me ? me.coins : 0)}</b><button data-a="dwwTopup" title="${L('充值', 'Top up')}">+</button></span>
+      <div class="dw-stat"><span class="dw-bal">${icon('diamond')}<b>${num(gBal('dww'))}</b>${gLive('dww') ? `<button data-a="dwwTopup" title="${L('充值', 'Top up')}">+</button>` : testTag()}</span>
         <div class="dw-cd ${rd.phase}"><b id="dwwCd">${left}</b><i>${rd.phase === 'bet' ? 'S' : L('开奖', 'DRAW')}</i></div>
         <span class="dw-round">${L('第 ' + num(rd.no) + ' 轮', 'Round ' + num(rd.no))}</span></div>
       ${rd.phase === 'draw' ? `<div class="dw-res">${res ? (res.type !== 'single' ? `<b>${sp[res.type]}！</b>` : `<b>${esc(T(C.DWW_CHARS.find(x => x.id === res.win[0]).name))}</b>`) : `<b>${L('开奖中…', 'Drawing…')}</b>`}</div>` : ''}

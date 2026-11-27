@@ -340,6 +340,7 @@
   function replaceState(obj) { S = obj; migrateAll(); save(); } // 用服务器的数据整份替换（只写一次）
   /* 原子事务模拟：从存储重新读取 → 在副本上执行 → 若抛错则整体放弃 → 成功后一次写回 */
   function tx(fn) {
+    gTest = false;
     if (seedClock != null) return fn();
     // 存储没变就不重新解析（加快每个动作）；其他分页改过才重新读取
     try { const raw = LS.getItem(KEY); if (raw && raw !== lastRaw) { const s = JSON.parse(raw); if (s.meta && s.meta.version === VERSION) { S = s; migrateAll(); lastRaw = raw; } } } catch (e) { /* ignore */ }
@@ -1355,14 +1356,17 @@
   function setDwwDraw(fn) { dwwDraw = fn; } function setDwwRemote(v) { dwwRemote = !!v; }
   function simBal(u) { const G = ensureGames(); if (G.sim[u] == null) G.sim[u] = G.cfg.simStart; return G.sim[u]; }
   function simPost(u, delta, kind, meta) { const G = ensureGames(); const before = simBal(u); if (before + delta < 0) fail('SIM_INSUFFICIENT'); G.sim[u] = before + delta; G.simLog.push({ id: uid('SL'), uid: u, delta, kind, meta: meta || {}, before, after: G.sim[u], at: now() }); if (G.simLog.length > 30000) G.simLog.splice(0, G.simLog.length - 30000); return { before, after: G.sim[u] }; }
-  function gameRecord(r) { const G = ensureGames(); const rec = Object.assign({ id: uid('GR'), at: now(), status: 'settled' }, r); G.records.push(rec); if (G.records.length > 50000) G.records.splice(0, G.records.length - 50000); return rec; }
-  function gameNotice(n) { const G = ensureGames(); G.notices.push(Object.assign({ id: uid('GN'), at: now() }, n)); if (G.notices.length > 300) G.notices.shift(); }
-  function gameBroadcast(u, game, label, value) { if (value < gameCfg().broadcastMin) return; S.broadcasts.push({ id: uid('BC'), scope: 'global', kind: 'game', game, from: u, label, total: value, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); }
-  function bagAdd(u, giftId, source, n) { const G = ensureGames(); const b = G.bag[u] = G.bag[u] || {}; const k = giftId + '|' + source; b[k] = (b[k] || 0) + n; }
+  function gameRecord(r) { const G = ensureGames(); const rec = Object.assign({ id: uid('GR'), at: now(), status: 'settled' }, r, gTest ? { test: true } : {}); G.records.push(rec); if (G.records.length > 50000) G.records.splice(0, G.records.length - 50000); return rec; }
+  function gameNotice(n) { if (gTest) return; const G = ensureGames(); G.notices.push(Object.assign({ id: uid('GN'), at: now() }, n)); if (G.notices.length > 300) G.notices.shift(); }
+  function gameBroadcast(u, game, label, value) { if (gTest) return; if (value < gameCfg().broadcastMin) return; S.broadcasts.push({ id: uid('BC'), scope: 'global', kind: 'game', game, from: u, label, total: value, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); }
+  function bagAdd(u, giftId, source, n) { if (gTest) return; const G = ensureGames(); const b = G.bag[u] = G.bag[u] || {}; const k = giftId + '|' + source; b[k] = (b[k] || 0) + n; }
   function bagTake(u, key, n) { const b = (ensureGames().bag[u] || {}); if ((b[key] || 0) < n) fail('NO_BACKPACK'); b[key] -= n; if (!b[key]) delete b[key]; }
   function pickW(w, r) { const ks = Object.keys(w); const sum = ks.reduce((s, k) => s + w[k], 0); let x = (r || rng)() * sum; for (const k of ks) { x -= w[k]; if (x < 0) return k; } return ks[ks.length - 1]; }
   function seeded(n) { let a = (n * 2654435761 + 0x9E3779B9) >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-  const gameOpen = g => { if (!gameCfg()[g].open) fail('GAME_CLOSED'); };
+  let gTest = false; // 本次动作是否为「测试模式」（游戏未开放，Super Admin 测试）
+  const gameOpen = (g, u) => { if (gameCfg()[g].open) { gTest = false; return; } if (u && isSuper(u)) { gTest = true; return; } fail('GAME_CLOSED'); };
+  // 测试模式：用测试币币；正式：真实币币
+  function pay(u, delta, cat, meta) { return gTest ? simPost(u, delta, cat, Object.assign({ test: true }, meta || {})) : coinPost(u, delta, cat, meta); }
 
   /* ---------- 01 童话奇遇记：全服同一回合（30 秒下注 + 5 秒开奖） ---------- */
   function dwwRound(t) { const c = gameCfg().dww; t = t == null ? now() : t; const L = c.roundSec * 1000; const no = Math.floor((t - GEPOCH) / L); const st = GEPOCH + no * L; return { no, startAt: st, betEndsAt: st + c.betSec * 1000, endsAt: st + L, phase: t < st + c.betSec * 1000 ? 'bet' : 'draw' }; }
@@ -1375,9 +1379,9 @@
     res.cfgVer = G.cfg.ver; if (no < dwwRound().no || dwwRound().phase === 'draw') G.dww.results[no] = res; return res;
   }
   function dwwBet(u, charId, amount, reqId) {
-    return tx(() => once(reqId, () => { gameOpen('dww'); const G = ensureGames(), c = G.cfg.dww; const rd = dwwRound(); if (rd.phase !== 'bet') fail('DWW_CLOSED');
+    return tx(() => once(reqId, () => { gameOpen('dww', u); const G = ensureGames(), c = G.cfg.dww; const rd = dwwRound(); if (rd.phase !== 'bet') fail('DWW_CLOSED');
       if (!DWW_CHARS.some(x => x.id === charId)) fail('NOT_FOUND'); amount = +amount; if (!c.chips.includes(amount)) fail('BAD_QTY');
-      const bal = coinPost(u, -amount, 'game_bet', { game: 'dww', round: rd.no, charId }); const bets = G.dww.bets[rd.no] = G.dww.bets[rd.no] || []; bets.push({ uid: u, charId, amount, at: now(), before: bal.before });
+      const bal = pay(u, -amount, 'game_bet', { game: 'dww', round: rd.no, charId }); const bets = G.dww.bets[rd.no] = G.dww.bets[rd.no] || []; bets.push({ uid: u, charId, amount, at: now(), before: bal.before, test: gTest || undefined });
       return { round: rd.no, bal: bal.after }; }));
   }
   function dwwSync() { // 结算所有已结束的回合（幂等：settled 标记防重复）
@@ -1385,10 +1389,10 @@
     if (cur.phase === 'draw' && !G.dww.results[cur.no]) { const r0 = dwwResult(cur.no); if (r0) { G.dww.results[cur.no] = r0; ch = true; } } // 开奖时刻就固定结果
     Object.keys(G.dww.bets).forEach(k => { const no = +k; if (G.dww.settled[no] || (no === cur.no && cur.phase === 'bet')) return;
       const res = dwwResult(no); if (!res) return; G.dww.results[no] = res; const by = {};
-      G.dww.bets[no].forEach(b => { const o = by[b.uid] = by[b.uid] || { cost: 0, reward: 0, bets: [] }; o.cost += b.amount; o.bets.push({ charId: b.charId, amount: b.amount }); if (res.win.includes(b.charId)) o.reward += b.amount * DWW_CHARS.find(x => x.id === b.charId).mult; });
-      Object.keys(by).forEach(u => { const o = by[u]; const before = S.users[u] ? S.users[u].coins : 0; const p = o.reward ? coinPost(u, o.reward, 'game_reward', { game: 'dww', round: no }) : { before, after: before };
+      G.dww.bets[no].forEach(b => { const o = by[b.uid] = by[b.uid] || { cost: 0, reward: 0, bets: [], test: !!b.test }; o.cost += b.amount; o.bets.push({ charId: b.charId, amount: b.amount }); if (res.win.includes(b.charId)) o.reward += b.amount * DWW_CHARS.find(x => x.id === b.charId).mult; });
+      Object.keys(by).forEach(u => { const o = by[u]; gTest = o.test; const before = gTest ? simBal(u) : (S.users[u] ? S.users[u].coins : 0); const p = o.reward ? pay(u, o.reward, 'game_reward', { game: 'dww', round: no }) : { before, after: before };
         gameRecord({ uid: u, game: 'dww', round: no, at: dwwRound(GEPOCH + (no + 1) * G.cfg.dww.roundSec * 1000 - 1).endsAt, cost: o.cost, used: o.bets, result: res, rewardType: 'coin', reward: o.reward, before: p.before, after: p.after, cfgVer: res.cfgVer });
-        if (o.reward) gameBroadcast(u, 'dww', { zh: '童话奇遇记', en: 'Fairy Tale Adventure' }, o.reward); });
+        if (o.reward) gameBroadcast(u, 'dww', { zh: '童话奇遇记', en: 'Fairy Tale Adventure' }, o.reward); gTest = false; });
       G.dww.settled[no] = true; ch = true; });
     const keep = cur.no - 300; Object.keys(G.dww.results).forEach(k => { if (+k < keep) { delete G.dww.results[k]; delete G.dww.bets[k]; delete G.dww.settled[k]; } });
     return ch;
@@ -1398,13 +1402,13 @@
 
   /* ---------- 02 星月奇遇：星星 / 月亮（购买与使用分开）+ 心愿合成 ---------- */
   function yyjBuy(u, kind, n, reqId) {
-    return tx(() => once(reqId, () => { gameOpen('yyj'); const G = ensureGames(), c = G.cfg.yyj; if (!['star', 'moon'].includes(kind) || !c.qtys.includes(+n)) fail('BAD_QTY'); n = +n;
-      const cost = n * (kind === 'star' ? c.starPrice : c.moonPrice); const p = coinPost(u, -cost, 'game_bet', { game: 'yyj', kind, n });
+    return tx(() => once(reqId, () => { gameOpen('yyj', u); const G = ensureGames(), c = G.cfg.yyj; if (!['star', 'moon'].includes(kind) || !c.qtys.includes(+n)) fail('BAD_QTY'); n = +n;
+      const cost = n * (kind === 'star' ? c.starPrice : c.moonPrice); const p = pay(u, -cost, 'game_bet', { game: 'yyj', kind, n });
       const inv = G.yyj.inv[u] = G.yyj.inv[u] || { star: 0, moon: 0 }; inv[kind] += n;
       gameRecord({ uid: u, game: 'yyj', kind: 'buy', cost, used: { [kind]: n }, rewardType: 'none', reward: 0, before: p.before, after: p.after }); return inv; }));
   }
   function yyjUse(u, kind, n, reqId) {
-    return tx(() => once(reqId, () => { gameOpen('yyj'); const G = ensureGames(), c = G.cfg.yyj; n = +n; if (!['star', 'moon'].includes(kind) || !isInt(n) || n < 1 || n > 30) fail('BAD_QTY');
+    return tx(() => once(reqId, () => { gameOpen('yyj', u); const G = ensureGames(), c = G.cfg.yyj; n = +n; if (!['star', 'moon'].includes(kind) || !isInt(n) || n < 1 || n > 30) fail('BAD_QTY');
       const inv = G.yyj.inv[u] = G.yyj.inv[u] || { star: 0, moon: 0 }; if (inv[kind] < n) fail('NO_ITEM'); inv[kind] -= n;
       const pool = {}; (kind === 'star' ? c.starPool : c.moonPool).forEach(([id, w]) => { pool[id] = w; }); const got = {};
       for (let i = 0; i < n; i++) { const gid = pickW(pool); got[gid] = (got[gid] || 0) + 1; bagAdd(u, gid, 'yyj_' + kind, 1); const g = S.gifts.find(x => x.id === gid); gameBroadcast(u, 'yyj', g.name, g.price); }
@@ -1416,7 +1420,7 @@
   function yyjMaterials(u) { const c = gameCfg().yyj; const b = ensureGames().bag[u] || {}; return Object.keys(b).filter(k => ['yyj_star', 'yyj_moon'].concat(c.synth.reuseProducts ? ['yyj_synth'] : []).includes(yyjSource(k)) && b[k] > 0).map(k => ({ key: k, giftId: k.split('|')[0], source: yyjSource(k), qty: b[k], price: S.gifts.find(g => g.id === k.split('|')[0]).price })); }
   function yyjProb(targetId, mats) { const c = gameCfg().yyj.synth; const t = S.gifts.find(g => g.id === targetId); const v = Object.keys(mats || {}).reduce((s, k) => s + S.gifts.find(g => g.id === k.split('|')[0]).price * mats[k], 0); return { value: v, p: t ? Math.min(1, c.k * v / t.price) : 0 }; }
   function yyjSynth(u, targetId, mats, reqId) {
-    return tx(() => once(reqId, () => { gameOpen('yyj'); const c = gameCfg().yyj.synth; if (!c.targets.includes(targetId)) fail('NOT_FOUND');
+    return tx(() => once(reqId, () => { gameOpen('yyj', u); const c = gameCfg().yyj.synth; if (!c.targets.includes(targetId)) fail('NOT_FOUND');
       const allowed = yyjMaterials(u).map(m => m.key); const ks = Object.keys(mats || {}).filter(k => mats[k] > 0); if (!ks.length) fail('NO_MATERIAL');
       ks.forEach(k => { if (!allowed.includes(k) || !isInt(+mats[k])) fail('BAD_MATERIAL'); }); const { value, p } = yyjProb(targetId, mats);
       ks.forEach(k => bagTake(u, k, +mats[k])); const ok = rng() < p; const t = S.gifts.find(g => g.id === targetId);
@@ -1434,29 +1438,29 @@
     for (const s of c.slots) { const [hh, mm] = s.split(':').map(Number); const a = (hh * 60 + mm) * 60000, b = a + c.minutes * 60000; if (local >= a && local < b) return { on: true, endsAt: day0 + b }; }
     const n = c.slots.map(s => { const [hh, mm] = s.split(':').map(Number); let a = day0 + (hh * 60 + mm) * 60000; if (a <= t) a += DAY; return a; }).sort((x, y) => x - y); return { on: false, nextAt: n[0] }; }
   function digCarrot(u, n, reqId) {
-    return tx(() => once(reqId, () => { gameOpen('carrot'); const G = ensureGames(), c = G.cfg.carrot; if (![1, 10, 100].includes(+n)) fail('BAD_QTY'); n = +n;
-      const p0 = simPost(u, -c.prices[n], 'carrot_dig', { n }); const gold = goldenState(); const w = gold.on ? c.goldenWeights : c.weights; const h = harvestOf(u);
+    return tx(() => once(reqId, () => { gameOpen('carrot', u); const G = ensureGames(), c = G.cfg.carrot; if (![1, 10, 100].includes(+n)) fail('BAD_QTY'); n = +n;
+      const p0 = pay(u, -c.prices[n], 'game_bet', { game: 'carrot', n }); const gold = goldenState(); const w = gold.on ? c.goldenWeights : c.weights; const h = harvestOf(u);
       const counts = {}; let total = 0, chests = 0, supers = 0;
       for (let i = 0; i < n; i++) { const k = pickW(w); counts[k] = (counts[k] || 0) + 1; const v = c.rewards[k]; total += v; gameBroadcast(u, 'carrot', CARROTS.find(x => x.id === k).name, v);
         if (c.superHarvest.enabled && rng() < c.superHarvest.chance) { const sv = CARROTS.reduce((s, x) => s + c.rewards[x.id], 0); supers++; total += sv; gameBroadcast(u, 'carrot', { zh: '超级萝卜大丰收', en: 'Super Harvest' }, sv); }
         h.pct += c.harvestPerDig; while (h.pct >= 100) { h.pct -= 100; chests++; } }
-      if (chests) G.carrot.chests[u] = (G.carrot.chests[u] || 0) + chests; const p1 = simPost(u, total, 'carrot_reward', { n });
+      if (chests) G.carrot.chests[u] = (G.carrot.chests[u] || 0) + chests; const p1 = pay(u, total, 'game_reward', { game: 'carrot', n });
       return gameRecord({ uid: u, game: 'carrot', kind: 'dig', n, cost: c.prices[n], gifts: counts, chests, supers, golden: gold.on, rewardType: 'coin', reward: total, before: p0.before, after: p1.after, cfgVer: G.cfg.ver }); }));
   }
   function openCarrotChest(u, reqId) {
-    return tx(() => once(reqId, () => { const G = ensureGames(); if (!(G.carrot.chests[u] > 0)) fail('NO_CHEST'); G.carrot.chests[u]--;
-      const w = {}; G.cfg.carrot.chest.forEach(([v, wt], i) => { w[i] = wt; }); const v = G.cfg.carrot.chest[+pickW(w)][0]; const p = simPost(u, v, 'carrot_chest');
+    return tx(() => once(reqId, () => { gameOpen('carrot', u); const G = ensureGames(); if (!(G.carrot.chests[u] > 0)) fail('NO_CHEST'); G.carrot.chests[u]--;
+      const w = {}; G.cfg.carrot.chest.forEach(([v, wt], i) => { w[i] = wt; }); const v = G.cfg.carrot.chest[+pickW(w)][0]; const p = pay(u, v, 'game_reward', { game: 'carrot', kind: 'chest' });
       gameBroadcast(u, 'carrot', { zh: '克兔藏宝箱', en: 'Ketu Treasure Chest' }, v);
       return gameRecord({ uid: u, game: 'carrot', kind: 'chest', cost: 0, rewardType: 'coin', reward: v, before: p.before, after: p.after }); }));
   }
 
   /* ---------- 04 夺宝乐园 ---------- */
-  function buyGems(u, n, reqId) { return tx(() => once(reqId, () => { gameOpen('treasure'); const G = ensureGames(); n = +n; if (!isInt(n) || n < 1 || n > 100000) fail('BAD_QTY'); const p = simPost(u, -n * G.cfg.treasure.gemPrice, 'gem_buy', { n }); G.treasure.gems[u] = (G.treasure.gems[u] || 0) + n; G.treasure.gemLog.push({ id: uid('GX'), uid: u, n, cost: n * G.cfg.treasure.gemPrice, before: p.before, after: p.after, at: now() }); return G.treasure.gems[u]; })); }
+  function buyGems(u, n, reqId) { return tx(() => once(reqId, () => { gameOpen('treasure', u); const G = ensureGames(); n = +n; if (!isInt(n) || n < 1 || n > 100000) fail('BAD_QTY'); const p = pay(u, -n * G.cfg.treasure.gemPrice, 'game_bet', { game: 'treasure', n }); G.treasure.gems[u] = (G.treasure.gems[u] || 0) + n; G.treasure.gemLog.push({ id: uid('GX'), uid: u, n, cost: n * G.cfg.treasure.gemPrice, before: p.before, after: p.after, at: now() }); return G.treasure.gems[u]; })); }
   function trSweep() { const G = ensureGames(); const t = now(); let ch = false; G.treasure.items.forEach(it => { if (it.status === 'on' && t >= it.endAt) { it.status = 'expired'; ch = true; G.treasure.rounds.filter(r => r.itemId === it.id && r.status === 'open').forEach(r => { r.status = 'expired'; r.endedAt = t; }); } }); return ch; }
   const trOnShelf = it => it.status === 'on' && now() >= it.startAt && now() < it.endAt;
   function trRound(it, create) { const G = ensureGames(); let r = G.treasure.rounds.find(x => x.itemId === it.id && x.status === 'open'); if (!r && create !== false && trOnShelf(it)) { r = { id: uid('RD'), itemId: it.id, no: G.treasure.rounds.filter(x => x.itemId === it.id).length + 1, need: trThreshold(it.value) / G.cfg.treasure.gemPrice, filled: 0, status: 'open', openedAt: now() }; G.treasure.rounds.push(r); } return r; }
   function joinTreasure(u, itemId, gems, reqId) {
-    return tx(() => once(reqId, () => { gameOpen('treasure'); const G = ensureGames(); trSweep(); const it = G.treasure.items.find(x => x.id === itemId); if (!it || !trOnShelf(it)) fail('TREASURE_CLOSED');
+    return tx(() => once(reqId, () => { gameOpen('treasure', u); const G = ensureGames(); trSweep(); const it = G.treasure.items.find(x => x.id === itemId); if (!it || !trOnShelf(it)) fail('TREASURE_CLOSED');
       gems = +gems; if (!isInt(gems) || gems < 1) fail('BAD_QTY'); if ((G.treasure.gems[u] || 0) < gems) fail('NO_GEMS');
       const r = trRound(it); const put = Math.min(gems, r.need - r.filled); G.treasure.gems[u] -= put; r.filled += put; G.treasure.entries.push({ id: uid('TE'), roundId: r.id, itemId: it.id, uid: u, gems: put, at: now() });
       let draw = null;
@@ -1475,9 +1479,9 @@
 
   /* ---------- 05 克拉欢乐机 ---------- */
   function slotSpin(u, bet, reqId) {
-    return tx(() => once(reqId, () => { gameOpen('slot'); const G = ensureGames(), c = G.cfg.slot; bet = +bet; if (!c.bets.includes(bet)) fail('BAD_QTY');
-      const p0 = simPost(u, -bet, 'slot_bet'); const reels = [pickW(c.weights), pickW(c.weights), pickW(c.weights)]; const uniq = new Set(reels).size;
-      const kind = uniq === 1 ? 'three' : uniq === 2 ? 'two' : 'none'; const reward = Math.floor(bet * c.mult[kind]); const p1 = reward ? simPost(u, reward, 'slot_reward') : p0;
+    return tx(() => once(reqId, () => { gameOpen('slot', u); const G = ensureGames(), c = G.cfg.slot; bet = +bet; if (!c.bets.includes(bet)) fail('BAD_QTY');
+      const p0 = pay(u, -bet, 'game_bet', { game: 'slot' }); const reels = [pickW(c.weights), pickW(c.weights), pickW(c.weights)]; const uniq = new Set(reels).size;
+      const kind = uniq === 1 ? 'three' : uniq === 2 ? 'two' : 'none'; const reward = Math.floor(bet * c.mult[kind]); const p1 = reward ? pay(u, reward, 'game_reward', { game: 'slot' }) : p0;
       if (kind === 'three') gameNotice({ game: 'slot', style: 'plain', uid: u, value: reward, text: { zh: `🎰 恭喜「${S.users[u].nickname}」在克拉欢乐机赢得${reward.toLocaleString('en-US')}币币！`, en: `🎰 Congrats ${S.users[u].nickname} on winning ${reward.toLocaleString('en-US')} coins on Carat Fun!` } });
       return gameRecord({ uid: u, game: 'slot', cost: bet, result: { reels, kind }, rewardType: 'coin', reward, before: p0.before, after: p1.after, cfgVer: G.cfg.ver }); }));
   }
