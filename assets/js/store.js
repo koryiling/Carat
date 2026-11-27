@@ -515,7 +515,7 @@
             platformEntry(plat, 'gift_commission', { from: fromId, to: toId, value: g.price * n, box: g.id, prize: pid, qty: n }, txId);
             S.platform.giftIncome += plat;
             if (prize.fx === 'pendant') S.pendants[toId] = { img: prize.art.slice(4), until: now() + S.config.pendantMs, from: fromId };
-            if (prize.fx === 'fairytale') { S.broadcasts.push({ id: uid('BC'), from: fromId, to: toId, giftId: pid, qty: n, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); }
+            if (prize.fx === 'fairytale') { S.broadcasts.push({ id: uid('BC'), scope: roomId ? 'room' : 'global', from: fromId, to: toId, giftId: pid, qty: n, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); }
             if (roomId) addHeart(roomId, toId, prize.price * n);
             if (roomId && S.roomMsgs[roomId]) S.roomMsgs[roomId].push({ id: uid('RM'), uid: fromId, kind: 'gift', to: toId, giftId: pid, box: g.id, qty: n, at: now() });
           });
@@ -546,7 +546,7 @@
       if (!fromBackpack && levelOf(from.giftSpent).level >= 20) grantBadge(fromId, 'b_lv20');
       const bc = !g.box && !g.boxOnly && g.broadcast; let bscope = null;
       if (bc && bc.mode === 'tiered') { bscope = tierBroadcast(g, value, list.length); if (bscope) { S.broadcasts.push({ id: uid('BC'), scope: bscope, from: fromId, to: list[0], tos: list.slice(), giftId: g.id, qty, total: value * list.length, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); } }
-      else if (bc && bc.mode !== 'none' && (bc.mode === 'all' || value >= (+bc.min || 0))) list.forEach(toId => { S.broadcasts.push({ id: uid('BC'), from: fromId, to: toId, giftId: g.id, qty, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); });
+      else if (bc && bc.mode !== 'none' && (bc.mode === 'all' || value >= (+bc.min || 0))) list.forEach(toId => { S.broadcasts.push({ id: uid('BC'), scope: roomId ? 'room' : 'global', from: fromId, to: toId, giftId: g.id, qty, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); });
       return { txId, value, recv, platform, count: list.length, total, draws, broadcast: bscope, anim: !!(g.anim && g.price >= (S.config.animMinPrice || 5200)) };
     }));
   }

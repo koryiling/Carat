@@ -404,7 +404,7 @@
           <div class="room-id"><span class="room-thumb">${A.cover(r.cover)}</span><div class="grow"><b class="ellipsis">${esc(T(r.name))}</b><span>ID: ${r.displayId}${g ? ' · ' + esc(I.lang === 'en' ? g.nameEn : g.name) : ''}</span></div></div>
           ${roomGiftBar(r)}
           <span class="room-online">${Math.max(1, Object.values(S().users).filter(x => x.online && x.roomId === r.id).length)} ${L('在线', 'online')}</span>
-          <button class="icon-btn light fx-tg ${fxOn() ? '' : 'off'}" data-a="fxToggle" title="${fxOn() ? L('关闭特效', 'Effects off') : L('开启特效', 'Effects on')}">${icon('sparkle')}</button><button class="icon-btn light" data-a="shareRoom">${icon('share')}</button><button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
+          <button class="icon-btn light" data-a="shareRoom">${icon('share')}</button><button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
         <div class="room-body">
           <section class="room-stage">
             <div class="room-notice">${icon('bell')} ${esc(T(r.notice))}</div>
@@ -603,7 +603,7 @@
   act.roomMore = el => {
     const r = roomOf(el.dataset.id);
     modal({ id: 'rmMore', sheet: true, title: esc(T(r.name)), body: `<div class="kv"><dt>${L('房间 ID', 'Room ID')}</dt><dd>${r.displayId}</dd><dt>${L('房主', 'Owner')}</dt><dd>${esc(user(r.owner).nickname)}</dd><dt>${L('公告', 'Notice')}</dt><dd>${esc(T(r.notice))}</dd></div>
-      <div class="col mt16"><button class="btn soft block" data-a="myRoomMedal" data-id="${r.id}">${icon('medal')} ${L('我的房间勋章', 'My room medal')}</button><button class="btn ghost block" data-a="reportThing" data-type="room" data-id="${r.id}">${icon('flag')} ${L('举报房间', 'Report room')}</button><button class="btn ghost block" data-a="leaveRoom">${icon('logout')} ${L('退出房间', 'Leave room')}</button></div>` });
+      <div class="col mt16"><button class="btn soft block" data-a="fxToggle">${icon('sparkle')} ${fxOn() ? L('关闭礼物特效', 'Turn off gift effects') : L('开启礼物特效', 'Turn on gift effects')}</button><button class="btn soft block" data-a="myRoomMedal" data-id="${r.id}">${icon('medal')} ${L('我的房间勋章', 'My room medal')}</button><button class="btn ghost block" data-a="reportThing" data-type="room" data-id="${r.id}">${icon('flag')} ${L('举报房间', 'Report room')}</button><button class="btn ghost block" data-a="leaveRoom">${icon('logout')} ${L('退出房间', 'Leave room')}</button></div>` });
   };
   act.myRoomMedal = () => { closeAll(); go('roommedals'); };
   act.leaveRoom = () => { const r = roomOf(parse().arg); C.leaveRoom(App.me, r.id); ui.lastRoom = null; closeAll(); go('home'); };
@@ -657,7 +657,7 @@
   /* 特效开关：每个人在自己的设备上决定；播放中可按 × 立刻关闭 */
   const fxOn = () => { try { return localStorage.getItem('carat_fx') !== 'off'; } catch (e) { return true; } };
   App.fxOn = fxOn;
-  act.fxToggle = () => { const on = !fxOn(); try { localStorage.setItem('carat_fx', on ? 'on' : 'off'); } catch (e) { /* ignore */ } if (!on) act.fxClose(); toast(on ? L('已开启礼物特效', 'Gift effects on') : L('已关闭礼物特效，可随时再打开', 'Gift effects off — turn back on any time'), 'ok'); render(); };
+  act.fxToggle = () => { const on = !fxOn(); try { localStorage.setItem('carat_fx', on ? 'on' : 'off'); } catch (e) { /* ignore */ } if (!on) act.fxClose(); closeAll(); toast(on ? L('已开启礼物特效', 'Gift effects on') : L('已关闭礼物特效，可随时再打开', 'Gift effects off — turn back on any time'), 'ok'); render(); };
   act.fxClose = () => { animQ.length = 0; const l = document.getElementById('fx-global'); if (l) [...l.children].forEach(c => { if (!c.classList.contains('fx-x')) c.remove(); }); };
   function enqueueAnim(g, info) { if (!fxOn()) return; if (animQ.length >= 12) return; animQ.push({ g, info }); if (!animBusy) nextAnim(); }
   function nextAnim() {
@@ -885,7 +885,7 @@
     if (last.id === ui.lastBc) return;
     const i = list.findIndex(x => x.id === ui.lastBc); const fresh = list.slice(i + 1); ui.lastBc = last.id;
     const here = App.parse().name === 'room' ? App.parse().arg : null;
-    fresh.forEach(b => { if (C.now() - b.at > 20000) return; const scope = b.scope || 'global'; if (scope === 'global' || (scope === 'room' && b.roomId === here)) bcQ.push(b); });
+    fresh.forEach(b => { if (C.now() - b.at > 20000) return; const scope = b.scope || (b.roomId ? 'room' : 'global'); if (scope === 'global' || (scope === 'room' && b.roomId === here)) bcQ.push(b); });
     if (!bcBusy) nextBc();
   }
   function nextBc() {

@@ -160,10 +160,12 @@
   }
   act.yyjTab = el => { ui.game.tab = el.dataset.k; ui.game.last = null; renderGame(); };
   act.yyjBuy = el => run(() => C.yyjBuy(App.me, ui.game.tab, +el.dataset.n, rid()));
-  act.yyjUse = el => { const r = once(() => C.yyjUse(App.me, ui.game.tab, +el.dataset.n, rid())); if (r && !r.duplicate) { ui.game.last = r; renderGame(); } };
+  // 有随机结果的游戏：线上一律等服务器开出的结果再显示（画面和余额一定对得上）
+  function srv(fn, args, onOk) { const CL = window.CaratCloud; if (CL && CL.live) { if (ui.game.busy) return; ui.game.busy = true; CL.remote(fn, ...args).then(r => { ui.game.busy = false; if (ui.game && r && !r.duplicate) onOk(r); }).catch(e => { if (ui.game) ui.game.busy = false; toast(I.errMsg(e), 'err'); }); return; } const r = once(() => C[fn](...args)); if (r && !r.duplicate) onOk(r); }
+  act.yyjUse = el => srv('yyjUse', [App.me, ui.game.tab, +el.dataset.n, rid()], r => { ui.game.last = r; renderGame(); });
   act.yyjTarget = el => { ui.game.target = el.dataset.id; ui.game.mats = {}; ui.game.last = null; renderGame(); };
   act.yyjMat = el => { const m = ui.game.mats; m[el.dataset.k] = Math.max(0, (m[el.dataset.k] || 0) + (+el.dataset.d)); renderGame(); };
-  act.yyjSynth = () => { const r = once(() => C.yyjSynth(App.me, ui.game.target, ui.game.mats, rid())); if (r && !r.duplicate) { ui.game.last = r; ui.game.mats = {}; renderGame(); } };
+  act.yyjSynth = () => srv('yyjSynth', [App.me, ui.game.target, ui.game.mats, rid()], r => { ui.game.last = r; ui.game.mats = {}; renderGame(); });
 
   /* ---------- 03 克兔挖萝卜 ---------- */
   const carrotIc = (id, cls) => { const ct = C.CARROTS.find(x => x.id === id); return ph('assets/games/carrot/' + id + '.webp', T(ct.name).replace(/萝卜$|Carrot$/, ''), ct.color, cls || 'xs'); };
@@ -177,8 +179,8 @@
       ${last && last.game === 'carrot' ? `<div class="g-res">${last.kind === 'chest' ? `${L('藏宝箱', 'Chest')} ${coin(last.reward)}` : `${Object.keys(last.gifts).map(id => `<span class="g-prize sm">${carrotIc(id)}<i>×${last.gifts[id]}</i></span>`).join('')}<div class="g-sum">${L('获得', 'Won')} ${coin(last.reward)} · ${L('盈亏', 'Net')} <b class="${last.reward - last.cost >= 0 ? 'amt-pos' : 'amt-neg'}">${last.reward - last.cost >= 0 ? '+' : ''}${num(last.reward - last.cost)}</b>${last.chests ? ` · ${L('获得藏宝箱', 'Chest')} ×${last.chests}` : ''}${last.supers ? ` · ${L('超级大丰收', 'Super Harvest')}！` : ''}</div>`}</div>` : ''}
       <div class="crt-kinds">${C.CARROTS.map(x => `<span>${carrotIc(x.id)}<i class="tiny">${esc(T(x.name))}</i></span>`).join('')}</div>`;
   };
-  act.crtDig = el => { const r = once(() => C.digCarrot(App.me, +el.dataset.n, rid())); if (r && !r.duplicate) { ui.game.last = r; renderGame(); } };
-  act.crtChest = () => { const r = once(() => C.openCarrotChest(App.me, rid())); if (r && !r.duplicate) { ui.game.last = r; renderGame(); } };
+  act.crtDig = el => srv('digCarrot', [App.me, +el.dataset.n, rid()], r => { ui.game.last = r; renderGame(); });
+  act.crtChest = () => srv('openCarrotChest', [App.me, rid()], r => { ui.game.last = r; renderGame(); });
 
   /* ---------- 04 夺宝乐园 ---------- */
   VIEW.treasure = () => {
@@ -210,7 +212,9 @@
       <button class="btn lg block" data-a="slotSpin" ${ui.game.spinning ? 'disabled' : ''}>${L('开始转动', 'Spin')}</button>
       ${last && last.game === 'slot' && !ui.game.spinning ? `<div class="g-res">${last.reward ? `${L('获得', 'Won')} ${coin(last.reward)}` : L('没有中奖', 'No win')} · ${L('盈亏', 'Net')} <b class="${last.reward - last.cost >= 0 ? 'amt-pos' : 'amt-neg'}">${last.reward - last.cost >= 0 ? '+' : ''}${num(last.reward - last.cost)}</b></div>` : ''}`;
   };
-  act.slotSpin = () => { if (ui.game.spinning) return; const c = C.gameCfg().slot; const r = once(() => C.slotSpin(App.me, ui.game.chip || c.bets[0], rid())); if (!r || r.duplicate) return; ui.game.spinning = true; renderGame(); setTimeout(() => { if (!ui.game) return; ui.game.spinning = false; ui.game.last = r; renderGame(); }, 1200); };
+  act.slotSpin = () => { if (ui.game.spinning) return; const c = C.gameCfg().slot; ui.game.spinning = true; ui.game.last = null; renderGame(); const t0 = Date.now(); // 转轮先转，服务器的结果回来后停在那个结果
+    srv('slotSpin', [App.me, ui.game.chip || c.bets[0], rid()], r => { setTimeout(() => { if (!ui.game) return; ui.game.spinning = false; ui.game.last = r; renderGame(); }, Math.max(0, 1200 - (Date.now() - t0))); });
+    setTimeout(() => { if (ui.game && ui.game.spinning && !ui.game.busy && !ui.game.last) { ui.game.spinning = false; renderGame(); } }, 5000); };
 
   /* ---------- 规则 / 记录 ---------- */
   const RULES = {
