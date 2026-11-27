@@ -202,7 +202,7 @@
         <div class="row between mb12"><label class="check"><input type="checkbox" id="lg_rem" checked> ${L('记住我', 'Remember me')}</label><button class="small b" style="color:var(--forest)" data-a="forgotPw">${L('忘记密码？', 'Forgot password?')}</button></div>
         <button class="btn forest lg block" data-a="doLogin">${L('登录', 'Log in')}</button>
         ${cfg.registrationOpen ? `<button class="btn ghost block mt12" data-a="authMode" data-m="register">${L('注册新账号', 'Create account')}</button>` : ''}
-        ${demo.some(d => C.findUser(d[0])) ? `<div class="demo-box"><div class="tiny muted mb8">${L('演示账号（密码均为 123456）', 'Demo accounts (password 123456)')} ${sim()}</div><div class="row wrap">${demo.map(([u, zh, en]) => `<button class="chip" data-a="fillDemo" data-u="${u}">${L(zh, en)}</button>`).join('')}</div>
+        ${!(window.CaratCloud && window.CaratCloud.on) && demo.some(d => C.findUser(d[0])) ? `<div class="demo-box"><div class="tiny muted mb8">${L('演示账号（密码均为 123456）', 'Demo accounts (password 123456)')} ${sim()}</div><div class="row wrap">${demo.map(([u, zh, en]) => `<button class="chip" data-a="fillDemo" data-u="${u}">${L(zh, en)}</button>`).join('')}</div>
         <div class="tiny muted mt8">${L(`连续 ${cfg.reloginDays} 天未登录需重新登录。未勾选「记住我」时关闭浏览器即退出。`, `Re-login required after ${cfg.reloginDays} days of inactivity. Without "Remember me", closing the browser logs you out.`)}</div></div>` : ''}`
         : `
         <h2>${L('注册新账号', 'Create account')} ${pend('开放注册待确认', 'Open sign-up pending')}</h2>
