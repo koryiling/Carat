@@ -816,3 +816,6 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 .cl-lv { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px; border-radius: 14px; background: #F7F5EE; text-align: center; filter: grayscale(.85); opacity: .65; } .cl-lv.on { filter: none; opacity: 1; background: linear-gradient(180deg, #F2F8EE, #FFF8E6); }
 .cl-lv img { width: 100%; max-width: 64px; aspect-ratio: 1; object-fit: contain; } .cl-lv b { font-size: 12px; } .cl-lv span { font-size: 10.5px; color: #5D6B60; } .cl-lv i { font-style: normal; font-size: 10px; color: #8A8A7A; }
 @media (max-width: 420px) { .cl-levels { grid-template-columns: repeat(3, 1fr); } }
+/* 维修通知：顶部中间的小胶囊，不挡任何按钮（点击会穿过去） */
+.maint-bar { left: 50%; right: auto; transform: translateX(-50%); top: max(6px, env(safe-area-inset-top)); padding: 3px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: .93; box-shadow: 0 2px 8px rgba(0,0,0,.2); animation: none; }
+.maint-bar b { min-width: 0; padding: 0 4px; margin: 0 1px; border-radius: 6px; }

@@ -40,7 +40,7 @@
     const L = (zh, en) => (G.CaratI18n ? G.CaratI18n.L(zh, en) : zh);
     if (!maintEl) { maintEl = document.createElement('div'); maintEl.className = 'maint-bar'; document.body.appendChild(maintEl); }
     const tick = () => { const left = Math.max(0, Math.ceil((maintAt - (Date.now() + (skewS.length ? skewS[skewS.length >> 1] : 0))) / 1000));
-      maintEl.innerHTML = left > 0 ? '🔧 ' + L('系统将于 ', 'Maintenance in ') + '<b>' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + '</b>' + L(' 后更新，请先完成手上的下注或送礼', ' — please finish your bets and gifts') : '🔧 ' + L('正在更新，请稍候…完成后会自动换成新版本', 'Updating… the page will refresh automatically'); };
+      maintEl.innerHTML = left > 0 ? '🔧 <b>' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + '</b> ' + L('后系统更新', 'until update') : '🔧 ' + L('正在更新…', 'Updating…'); };
     tick(); maintTimer = setInterval(tick, 1000);
   }
 
