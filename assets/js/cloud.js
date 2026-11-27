@@ -148,6 +148,18 @@
     return new Promise((resolve, reject) => enqueue({ fn, args: JSON.parse(JSON.stringify(args)), t: Date.now(), resolve, reject }));
   }
 
+  /* ---------- 童话奇遇记快速通道 ---------- */
+  function dwwInfo() { return api('dww'); }
+  let betBuf = [], betTm = 0;
+  function dwwBet(ch, amt) { // 0.15 秒内的连点合并成一次送出
+    return new Promise((resolve, reject) => { betBuf.push({ ch, amt, resolve, reject }); if (!betTm) betTm = setTimeout(flushBets, 150); });
+  }
+  async function flushBets() {
+    betTm = 0; const buf = betBuf; betBuf = []; if (!buf.length) return;
+    try { const j = await api('dwwbet', { bets: buf.map(b => [b.ch, b.amt]) }); if (j.ok === false) throw Object.assign(new Error(j.code), { code: j.code }); buf.forEach(b => b.resolve(j)); }
+    catch (e) { buf.forEach(b => b.reject(e)); }
+  }
+
   /* ---------- 账号 ---------- */
   async function connect() { // 登录后：从服务器拿数据，返回我在数据里的 id
     live = true; ver = 0; C.setDwwRemote(true); // 游戏开奖结果只用服务器的
@@ -231,5 +243,5 @@
   }
   if (sb) setTimeout(boot, 50);
 
-  G.CaratCloud = { on: !off, required, changePassword, signIn, signUp, signOut, pull, remote, get live() { return live; }, get me() { return meId; } };
+  G.CaratCloud = { on: !off, required, changePassword, signIn, signUp, signOut, pull, remote, dwwInfo, dwwBet, get live() { return live; }, get me() { return meId; } };
 })(typeof window !== 'undefined' ? window : globalThis);

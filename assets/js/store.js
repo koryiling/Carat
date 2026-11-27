@@ -1280,7 +1280,7 @@
   const CHARM_NODES = [[0, 0], [1, 1000], [20, 300000], [40, 3000000], [60, 15000000], [80, 60000000], [100, 300000000]]; // 2026-11-27 加大跨度（约原来 6 倍）
   const CHARM_TABLE = (() => { const t = []; for (let i = 0; i < CHARM_NODES.length - 1; i++) { const [a, va] = CHARM_NODES[i], [b, vb] = CHARM_NODES[i + 1]; for (let n = a; n < b; n++) t[n] = Math.round(va + (vb - va) * (n - a) / (b - a)); } t[100] = 300000000; return t; })();
   const CHARM_TIERS = [['', '未升级', 'Unranked'], ['sakura', '初绽 · 樱粉', 'Bloom · Sakura Pink'], ['lilac', '心悦 · 薰紫', 'Delight · Lilac'], ['rose', '倾心 · 玫红', 'Devotion · Rose'], ['champagne', '璀璨 · 香槟金', 'Radiance · Champagne'], ['iris', '绝世 · 幻彩蓝', 'Peerless · Iris Blue']];
-  function charmValue(userId) { return S.ledger.filter(e => e.userId === userId && e.cat === 'gift_recv').reduce((a, e) => a + (e.meta.value || 0), 0); }
+  function charmValue(userId) { if (S.charmTotals && userId in S.charmTotals) return S.charmTotals[userId] + (S.charmExtra && S.charmExtra[userId] || 0); return S.ledger.filter(e => e.userId === userId && e.cat === 'gift_recv').reduce((a, e) => a + (e.meta.value || 0), 0); }
   function charmOf(v) { v = v || 0; let lv = 0; while (lv < 100 && CHARM_TABLE[lv + 1] <= v) lv++; const next = lv < 100 ? CHARM_TABLE[lv + 1] : null; return { level: lv, next, need: next == null ? 0 : next - v, cur: CHARM_TABLE[lv], tier: lv === 0 ? 0 : Math.ceil(lv / 20), max: lv === 100, value: v }; }
   const WEALTH_TIERS = [['', '未升级', 'Unranked'], ['emerald', '初阶 · 翠绿', 'Novice · Emerald'], ['ice', '进阶 · 冰蓝', 'Advanced · Ice Blue'], ['violet', '精英 · 梦紫', 'Elite · Dream Violet'], ['gold', '尊贵 · 耀金', 'Noble · Radiant Gold'], ['rose', '巅峰 · 星粉', 'Apex · Star Pink']];
 
@@ -1412,6 +1412,30 @@
     res.cfgVer = G.cfg.ver; if (no < dwwRound().no || dwwRound().phase !== 'bet') G.dww.results[no] = res; return res;
   }
   // 连续点的多笔下注合并成一次（list = [[人物, 金额], …]），整批同时判断是否还在下注时间
+  /* 线上快速通道：下注先记在服务器的下注表，开奖时整轮一次结算（rows = [{uid, char, amount, test}]，按下注先后）
+     余额不够的注（例如下注后把币币花在别处）按先后顺序自动作废，不扣款 */
+  function dwwSettleRound(no, rows) {
+    return tx(() => {
+      const G = ensureGames(); if (G.dww.settled[no]) return false;
+      const res = dwwResult(no); if (!res) return false; G.dww.results[no] = res;
+      const by = {}; (rows || []).forEach(r => { if (!S.users[r.uid] || !DWW_CHARS.some(x => x.id === r.char)) return; const k = r.uid + (r.test ? '|t' : ''); (by[k] = by[k] || { uid: r.uid, test: !!r.test, list: [] }).list.push({ charId: r.char, amount: +r.amount }); });
+      Object.values(by).forEach(o => {
+        gTest = o.test; const u = o.uid; let avail = gTest ? simBal(u) : S.users[u].coins; const ok = [];
+        o.list.forEach(b => { if (b.amount > 0 && b.amount <= avail) { avail -= b.amount; ok.push(b); } });
+        if (!ok.length) { gTest = false; return; }
+        const cost = ok.reduce((s, b) => s + b.amount, 0); const betsBy = {}; ok.forEach(b => { betsBy[b.charId] = (betsBy[b.charId] || 0) + b.amount; });
+        const p0 = pay(u, -cost, 'game_bet', { game: 'dww', round: no, bets: betsBy });
+        const reward = ok.reduce((s, b) => s + (res.win.includes(b.charId) ? b.amount * DWW_CHARS.find(x => x.id === b.charId).mult : 0), 0);
+        const p1 = reward ? pay(u, reward, 'game_reward', { game: 'dww', round: no }) : p0;
+        gameRecord({ uid: u, game: 'dww', round: no, at: now(), cost, used: Object.keys(betsBy).map(c => ({ charId: c, amount: betsBy[c] })), result: res, rewardType: 'coin', reward, before: p0.before, after: p1.after, cfgVer: res.cfgVer });
+        if (reward) gameBroadcast(u, 'dww', { zh: '童话奇遇记', en: 'Fairy Tale Adventure' }, reward);
+        gTest = false;
+      });
+      G.dww.settled[no] = true;
+      const keep = no - 300; Object.keys(G.dww.results).forEach(k => { if (+k < keep) { delete G.dww.results[k]; delete G.dww.settled[k]; delete G.dww.bets[k]; } });
+      return true;
+    });
+  }
   function dwwBets(u, list, reqId) {
     return tx(() => once(reqId, () => { gameOpen('dww', u); const G = ensureGames(), c = G.cfg.dww; const rd = dwwRound(); if (rd.phase !== 'bet') fail('DWW_CLOSED');
       const items = (Array.isArray(list) ? list : []).slice(0, 300); if (!items.length) fail('BAD_QTY'); let bal = null;
@@ -1783,7 +1807,7 @@
     saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
     heartOf, clearHeart, roomStep, setFanMedalName,
     CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
-    gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwBets, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
+    gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwBets, dwwSettleRound, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
     CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,
     adminTx, setUserStatus, resetUserPw, deleteUserPw, reviewGuildApp, guildRemoveMember, privacyLog,

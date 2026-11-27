@@ -547,8 +547,8 @@
     if (e.cat === 'game_bet' || e.cat === 'game_reward') {
       const GN = { dww: ['童话奇遇记', 'Fairy Tale Adventure'], yyj: ['星月奇遇', 'Star & Moon'], carrot: ['克兔挖萝卜', 'Carrot Dig'], treasure: ['夺宝乐园', 'Treasure'], slot: ['克拉欢乐机', 'Carat Slot'] }[m.game] || ['游戏', 'Game'];
       title = e.cat === 'game_bet' ? L('游戏下注', 'Game bet') : L('游戏中奖', 'Game win');
-      const ch = m.charId && C.DWW_CHARS.find(x => x.id === m.charId);
-      sub = L(GN[0], GN[1]) + (m.round != null ? L(` · 第 ${num(m.round)} 轮`, ` · Round ${num(m.round)}`) : '') + (ch ? ' · ' + T(ch.name) : '') + (m.kind ? ' · ' + ({ star: L('星星', 'Stars'), moon: L('月亮', 'Moons'), chest: L('藏宝箱', 'Chest') }[m.kind] || m.kind) : '') + (m.n ? ' ×' + num(m.n) : '');
+      const ch = m.charId && C.DWW_CHARS.find(x => x.id === m.charId); const many = m.bets ? Object.keys(m.bets).map(id => { const c = C.DWW_CHARS.find(x => x.id === id); return (c ? T(c.name) : id) + ' ' + num(m.bets[id]); }).join('、') : '';
+      sub = L(GN[0], GN[1]) + (m.round != null ? L(` · 第 ${num(m.round)} 轮`, ` · Round ${num(m.round)}`) : '') + (ch ? ' · ' + T(ch.name) : '') + (many ? ' · ' + many : '') + (m.kind ? ' · ' + ({ star: L('星星', 'Stars'), moon: L('月亮', 'Moons'), chest: L('藏宝箱', 'Chest') }[m.kind] || m.kind) : '') + (m.n ? ' ×' + num(m.n) : '');
     }
     const a = e.amount; const amt = w === 'rm' ? (a >= 0 ? '+' : '−') + rm(Math.abs(a)) : (a >= 0 ? '+' : '−') + num(Math.abs(a));
     return `<div class="lrow"><span class="l-ic c-${e.cat}">${icon({ game_bet: 'diamond', game_reward: 'crown', recharge: 'plus', gift_recv: 'gift', gift_send: 'gift', withdraw: 'swap', cashback: 'refresh', redeem: 'ticket', reward: 'star', mall: 'shop', admin_adjust: 'shield', reversal: 'refresh', init: 'sparkle' }[e.cat] || 'coin')}</span><div class="grow"><div class="row between"><b>${title}</b><b class="${a >= 0 ? 'amt-pos' : 'amt-neg'} num">${amt}</b></div><div class="tiny muted ellipsis">${esc(sub)}</div><div class="tiny muted">${fullTime(e.at)} · ${L('余额', 'Bal.')} ${w === 'rm' ? rm(e.balanceAfter) : num(e.balanceAfter)} · <span class="mono">${e.txId}</span></div></div></div>`;

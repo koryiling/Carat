@@ -57,6 +57,10 @@ function init() {
     await db()`alter table carat_img enable row level security`;
     await db()`create table if not exists carat_seen (uid text primary key, room text, at timestamptz not null default now())`; // 每个人最后一次在线（心跳）
     await db()`alter table carat_seen enable row level security`;
+    // 童话奇遇记下注表：每一注一行（不碰整份数据，多人同时下注不用排队）
+    await db()`create table if not exists dww_bets (id bigserial primary key, round bigint not null, uid text not null, char text not null, amount integer not null, test boolean not null default false, at timestamptz not null default now())`;
+    await db()`create index if not exists dww_bets_round on dww_bets (round, uid)`;
+    await db()`alter table dww_bets enable row level security`;
     await db()`alter table carat_meta enable row level security`;
     // 一次性全部清空（2026-11-27 应要求：删除所有账号与记录，重新开始）。只执行一次，执行过就记在 carat_meta
     // 童话奇遇记开奖密钥：只存在数据库，网页看不到，所以没人能预知结果
@@ -170,12 +174,16 @@ function viewFor(me) {
   o.processed = {};
   if (!admin) {
     o.dms = (S.dms || []).filter(d => d.users.includes(me));
-    o.ledger = (S.ledger || []).filter(e => e.userId === me || e.cat === 'gift_recv' || e.cat === 'gift_send');
+    const since = Date.now() - 35 * 86400000; // 排行榜最多看一个月：别人的送礼记录只给最近 35 天
+    o.ledger = (S.ledger || []).filter(e => e.userId === me || ((e.cat === 'gift_recv' || e.cat === 'gift_send') && e.at >= since));
+    if (S.games) { const recent = Date.now() - 2 * 86400000; o.games = Object.assign({}, S.games, { records: (S.games.records || []).filter(r => r.uid === me || r.at >= recent).slice(-3000), simLog: [] }); }
     o.notifications = { [me]: (S.notifications || {})[me] || [] };
     o.popups = { [me]: (S.popups || {})[me] || [] };
     o.convMeta = { [me]: (S.convMeta || {})[me] || {} };
     ['audit', 'walletOps', 'pwRequests', 'modLogs', 'privacyLogs', 'momentViews', 'profileVisits', 'reports'].forEach(k => { if (Array.isArray(S[k])) o[k] = []; });
   }
+  if (!viewCache.charm) { const ct = {}; (S.ledger || []).forEach(e => { if (e.cat === 'gift_recv') ct[e.userId] = (ct[e.userId] || 0) + ((e.meta && e.meta.value) || 0); }); viewCache.charm = ct; }
+  o.charmTotals = viewCache.charm; // 魅力值：服务器先算好（不用把所有人的收礼记录传过去）
   const json = JSON.stringify(o); viewCache.out.set(me, json); return json;
 }
 
@@ -185,11 +193,22 @@ async function setCloudPassword(cloudId, pw) {
 }
 
 /* ---------- 游戏：开奖与派奖（有人来拿数据时顺便处理，和 Caratland 一样） ---------- */
+let lastStraggler = 0;
 async function tickGames() {
   const G = C.S && C.S.games; if (!G || !G.cfg || !G.cfg.dww || !G.dww) return;
-  const rd = C.dwwRound();
-  const need = (rd.phase !== 'bet' && !G.dww.results[rd.no]) || Object.keys(G.dww.bets).some(k => !G.dww.settled[k] && (+k < rd.no || (+k === rd.no && rd.phase !== 'bet')));
-  if (need) await writeState(() => C.dwwSync());
+  const rd = C.dwwRound(); const now = Date.now();
+  // 旧方式留下的注（升级前）照旧结算
+  if (Object.keys(G.dww.bets).some(k => !G.dww.settled[k] && (+k < rd.no || (+k === rd.no && rd.phase !== 'bet')))) await writeState(() => C.dwwSync());
+  const rounds = [];
+  if (rd.phase !== 'bet' && now > rd.betEndsAt + 500 && !G.dww.settled[rd.no]) rounds.push(rd.no); // 本轮停止下注 0.5 秒后结算
+  if (now - lastStraggler > 30000) { lastStraggler = now; // 补结算：之前没结算到的轮次
+    const rr = await db()`select distinct round from dww_bets where round < ${rd.no} and round > ${rd.no - 200}`;
+    rr.map(r => +r.round).filter(n => !G.dww.settled[n]).forEach(n => rounds.push(n));
+    if (Math.random() < 0.1) await db()`delete from dww_bets where round < ${rd.no - 500}`; }
+  for (const no of [...new Set(rounds)].sort((a, b) => a - b)) {
+    const rows = await db()`select uid, char, amount, test from dww_bets where round = ${no} order by id`;
+    await writeState(() => C.dwwSettleRound(no, rows.map(r => ({ uid: r.uid, char: r.char, amount: +r.amount, test: r.test }))));
+  }
 }
 
 /* ---------- 下线自动离开房间：超过 75 秒没有心跳 → 下麦、离开房间（像一般语音房平台） ---------- */
@@ -201,6 +220,21 @@ async function sweepOffline() {
   const busy = Object.values(C.S.users).filter(u => stale.has(u.id) && (u.roomId || C.S.rooms.some(r => r.seats.some(s => s.uid === u.id))));
   if (!busy.length) return;
   await writeState(() => { busy.forEach(u => { const rids = new Set([u.roomId, ...C.S.rooms.filter(r => r.seats.some(s => s.uid === u.id)).map(r => r.id)].filter(Boolean)); rids.forEach(rid => C.leaveRoom(u.id, rid)); }); });
+}
+
+/* ---------- 童话奇遇记画面资料：倒数、我押了多少、余额、开奖、前三名 ---------- */
+async function dwwInfo(me, rd) {
+  const G = C.S.games; const live = C.gameLive('dww'); const test = !live;
+  const mineRows = await db()`select char, sum(amount)::bigint as s from dww_bets where round = ${rd.no} and uid = ${me} and test = ${test} group by char`;
+  const mine = {}; let pend = 0; mineRows.forEach(r => { mine[r.char] = +r.s; pend += +r.s; });
+  const settled = !!G.dww.settled[rd.no]; const res = rd.phase !== 'bet' && settled ? G.dww.results[rd.no] || null : null;
+  const recs = settled ? G.records.filter(r => r.game === 'dww' && r.round === rd.no && !!r.test === test) : [];
+  const recent = Object.keys(G.dww.results).map(Number).filter(n => n < rd.no || (n === rd.no && res)).sort((x, y) => y - x).slice(0, 10).map(n => G.dww.results[n]);
+  const myRec = recs.find(r => r.uid === me) || null;
+  return { ok: true, t: Date.now(), m: maintAt(), b: BUILD, rd: { no: rd.no, startAt: rd.startAt, betEndsAt: rd.betEndsAt, revealAt: rd.revealAt, endsAt: rd.endsAt, phase: rd.phase },
+    live, mine: settled ? {} : mine, avail: (test ? C.simBal(me) : C.S.users[me].coins) - (settled ? 0 : pend), settled, res, recent,
+    top: recs.filter(r => r.reward > 0).sort((x, y) => y.reward - x.reward).slice(0, 3).map(r => ({ uid: r.uid, reward: r.reward })),
+    payout: recs.reduce((x, r) => x + (r.reward || 0), 0), myRec: myRec ? { cost: myRec.cost, reward: myRec.reward, used: myRec.used } : null };
 }
 
 /* ---------- 请求处理 ---------- */
@@ -245,6 +279,23 @@ module.exports = async (req, res) => {
       await db()`update carat_seen set at = now() - interval '1 hour' where uid = ${me}`;
       await readState(); const u = C.S.users[me]; if (u) await writeState(() => { const rids = new Set([u.roomId, ...C.S.rooms.filter(r => r.seats.some(s => s.uid === me)).map(r => r.id)].filter(Boolean)); rids.forEach(rid => C.leaveRoom(me, rid)); });
       return send(res, 200, { ok: true });
+    }
+    if (op === 'dwwbet' && req.method === 'POST') { // 下注：只在下注表加一行
+      await readState(); const G = C.S.games; const c = G.cfg.dww; const a = C.adminAcct(me);
+      const live = C.gameLive('dww'); const test = !live; if (test && !(a && a.status === 'active')) return send(res, 409, { ok: false, code: 'GAME_CLOSED' });
+      const rd = C.dwwRound(); if (rd.phase !== 'bet' || rd.betEndsAt - Date.now() < 300) return send(res, 409, { ok: false, code: 'DWW_CLOSED' });
+      const list = (Array.isArray(req.body && req.body.bets) ? req.body.bets : []).slice(0, 200).map(([ch, amt]) => [String(ch), +amt]);
+      if (!list.length || list.some(([ch, amt]) => !C.DWW_CHARS.some(x => x.id === ch) || !c.chips.includes(amt))) return send(res, 400, { ok: false, code: 'BAD_QTY' });
+      const total = list.reduce((x, b) => x + b[1], 0);
+      const [p] = await db()`select coalesce(sum(amount), 0)::bigint as s from dww_bets where round = ${rd.no} and uid = ${me} and test = ${test}`;
+      const avail = (test ? C.simBal(me) : C.S.users[me].coins) - +p.s;
+      if (total > avail) return send(res, 409, { ok: false, code: test ? 'SIM_INSUFFICIENT' : 'INSUFFICIENT_COINS', avail });
+      await db()`insert into dww_bets ${db()(list.map(([ch, amt]) => ({ round: rd.no, uid: me, char: ch, amount: amt, test })))}`;
+      return send(res, 200, await dwwInfo(me, rd));
+    }
+    if (op === 'dww') { // 童话奇遇记画面需要的资料（很小）
+      await readState(); await tickGames().catch(e => console.warn('[dww tick]', e.message));
+      return send(res, 200, await dwwInfo(me, C.dwwRound()));
     }
     if (op === 'state') {
       await readState(); await tickGames(); await sweepOffline().catch(e => console.warn('[sweep]', e.message));
