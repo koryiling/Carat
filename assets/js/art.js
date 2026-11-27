@@ -227,7 +227,7 @@
       <ellipse cx="50" cy="104" rx="40" ry="8" fill="#000" opacity=".25"/>
       <path d="M12 96h76l-4 12H16z" fill="url(#dp)"/><rect x="10" y="90" width="80" height="8" rx="4" fill="#E9CF8A"/>
       <circle cx="50" cy="62" r="26" fill="#FFF3C9" opacity=".35"/>
-      ${art && art.startsWith('img:') ? `<image href="${art.slice(4)}" x="18" y="30" width="64" height="64" preserveAspectRatio="xMidYMid meet"/>` : `<g transform="translate(22 34) scale(.875)">${GIFT_ART[art] || GIFT_ART.star}</g>`}
+      ${art && (art.startsWith('img:') || art.startsWith('asset:')) ? `<image href="${art.startsWith('asset:') ? art.slice(6) : art.slice(4)}" x="16" y="28" width="68" height="68" preserveAspectRatio="xMidYMid meet"/>` : `<g transform="translate(22 34) scale(.875)">${GIFT_ART[art] || GIFT_ART.star}</g>`}
       <path d="M16 90V46a34 34 0 0 1 68 0v44" fill="url(#dg)" stroke="#fff" stroke-opacity=".7" stroke-width="1.5"/>
       <path d="M24 44a26 26 0 0 1 14-20" stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none" opacity=".8"/>
       <circle cx="50" cy="10" r="3" fill="#E9CF8A"/></svg>`;

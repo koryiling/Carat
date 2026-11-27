@@ -343,7 +343,7 @@
       <div class="pw-row">${shown.map((p, i) => `<div class="pw-item">${p.src ? `<img src="${p.src}">` : A.photo(p.art)}${self ? `<button class="pw-del" data-a="rmPhoto" data-i="${i}">${icon('x')}</button>` : ''}${!self && extra > 0 && i === shown.length - 1 ? `<span class="pw-more">+${extra}</span>` : ''}</div>`).join('')}
         ${self ? `<label class="pw-add">${icon('plus')}<span>${L('上传', 'Upload')}</span><input type="file" accept="image/*" multiple hidden data-change="addPhotos"></label>` : ''}${!ph.length && !self ? `<div class="small muted">${L('TA 还没有上传照片', 'No photos yet')}</div>` : ''}</div></section>`;
   }
-  const giftMeta = (k, f) => `<span class="gh-meta">${icon('diamond')}${num(gift(k).price)}${f ? ` · ${new Date(f.at).toLocaleDateString(I.lang === 'en' ? 'en-GB' : 'zh-CN')} · ${esc((user(f.from) || {}).nickname || '')}` : ''}</span>`;
+  const giftMeta = (k, f) => `<span class="gh-meta"><span>${icon('diamond')}${num(gift(k).price)}</span>${f ? `<span>${new Date(f.at).toLocaleDateString(I.lang === 'en' ? 'en-GB' : 'zh-CN')}</span><span>${esc((user(f.from) || {}).nickname || '')}</span>` : ''}</span>`;
   function hallItems(id) {
     const agg = {}, first = {}; S().ledger.filter(e => e.userId === id && e.cat === 'gift_recv').forEach(e => { const k = e.meta.giftId; agg[k] = (agg[k] || 0) + e.meta.qty; if (!first[k] || e.at < first[k].at) first[k] = { at: e.at, from: e.meta.from }; });
     const ks = Object.keys(agg).filter(k => gift(k)).sort((a, b) => gift(b).price - gift(a).price);
