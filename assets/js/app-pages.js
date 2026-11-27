@@ -420,6 +420,7 @@
             <div class="hero2-wallet">${walletLux()}</div>
           </section>
           ${levelCard(true)}${charmCard(true)}
+          <button class="rd-banner" data-a="openRedeem"><span class="rd-ic">${icon('ticket')}</span><span class="grow"><b>${L('兑换码', 'Redeem code')}</b><i>${L('有兑换码？点这里领取奖励', 'Have a code? Tap to claim rewards')}</i></span><span class="rd-go">${L('去兑换', 'Redeem')} ›</span></button>
           <nav class="quick6">${quick.map(([ic, to, zh, en, cls]) => `<button class="q6 ${cls}" data-a="go" data-to="${to}"><span class="q6-ic">${icon(ic)}</span><span>${L(zh, en)}</span></button>`).join('')}</nav>
           <div class="me2-grid">
             <div class="g-photo">${photoCard(App.me, true, 4)}</div>
@@ -602,7 +603,13 @@
   act.wdCalc = () => { const v = parseInt(document.getElementById('wdAmt').value, 10) || 0; const c = S().config; const ok = v > 0 && v % c.withdrawStep === 0; document.getElementById('wdSum').innerHTML = `<span>${num(v)} ${L('币币', 'coins')}</span><span>→</span><span><b>${ok ? rm(v * 100 / c.withdrawCoinsPerRm) : '—'}</b></span>`; ui.wdReq = rid(); };
   act.doWithdraw = el => { const v = parseInt(document.getElementById('wdAmt').value, 10); if (once(() => C.withdraw(App.me, v, ui.wdReq))) { act.closeModal(el); toast(L(`提现成功 +${rm(v * 100 / S().config.withdrawCoinsPerRm)}`, `Withdrawn +${rm(v * 100 / S().config.withdrawCoinsPerRm)}`), 'ok'); } };
   act.openRedeem = () => { ui.rdReq = rid(); modal({ title: L('兑换码', 'Redeem code'), body: `<div class="field"><label>${L('输入兑换码', 'Enter code')}</label><input class="input" id="rdCode" placeholder="CARAT2026" style="text-transform:uppercase" data-enter="doRedeem"></div><p class="tiny muted">${L('每个账号每个码限领一次；领取人数有上限；可能有有效期或专属对象。', 'One claim per account per code; limited claims; may expire or be exclusive.')}</p><p class="tiny muted">${L('演示码：CARAT2026（520 币币）· HELLO17（仅限 2 人）', 'Demo codes: CARAT2026 (520) · HELLO17 (2 people only)')}</p>`, foot: `<button class="btn" data-a="doRedeem">${L('领取', 'Redeem')}</button>` }); };
-  act.doRedeem = () => { const c = document.getElementById('rdCode').value; let r; if (once(() => { r = C.redeem(App.me, c, ui.rdReq + c.toUpperCase()); })) { closeAll(); toast(L(`领取成功 +${num(r.coins || 0)} 币币`, `Redeemed +${num(r.coins || 0)} coins`), 'ok'); } };
+  const rwText = r => { const list = (r && r.rewards) || []; if (!list.length) return r && r.coins ? '+' + num(r.coins) + ' ' + L('币币', 'coins') : ''; return list.map(x => x.type === 'coin' ? '+' + num(x.amount) + ' ' + L('币币', 'coins') : x.type === 'rm' ? '+' + rm(x.amount) + ' ' + L('克拉金', 'Carat Gold') : x.type === 'gift' ? (gift(x.itemId) ? T(gift(x.itemId).name) : L('礼物', 'Gift')) + ' ×' + (x.amount || 1) : x.type === 'badge' ? L('徽章', 'Badge') : L('奖励', 'Reward')).join('、'); };
+  act.doRedeem = el => {
+    const c = (document.getElementById('rdCode').value || '').trim(); if (!c) return toast(L('请输入兑换码', 'Enter a code'), 'err');
+    const CL = window.CaratCloud; const req = ui.rdReq + c.toUpperCase();
+    if (CL && CL.live) { if (el) el.disabled = true; CL.remote('redeem', App.me, c, req).then(r => { closeAll(); App.modal({ title: L('🎉 兑换成功', '🎉 Redeemed'), body: `<p class="center" style="font-size:16px;font-weight:800">${esc(rwText(r))}</p>`, foot: `<button class="btn block" data-a="closeModal">${L('好的', 'OK')}</button>` }); }).catch(e => { if (el) el.disabled = false; toast(I.errMsg(e), 'err'); }); return; }
+    let r; if (once(() => { r = C.redeem(App.me, c, req); })) { closeAll(); toast(L('领取成功 ', 'Redeemed ') + rwText(r), 'ok'); }
+  };
 
   /* 礼物展示柜 & 收礼历史 */
   P.gifts = {
