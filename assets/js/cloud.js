@@ -11,6 +11,7 @@
   const sb = off ? null : G.supabase.createClient(URL_, KEY, { auth: { persistSession: true, storageKey: 'carat_cloud_auth' } });
   const required = /^https?:$/.test(location.protocol) && !/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !G.CARAT_DEMO && !/[?&](demo|local)=1/.test(location.search);
   const C = G.CaratStore;
+  if (sb) G.CARAT_NO_EXT = true; // 线上版图片由服务器提供，不再在本机反复转存
   const mail = u => String(u).trim().toLowerCase() + '@carat.app';
   const err = (code, msg) => { const e = new Error(msg || code); e.code = code === 'CLOUD' ? (msg || code) : code; e.cloud = true; return e; };
   const MAP = { 'Invalid login credentials': 'LOGIN_FAILED', 'User already registered': 'USERNAME_TAKEN' };
@@ -36,12 +37,12 @@
   function apply(j) {
     if (!j || !j.state) return;
     if (j.v < ver) return; ver = j.v; meId = j.me;
-    try { localStorage.setItem(SKEY, JSON.stringify(j.state)); } catch (e) { console.warn('[cloud] local cache full', e); }
-    C.load();
-    applyPresence();
-    C.tx(() => {}); // 通知页面重新渲染
+    overlayPresence(j.state);
+    try { C.replaceState(j.state); } catch (e) { console.warn('[cloud] apply', e); } // 只写一次、通知页面重新渲染
   }
   let pulling = null;
+  let pullTm = 0;
+  function pullSoon() { if (pullTm) return; pullTm = setTimeout(() => { pullTm = 0; pull(); }, 250); } // 连续很多更新时合并成一次
   function pull() {
     if (!sb || !live) return Promise.resolve();
     if (pending) { again = true; return Promise.resolve(); }
@@ -131,23 +132,23 @@
   /* ---------- 实时：有人动了数据 → 通知大家；在线名单 ---------- */
   let chan = null, pres = null, myCloud = null; let presMap = {};
   function notifyOthers() { if (chan) chan.send({ type: 'broadcast', event: 'v', payload: { v: ver } }).catch(() => {}); }
-  function applyPresence() {
-    if (!myCloud) return; const S = C.S; if (!S || !S.users) return;
-    Object.values(S.users).forEach(u => { if (!u.cloudId || u.id === meId) return; const on = Object.prototype.hasOwnProperty.call(presMap, u.cloudId); u.online = on; u.roomId = on ? presMap[u.cloudId] || null : null; });
-    try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch (e) {}
+  function overlayPresence(S) { // 在线名单叠加到数据上（不另外存一次）
+    if (!myCloud || !S || !S.users) return false; let ch = false;
+    Object.values(S.users).forEach(u => { if (!u.cloudId || u.id === meId) return; const on = Object.prototype.hasOwnProperty.call(presMap, u.cloudId); const r = on ? presMap[u.cloudId] || null : null; if (u.online !== on || (u.roomId || null) !== r) { u.online = on; u.roomId = r; ch = true; } });
+    return ch;
   }
   let lastTracked;
   function trackRoom() { if (!pres || !meId || !C.S.users[meId]) return; const r = C.S.users[meId].roomId || null; if (r !== lastTracked) { lastTracked = r; pres.track({ r }); } }
   async function startRealtime() {
     const { data } = await sb.auth.getSession(); const s = data && data.session; if (!s) return;
     myCloud = s.user.id;
-    if (!chan) chan = sb.channel('carat-sync').on('broadcast', { event: 'v' }, m => { if (m.payload && m.payload.v > ver) pull(); }).subscribe();
+    if (!chan) chan = sb.channel('carat-sync').on('broadcast', { event: 'v' }, m => { if (m.payload && m.payload.v > ver) pullSoon(); }).subscribe();
     if (!pres) {
       pres = sb.channel('online', { config: { presence: { key: myCloud } } });
       pres.on('presence', { event: 'sync' }, () => {
         const st = pres.presenceState(); presMap = {};
         Object.keys(st).forEach(k => { const metas = st[k] || []; const m = metas[metas.length - 1] || {}; presMap[k] = m.r || null; });
-        applyPresence(); C.tx(() => {});
+        if (overlayPresence(C.S)) C.replaceState(C.S);
       }).subscribe(status => { if (status === 'SUBSCRIBED') { lastTracked = undefined; trackRoom(); } });
     }
   }

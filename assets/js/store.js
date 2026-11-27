@@ -19,6 +19,7 @@
 
   const DAY = 86400000;
   let S = null;              // current state
+  let lastRaw = null;        // 上次写入存储的内容（没变就不重新解析）
   const listeners = [];
   let seedClock = null;      // used only while seeding
 
@@ -310,7 +311,7 @@
 
   /* ---------- persistence ---------- */
   function load() {
-    try { const raw = LS.getItem(KEY); if (raw) { const s = JSON.parse(raw); if (s.meta && s.meta.version === VERSION) { S = s; if (migrateAll()) LS.setItem(KEY, JSON.stringify(S)); return S; } } } catch (e) { /* ignore */ }
+    try { const raw = LS.getItem(KEY); if (raw) { const s = JSON.parse(raw); if (s.meta && s.meta.version === VERSION) { S = s; lastRaw = raw; if (migrateAll()) { lastRaw = JSON.stringify(S); LS.setItem(KEY, lastRaw); } return S; } } } catch (e) { /* ignore */ }
     seed(); return S;
   }
   function prune() { // 仅清理非关键数据：防重复请求记录、过长的房间消息、旧通知、旧开盒记录
@@ -319,12 +320,12 @@
     Object.keys(S.notifications || {}).forEach(k => { const n = S.notifications[k]; if (n.length > 100) n.length = 100; });
     if (S.boxOpens && S.boxOpens.length > 300) S.boxOpens.length = 300; if (S.broadcasts && S.broadcasts.length > 30) S.broadcasts.splice(0, S.broadcasts.length - 30);
   }
-  function save() { scheduleExternalize(); try { let js = JSON.stringify(S); if (js.length > 3500000) { prune(); js = JSON.stringify(S); } LS.setItem(KEY, js); } catch (e) { if (e && (e.name === 'QuotaExceededError' || e.code === 22)) { prune(); LS.setItem(KEY, JSON.stringify(S)); } else throw e; } listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
+  function save() { scheduleExternalize(); try { let js = JSON.stringify(S); if (js.length > 3500000) { prune(); js = JSON.stringify(S); } LS.setItem(KEY, js); lastRaw = js; } catch (e) { if (e && (e.name === 'QuotaExceededError' || e.code === 22)) { prune(); lastRaw = JSON.stringify(S); LS.setItem(KEY, lastRaw); } else throw e; } listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
   function reset() { LS.removeItem(KEY); if (G.ImgStore) G.ImgStore.clear().catch(() => {}); seed(); return S; }
   /* 图片 / 动效 / 音效转存 IndexedDB（ImgStore）：localStorage 只保留 "idb:key" 引用，避免本地存储已满 */
   let extTimer = null; const DATA_RE = /^(img:)?(data:(?:image|video|audio)\/[\s\S]*)$/;
   function scheduleExternalize() {
-    if (!G.ImgStore || !G.indexedDB || extTimer) return;
+    if (G.CARAT_NO_EXT || !G.ImgStore || !G.indexedDB || extTimer) return;
     extTimer = setTimeout(async () => {
       extTimer = null;
       try {
@@ -336,12 +337,14 @@
     }, 300);
   }
   function subscribe(fn) { listeners.push(fn); }
+  function replaceState(obj) { S = obj; migrateAll(); save(); } // 用服务器的数据整份替换（只写一次）
   /* 原子事务模拟：从存储重新读取 → 在副本上执行 → 若抛错则整体放弃 → 成功后一次写回 */
   function tx(fn) {
     if (seedClock != null) return fn();
-    try { const raw = LS.getItem(KEY); if (raw) { const s = JSON.parse(raw); if (s.meta && s.meta.version === VERSION) { S = s; migrateAll(); } } } catch (e) { /* ignore */ }
-    const backup = clone(S);
-    try { const r = fn(); save(); return r; } catch (e) { S = backup; throw e; }
+    // 存储没变就不重新解析（加快每个动作）；其他分页改过才重新读取
+    try { const raw = LS.getItem(KEY); if (raw && raw !== lastRaw) { const s = JSON.parse(raw); if (s.meta && s.meta.version === VERSION) { S = s; migrateAll(); lastRaw = raw; } } } catch (e) { /* ignore */ }
+    const backupRaw = lastRaw; const backup = backupRaw ? null : clone(S);
+    try { const r = fn(); save(); return r; } catch (e) { S = backup || JSON.parse(backupRaw); throw e; }
   }
   function once(reqId, fn) { // 幂等：同一请求 ID 只执行一次
     if (reqId && S.processed[reqId]) return { duplicate: true, ...S.processed[reqId] };
@@ -1697,7 +1700,7 @@
     });
   }
   G.CaratStore = {
-    get S() { return S; }, load, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
+    get S() { return S; }, load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
