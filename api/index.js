@@ -89,7 +89,7 @@ function init() {
 let chain = Promise.resolve();
 // 看门狗：数据库卡住超过 9 秒就断开重连，不让一个卡住的请求把整台服务器永远堵死
 function resetDb() { const old = sql; sql = null; ready = null; curV = -1; cur = null; if (old) old.end({ timeout: 0 }).catch(() => {}); }
-function guard(p, ms = 9000) { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => { resetDb(); rej(Object.assign(new Error('DB_TIMEOUT'), { code: 'DB_TIMEOUT' })); }, ms); })]).finally(() => clearTimeout(t)); }
+function guard(p, ms = 25000) { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => { resetDb(); rej(Object.assign(new Error('DB_TIMEOUT'), { code: 'DB_TIMEOUT' })); }, ms); })]).finally(() => clearTimeout(t)); }
 function queue(fn) { const run = () => guard(Promise.resolve().then(fn)); const p = chain.then(run, run); chain = p.catch(() => {}); return p; }
 
 async function loadSnapshot() {
@@ -97,10 +97,14 @@ async function loadSnapshot() {
   if (!r) { cur = null; C.reset(); await db()`insert into carat_state (id, version, data) values (1, 0, ${cur}) on conflict (id) do nothing`; [r] = await db()`select version, data from carat_state where id = 1`; }
   cur = r.data; curV = +r.version; snapV = curV; C.load();
 }
+const SNAP_EVERY = 50; // 每 50 个事件存一次快照（冷启动最多只需补 50 个）
+async function saveSnap(runner) { const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
 async function catchUp(runner) { // 套用快照之后的新事件
   for (;;) {
     const rows = await runner`select seq, ev from carat_events where seq > ${curV} order by seq limit 1000`;
-    rows.forEach(row => { try { C.applyEvent(JSON.parse(row.ev)); } catch (e) { console.warn('[replay]', row.seq, e.code || e.message); } curV = +row.seq; });
+    for (let i = 0; i < rows.length; i++) { const row = rows[i]; try { C.applyEvent(JSON.parse(row.ev)); } catch (e) { console.warn('[replay]', row.seq, e.code || e.message); } curV = +row.seq;
+      if (i % 10 === 9) await new Promise(r => setImmediate(r)); // 让出时间：看门狗和别的请求能跑
+      if (curV - snapV >= SNAP_EVERY) await saveSnap(runner); } // 边补边存：就算这次被中断，下次也从这里接着补
     if (rows.length < 1000) return;
   }
 }
@@ -113,7 +117,7 @@ async function commit(fn, args, t, extra) {
     await init(); if (curV < 0 || !cur) await loadSnapshot();
     try {
       return await db().begin(async tx => {
-        await tx`set local statement_timeout = '8s'`; await tx`set local lock_timeout = '6s'`;
+        await tx`set local statement_timeout = '20s'`; await tx`set local lock_timeout = '6s'`;
         await tx`select pg_advisory_xact_lock(4242)`;
         await catchUp(tx);
         const ev = Object.assign({ fn, args: args || [], t: t || Date.now(), seed: crypto.randomInt(1, 2147483646) }, extra || {});
@@ -122,7 +126,7 @@ async function commit(fn, args, t, extra) {
         const stored = Object.assign({}, ev); if (fn === 'resetUserPw') { stored.args = stored.args.slice(); stored.args[2] = '******'; } // 密码不进事件
         const [row] = await tx`insert into carat_events (ev) values (${JSON.stringify(stored)}) returning seq`;
         curV = +row.seq;
-        if (curV - snapV >= 300) { await tx`update carat_state set version = ${curV}, data = ${cur}, updated_at = now() where id = 1`; snapV = curV; } // 定期快照
+        if (curV - snapV >= SNAP_EVERY) await saveSnap(tx); // 定期快照
         return { result, seq: curV };
       });
     } catch (e) { if (!(e instanceof C.BizError)) { curV = -1; cur = null; } throw e; } // 不是规则错误：下次重新载入，避免内存与数据库不一致
