@@ -734,3 +734,7 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 /* 手机 / 平板（没有右侧钱包栏时）：首页也显示兑换码横幅 */
 .rd-banner.rd-mobile { margin: 10px 0 6px; }
 @media (min-width: 1200px) { .rd-banner.rd-mobile { display: none; } }
+/* 兑换码横幅：暖蓝色 */
+.rd-banner { background: linear-gradient(110deg, #DCEBFA 0%, #A9CDEE 50%, #8FB8E3 100%); border-color: #86B0DC; box-shadow: 0 4px 14px rgba(110,150,200,.3); color: #234A6E; }
+.rd-ic { color: #4F86C2; }
+.rd-go { background: #3E6E9E; color: #F2F8FF; }
