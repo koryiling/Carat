@@ -673,3 +673,46 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 .fx-x button { pointer-events: auto; height: 36px; min-width: 36px; padding: 0 10px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; background: rgba(20,30,25,.55); color: #fff; font-size: 13px; font-weight: 800; backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,.35); }
 .fx-x button svg { width: 18px; height: 18px; }
 .icon-btn.fx-tg.off { opacity: .55; position: relative; } .icon-btn.fx-tg.off::after { content: ""; position: absolute; left: 22%; right: 22%; top: 50%; height: 2px; background: currentColor; transform: rotate(-45deg); }
+
+/* ===== 童话奇遇记：开奖结算（前三名 + 总派奖 + 我的收益） ===== */
+.dw { position: relative; }
+.dw-pod { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px; background: rgba(40,28,18,.55); backdrop-filter: blur(2px); opacity: 0; animation: dpIn .35s ease .9s forwards; cursor: pointer; }
+@keyframes dpIn { to { opacity: 1; } }
+.dw-pod-card { width: min(360px, 100%); padding: 16px 14px 12px; border-radius: 24px; text-align: center; background: linear-gradient(180deg, #FFF8E8, #F6E6C4); border: 3px solid #E9C987; box-shadow: 0 10px 30px rgba(0,0,0,.35); transform: scale(.7); animation: dpPop .5s cubic-bezier(.2,1.4,.4,1) .9s forwards; }
+@keyframes dpPop { to { transform: scale(1); } }
+.dp-title { display: inline-block; padding: 4px 16px; border-radius: 14px; background: linear-gradient(180deg, #9B6A43, #6E4527); color: #FFE7A6; font-size: 15px; }
+.dp-win { display: flex; justify-content: center; align-items: center; gap: 4px; flex-wrap: wrap; margin: 10px 0 6px; }
+.dp-win img { width: 54px; height: 54px; object-fit: cover; object-position: 50% 8%; border-radius: 50%; border: 3px solid #F2C14E; background: #FFF4DC; box-shadow: 0 0 14px rgba(242,193,78,.8); }
+.dp-win em { width: 100%; font-style: normal; font-weight: 900; color: #B5651D; }
+.dp-podium { display: grid; grid-template-columns: 1fr 1.15fr 1fr; align-items: end; gap: 6px; margin: 8px 0 10px; }
+.dp-slot { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; opacity: 0; animation: dpUp .45s ease forwards; }
+.dp-slot.r1 { animation-delay: 1.5s; } .dp-slot.r2 { animation-delay: 1.25s; } .dp-slot.r3 { animation-delay: 1.05s; }
+@keyframes dpUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.dp-slot b { max-width: 100%; font-size: 12px; color: #5C3A20; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dp-slot i { font-style: normal; font-weight: 900; font-size: 13px; color: #2E8F55; }
+.dp-rank { position: absolute; top: -8px; left: 50%; transform: translateX(-50%); z-index: 2; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 900; color: #fff; }
+.dp-slot.r1 .dp-rank { background: #E8B530; box-shadow: 0 0 10px rgba(232,181,48,.9); } .dp-slot.r2 .dp-rank { background: #A9B4C2; } .dp-slot.r3 .dp-rank { background: #C98B5A; }
+.dp-base { width: 100%; border-radius: 10px 10px 4px 4px; margin-top: 4px; }
+.dp-slot.r1 .dp-base { height: 46px; background: linear-gradient(180deg, #FFE7A6, #E8B530); } .dp-slot.r2 .dp-base { height: 32px; background: linear-gradient(180deg, #E6ECF2, #A9B4C2); } .dp-slot.r3 .dp-base { height: 22px; background: linear-gradient(180deg, #F1D2B5, #C98B5A); }
+.dp-none { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(110,69,39,.12); color: #A98A6A; font-weight: 900; }
+.dp-slot.empty b { color: #A98A6A; font-weight: 700; }
+.dp-sum { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.dp-sum span { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 4px; border-radius: 14px; background: #fff; font-size: 11.5px; font-weight: 800; color: #6E4527; }
+.dp-sum b { display: inline-flex; align-items: center; gap: 3px; font-size: 16px; color: #5C3A20; } .dp-sum b svg { width: 14px; height: 14px; color: #9C7BE0; }
+.dp-sum b.up { color: #2E8F55; } .dp-sum b.down { color: #C0504D; }
+.dp-tip { display: block; margin-top: 6px; color: #A98A6A; }
+
+/* ===== 童话奇遇记：我的记录 ===== */
+.dw-rec-modal { width: min(460px, 96vw); }
+.mr-tot { margin-bottom: 8px; font-size: 13px; font-weight: 700; color: #6E4527; } .mr-tot b { font-size: 16px; }
+.mr-tot .up, .mr-net.up { color: #2E8F55; } .mr-tot .down, .mr-net.down { color: #C0504D; }
+.mr-list { display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow-y: auto; }
+.mr-row { padding: 10px; border-radius: 16px; background: #FFF8E8; border: 1.5px solid #EAD7AE; }
+.mr-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; } .mr-dt { font-size: 12px; font-weight: 700; color: #5C3A20; } .mr-no { font-size: 11px; color: #A98A6A; } .mr-net { margin-left: auto; font-size: 15px; }
+.mr-mid { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; } .mr-lbl { flex: none; width: 34px; font-size: 11.5px; font-weight: 800; color: #8A6A48; }
+.mr-bets, .mr-res { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.mr-b { position: relative; display: flex; flex-direction: column; align-items: center; } .mr-b i { font-style: normal; font-size: 10.5px; font-weight: 800; color: #5C3A20; }
+.mr-b img, .mr-res img { width: 34px; height: 34px; object-fit: cover; object-position: 50% 8%; border-radius: 50%; background: #FFF4DC; border: 2px solid #E2C48A; }
+.mr-b.hit img, .mr-res img { border-color: #F2C14E; box-shadow: 0 0 8px rgba(242,193,78,.8); }
+.mr-res em { font-style: normal; font-size: 11px; font-weight: 800; color: #B5651D; }
+.mr-sum { margin-left: auto; font-size: 11px; color: #8A6A48; }
