@@ -161,10 +161,10 @@
   let raf = 0;
   /* 打字时不要重画页面（别人一有动作就会更新，会打断中文输入法、清掉正在打的字）：等打完 / 离开输入框再更新 */
   let composing = false, heldRender = false;
-  const typing = () => { if (App.picking) return true; const ae = document.activeElement; if (!ae || !document.getElementById('app').contains(ae)) return false; if (composing) return true; const t = (ae.type || '').toLowerCase(); const field = ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit', 'range'].includes(t)); return field && !!ae.closest('[data-hold], .page.form, .edit-page') || (field && parse().name === 'edit'); };
+  const typing = () => { if (App.picking) return true; const ae = document.activeElement; if (!ae || !document.getElementById('app').contains(ae)) { composing = false; return false; } const isField = ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'; if (!isField) composing = false; if (composing) return true; const t = (ae.type || '').toLowerCase(); const field = ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit', 'range'].includes(t)); return field && !!ae.closest('[data-hold], .page.form, .edit-page') || (field && parse().name === 'edit'); };
   document.addEventListener('compositionstart', () => { composing = true; }, true);
   document.addEventListener('compositionend', () => { composing = false; if (heldRender) { heldRender = false; schedule(); } }, true);
-  document.addEventListener('focusout', () => setTimeout(() => { if (heldRender && !typing()) { heldRender = false; schedule(); } }, 0), true);
+  document.addEventListener('focusout', () => { composing = false; setTimeout(() => { if (heldRender && !typing()) { heldRender = false; schedule(); } }, 0); }, true); // 离开输入框一定解除（安卓输入法有时不会结束输入状态）
   function schedule() { if (raf) return; raf = setTimeout(() => { raf = 0; if (!App.me) return; if (typing()) { heldRender = true; return; } render(); }, 16); }
   App.schedule = schedule;
   function render(routeChanged) {
@@ -184,10 +184,13 @@
     root.querySelectorAll('[data-scroll]').forEach(el => { const s = scrolls[el.dataset.scroll]; const stick = el.dataset.stick === 'bottom'; if (stick && (!s || s.atBottom || routeChanged)) el.scrollTop = el.scrollHeight; else if (s && !routeChanged) el.scrollTop = s.top; });
     if (routeChanged) window.scrollTo(0, 0);
     page.after && page.after(r.arg, routeChanged);
-    checkBroadcast(); checkRemoteGifts(); checkAdminNotif();
+    fxChecks();
     document.title = (page.title ? page.title() + ' · ' : '') + 'Carat 克拉岛';
   }
   App.render = render;
+  // 别人的特效 / 飘屏 / 管理员通知：一收到新数据就检查，不等页面重画（打字时也看得到）
+  let fxTm = 0; function fxChecks() { try { checkBroadcast(); checkRemoteGifts(); checkAdminNotif(); } catch (e) { console.warn(e); } }
+  C.subscribe(() => { if (fxTm || !App.me) return; fxTm = setTimeout(() => { fxTm = 0; fxChecks(); }, 60); });
 
   /* ---------- auth screens ---------- */
   function splash(then) {
