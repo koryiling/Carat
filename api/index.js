@@ -253,7 +253,7 @@ module.exports = async (req, res) => {
       const id = String(url.searchParams.get('id') || '').replace(/[^a-f0-9]/g, '').slice(0, 40);
       await init(); const [r] = id ? await db()`select mime, data from carat_img where id = ${id}` : [];
       if (!r) { res.statusCode = 404; return res.end(''); }
-      res.statusCode = 200; res.setHeader('Content-Type', r.mime); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.statusCode = 200; res.setHeader('Content-Type', r.mime); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); res.setHeader('CDN-Cache-Control', 'public, s-maxage=31536000, immutable'); res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=31536000, immutable');
       return res.end(Buffer.from(r.data));
     }
     if (op === 'keepalive') { // 每天由 Vercel Cron 调用：查一次数据库 + 调一次 Supabase API，避免免费项目因闲置被暂停
