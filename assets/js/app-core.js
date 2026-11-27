@@ -158,7 +158,13 @@
 
   /* ---------- render ---------- */
   let raf = 0;
-  function schedule() { if (raf) return; raf = setTimeout(() => { raf = 0; if (App.me) render(); }, 16); }
+  /* 打字时不要重画页面（别人一有动作就会更新，会打断中文输入法、清掉正在打的字）：等打完 / 离开输入框再更新 */
+  let composing = false, heldRender = false;
+  const typing = () => { const ae = document.activeElement; if (!ae || !document.getElementById('app').contains(ae)) return false; if (composing) return true; const t = (ae.type || '').toLowerCase(); const field = ae.tagName === 'TEXTAREA' || (ae.tagName === 'INPUT' && !['checkbox', 'radio', 'file', 'button', 'submit', 'range'].includes(t)); return field && !!ae.closest('[data-hold], .page.form, .edit-page') || (field && parse().name === 'edit'); };
+  document.addEventListener('compositionstart', () => { composing = true; }, true);
+  document.addEventListener('compositionend', () => { composing = false; if (heldRender) { heldRender = false; schedule(); } }, true);
+  document.addEventListener('focusout', () => setTimeout(() => { if (heldRender && !typing()) { heldRender = false; schedule(); } }, 0), true);
+  function schedule() { if (raf) return; raf = setTimeout(() => { raf = 0; if (!App.me) return; if (typing()) { heldRender = true; return; } render(); }, 16); }
   App.schedule = schedule;
   function render(routeChanged) {
     const root = document.getElementById('app');
