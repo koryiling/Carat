@@ -1339,7 +1339,7 @@
   const trThreshold = v => Math.ceil(v * 1.05 / 100) * 100;
   function defaultGameConfig() {
     return { ver: 1, simStart: 1000000, broadcastMin: 5000,
-      dww: { open: false, roundSec: 35, betSec: 30, chips: [100, 500, 1000, 5000],
+      dww: { open: false, roundSec: 41, betSec: 30, lockSec: 5, chips: [100, 500, 1000, 5000],
         weights: { red: 1900, prince: 1900, snow: 1900, jack: 1900, cinder: 950, rapunzel: 630, mermaid: 380, fairy: 210 }, // 【测试参数】普通人物权重
         special: { forest: 0.0005, dream: 0.0005, all: 0.00025 } }, // 【测试参数】特殊结果概率（文档暂定值）
       yyj: { open: false, starPrice: 200, moonPrice: 500, qtys: [1, 10, 30],
@@ -1393,14 +1393,23 @@
   function pay(u, delta, cat, meta) { return gTest ? simPost(u, delta, cat, Object.assign({ test: true }, meta || {})) : coinPost(u, delta, cat, meta); }
 
   /* ---------- 01 童话奇遇记：全服同一回合（30 秒下注 + 5 秒开奖） ---------- */
-  function dwwRound(t) { const c = gameCfg().dww; t = t == null ? now() : t; const L = c.roundSec * 1000; const no = Math.floor((t - GEPOCH) / L); const st = GEPOCH + no * L; return { no, startAt: st, betEndsAt: st + c.betSec * 1000, endsAt: st + L, phase: t < st + c.betSec * 1000 ? 'bet' : 'draw' }; }
+  // 一轮 = 下注 betSec + 结算 lockSec（停止下注、服务器开奖派奖、大家同步） + 开奖 revealSec（揭晓 + 动画）
+  // epochAt / baseNo：改成新节奏时，轮次编号接着旧的继续
+  function dwwRound(t) {
+    const c = gameCfg().dww; t = t == null ? now() : t;
+    if (!c.epochAt || t < c.epochAt) { const L0 = (c.epochAt ? (c.oldRoundSec || 35) : c.roundSec) * 1000, B0 = (c.epochAt ? 30 : c.betSec) * 1000; const no = Math.floor((t - GEPOCH) / L0); const st0 = GEPOCH + no * L0;
+      const lk = c.epochAt ? 0 : (c.lockSec || 0) * 1000; return { no, startAt: st0, betEndsAt: st0 + B0, revealAt: st0 + B0 + lk, endsAt: st0 + L0, phase: t < st0 + B0 ? 'bet' : t < st0 + B0 + lk ? 'lock' : 'draw' }; }
+    const L = c.roundSec * 1000; const no = c.baseNo + Math.floor((t - c.epochAt) / L); const s0 = c.epochAt + (no - c.baseNo) * L;
+    const be = s0 + c.betSec * 1000, rv = be + (c.lockSec || 0) * 1000;
+    return { no, startAt: s0, betEndsAt: be, revealAt: rv, endsAt: s0 + L, phase: t < be ? 'bet' : t < rv ? 'lock' : 'draw' };
+  }
   function dwwResult(no) { // 回合结果由回合号确定性推导并在首次计算后固定（同设备全局一致；正式版由服务端产生并留存）
     const G = ensureGames(); if (G.dww.results[no]) return G.dww.results[no]; if (dwwRemote) return null; const c = G.cfg.dww; const r = dwwDraw ? dwwDraw(no) : seeded(no); const x = r(); let res;
     if (x < c.special.all) res = { type: 'all', win: DWW_CHARS.map(ch => ch.id) };
     else if (x < c.special.all + c.special.forest) res = { type: 'forest', win: DWW_CHARS.filter(ch => ch.series === 'forest').map(ch => ch.id) };
     else if (x < c.special.all + c.special.forest + c.special.dream) res = { type: 'dream', win: DWW_CHARS.filter(ch => ch.series === 'dream').map(ch => ch.id) };
     else res = { type: 'single', win: [pickW(c.weights, r)] };
-    res.cfgVer = G.cfg.ver; if (no < dwwRound().no || dwwRound().phase === 'draw') G.dww.results[no] = res; return res;
+    res.cfgVer = G.cfg.ver; if (no < dwwRound().no || dwwRound().phase !== 'bet') G.dww.results[no] = res; return res;
   }
   // 连续点的多笔下注合并成一次（list = [[人物, 金额], …]），整批同时判断是否还在下注时间
   function dwwBets(u, list, reqId) {
@@ -1418,12 +1427,12 @@
   }
   function dwwSync() { // 结算所有已结束的回合（幂等：settled 标记防重复）
     const G = ensureGames(); const cur = dwwRound(); let ch = false;
-    if (cur.phase === 'draw' && !G.dww.results[cur.no]) { const r0 = dwwResult(cur.no); if (r0) { G.dww.results[cur.no] = r0; ch = true; } } // 开奖时刻就固定结果
+    if (cur.phase !== 'bet' && !G.dww.results[cur.no]) { const r0 = dwwResult(cur.no); if (r0) { G.dww.results[cur.no] = r0; ch = true; } } // 开奖时刻就固定结果
     Object.keys(G.dww.bets).forEach(k => { const no = +k; if (G.dww.settled[no] || (no === cur.no && cur.phase === 'bet')) return;
       const res = dwwResult(no); if (!res) return; G.dww.results[no] = res; const by = {};
       G.dww.bets[no].forEach(b => { const o = by[b.uid] = by[b.uid] || { cost: 0, reward: 0, bets: [], test: !!b.test }; o.cost += b.amount; o.bets.push({ charId: b.charId, amount: b.amount }); if (res.win.includes(b.charId)) o.reward += b.amount * DWW_CHARS.find(x => x.id === b.charId).mult; });
       Object.keys(by).forEach(u => { const o = by[u]; gTest = o.test; const before = gTest ? simBal(u) : (S.users[u] ? S.users[u].coins : 0); const p = o.reward ? pay(u, o.reward, 'game_reward', { game: 'dww', round: no }) : { before, after: before };
-        gameRecord({ uid: u, game: 'dww', round: no, at: dwwRound(GEPOCH + (no + 1) * G.cfg.dww.roundSec * 1000 - 1).endsAt, cost: o.cost, used: o.bets, result: res, rewardType: 'coin', reward: o.reward, before: p.before, after: p.after, cfgVer: res.cfgVer });
+        gameRecord({ uid: u, game: 'dww', round: no, at: now(), cost: o.cost, used: o.bets, result: res, rewardType: 'coin', reward: o.reward, before: p.before, after: p.after, cfgVer: res.cfgVer });
         if (o.reward) gameBroadcast(u, 'dww', { zh: '童话奇遇记', en: 'Fairy Tale Adventure' }, o.reward); gTest = false; });
       G.dww.settled[no] = true; ch = true; });
     const keep = cur.no - 300; Object.keys(G.dww.results).forEach(k => { if (+k < keep) { delete G.dww.results[k]; delete G.dww.bets[k]; delete G.dww.settled[k]; } });
@@ -1565,10 +1574,15 @@
   }
   function migrateVipV2() { if (S.meta.vipV2) return false; S.meta.vipV2 = true; S.config.vip = { periodDays: 30, basis: 'recharge', tiers: [ { lv: 1, threshold: 30000 }, { lv: 2, threshold: 150000 }, { lv: 3, threshold: 600000 } ] }; return true; }
   function migrateVipV3() { if (S.meta.vipV3) return false; S.meta.vipV3 = true; S.config.vip = { periodDays: 30, basis: 'recharge', tiers: [ { lv: 1, threshold: 900000 }, { lv: 2, threshold: 3000000 }, { lv: 3, threshold: 9000000 } ] }; return true; }
+  function migrateDww41() { // 30 秒下注 + 5 秒结算 + 6 秒开奖；轮次编号接着旧的继续
+    const G = ensureGames(); if (G.dww41) return false; G.dww41 = true; const c = G.cfg.dww;
+    if (c.lockSec != null && c.roundSec === 41 && !c.epochAt) return true; // 新建的数据已经是新节奏
+    const old = dwwRound(now()); c.oldRoundSec = c.roundSec; c.epochAt = old.endsAt; c.baseNo = old.no + 1; c.roundSec = 41; c.betSec = 30; c.lockSec = 5; return true;
+  }
   function migrateSlotV2() { const G = ensureGames(); if (G.slotV2) return false; G.slotV2 = true; G.cfg.slot.mult = { three: 1.5, two: 1, none: 0 }; return true; }
   function migrateSlotV3() { const G = ensureGames(); if (G.slotV3) return false; G.slotV3 = true; G.cfg.slot.odds = { three: 0.10, two: 0.55 }; return true; } // 玩家长期约拿回 70%
   function migrateGamesLive() { const G = ensureGames(); if (G.liveV1) return false; G.liveV1 = true; G.cfg.dww.open = true; G.cfg.dww.chips = [100, 500, 1000, 5000]; delete G.cfg.dww.chipsPending; G.cfg.yyj.open = false; return true; } // 童话奇遇记正式开放（真币币）；星月奇遇做好但先关闭
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）

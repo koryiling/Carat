@@ -359,7 +359,7 @@ console.log('\n[五大游戏：测试币币环境]');
   C.openCarrotChest(u, 'g5ch1'); ok('藏宝箱开启后币币到账、记录保存', C.S.games.carrot.chests[u] === 0 && C.S.games.records.slice(-1)[0].kind === 'chest');
   const midnight = Date.UTC(2026, 5, 1, 16, 5); ok('黄金萝卜田 MYT 00:00–00:10 开放', C.goldenState(midnight).on === true && C.goldenState(midnight + 6 * 60000).on === false);
   // 童话奇遇记
-  const rd = C.dwwRound(); ok('DWW 回合 35 秒（30 下注 + 5 开奖）', rd.endsAt - rd.startAt === 35000 && rd.betEndsAt - rd.startAt === 30000);
+  const rd = C.dwwRound(); ok('DWW 回合 41 秒（30 下注 + 5 结算 + 6 开奖）', rd.endsAt - rd.startAt === 41000 && rd.betEndsAt - rd.startAt === 30000 && rd.revealAt - rd.startAt === 35000);
   C.tx(() => { C.S.meta.timeOffset += (rd.startAt + 1000 - C.now()); });
   C.walletOp(SUPER, u, 'coin', 'add', 100000, '游戏测试', 'g5top'); const coin0 = C.S.users[u].coins;
   const r1 = C.dwwRound(); C.dwwBet(u, 'fairy', 100, 'g5dw1'); C.dwwBet(u, 'red', 1000, 'g5dw2');

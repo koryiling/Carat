@@ -186,7 +186,7 @@ async function setCloudPassword(cloudId, pw) {
 async function tickGames() {
   const G = C.S && C.S.games; if (!G || !G.cfg || !G.cfg.dww || !G.dww) return;
   const rd = C.dwwRound();
-  const need = (rd.phase === 'draw' && !G.dww.results[rd.no]) || Object.keys(G.dww.bets).some(k => !G.dww.settled[k] && (+k < rd.no || (+k === rd.no && rd.phase === 'draw')));
+  const need = (rd.phase !== 'bet' && !G.dww.results[rd.no]) || Object.keys(G.dww.bets).some(k => !G.dww.settled[k] && (+k < rd.no || (+k === rd.no && rd.phase !== 'bet')));
   if (need) await writeState(() => C.dwwSync());
 }
 
