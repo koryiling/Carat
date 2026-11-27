@@ -363,7 +363,7 @@
   };
   function roomCard(r) {
     const n = r.seats.filter(s => s.uid).length; const g = r.guildId && S().guilds.find(x => x.id === r.guildId);
-    return `<article class="room-card" data-a="enterRoom" data-id="${r.id}">
+    return `<article class="room-card ${r.pwHash ? 'locked' : ''}" data-a="enterRoom" data-id="${r.id}">${r.pwHash ? `<span class="rc-lock">${icon('lock')}</span>` : ''}
       <div class="rc-cover">${A.cover(r.cover)}<span class="rc-live"><i></i>${L('文字厅', 'Text')}</span></div>
       <div class="rc-body"><h4 class="ellipsis">${esc(T(r.name))}</h4>
         <div class="row wrap rc-tags">${r.tags.slice(0, 2).map(t => `<span class="tag">${L(...(TAGN[t] || [t, t]))}</span>`).join('')}${g ? `<span class="tag peach">${esc(I.lang === 'en' ? g.nameEn : g.name)}</span>` : ''}</div>
@@ -387,18 +387,27 @@
    * 房间 ROOM — 9 麦位 + 文字公屏（无真实语音）
    * ===================================================================== */
   const recentTalk = {};
-  act.enterRoom = el => { closeAll(); go('room/' + el.dataset.id); };
+  ui.unlocked = ui.unlocked || {};
+  const canEnter = r => { if (!r || !r.pwHash || ui.unlocked[r.id]) return true; if (C.roomRole(r, App.me) !== 'member') return true; const a = C.adminAcct(App.me); return !!(a && a.status === 'active'); };
+  function askRoomPw(r, then) {
+    const ov = modal({ id: 'rmPw', title: L('🔒 这个房间需要密码', '🔒 This room needs a password'), body: `<div class="field"><input class="input" id="rmPwIn" type="password" inputmode="numeric" maxlength="8" placeholder="${L('输入房间密码', 'Room password')}" autocomplete="off"></div>`,
+      foot: `<button class="btn block" id="rmPwGo">${L('进入房间', 'Enter')}</button>` });
+    const go2 = () => { const v = ov.querySelector('#rmPwIn').value; if (!C.checkRoomPw(r.id, v)) return toast(L('密码不对', 'Wrong password'), 'err'); ui.unlocked[r.id] = true; ov._close(); then(); };
+    ov.querySelector('#rmPwGo').addEventListener('click', go2); ov.querySelector('#rmPwIn').addEventListener('keydown', e => { if (e.key === 'Enter') go2(); }); setTimeout(() => ov.querySelector('#rmPwIn').focus(), 50);
+  }
+  act.enterRoom = el => { const r = roomOf(el.dataset.id); closeAll(); if (!canEnter(r)) return askRoomPw(r, () => go('room/' + r.id)); go('room/' + el.dataset.id); };
   App.pages.room = {
     tab: 'home', title: () => L('房间', 'Room'),
     render(id) {
       const r = roomOf(id); if (!r) return `<div class="page">${back(L('房间不存在', 'Not found'))}</div>`;
+      if (!canEnter(r)) { setTimeout(() => { if (!document.getElementById('rmPw')) askRoomPw(r, () => App.render(true)); }, 0); return `<div class="page">${back(L('房间', 'Room'))}<div class="empty">${icon('lock')}<div>${L('这个房间需要密码', 'This room needs a password')}</div><button class="btn mt12" data-a="roomPwRetry" data-id="${r.id}">${L('输入密码', 'Enter password')}</button></div></div>`; }
       const role = C.roomRole(r, App.me); const mySeat = r.seats.findIndex(s => s.uid === App.me);
       const allMsgs = (S().roomMsgs[r.id] || []).slice(-150); const tab = ui.rmTab || 'room';
       const msgs = tab === 'gift' ? allMsgs.filter(m => m.kind === 'gift') : tab === 'room' ? allMsgs.filter(m => m.kind !== 'gift') : [];
       const extra = tab === 'game' ? gameFeed() : tab === 'square' ? squareFeed() : '';
       const atMsg = allMsgs.slice().reverse().find(m => (m.mentions || []).includes(App.me) && m.at > ((ui.atSeen || {})[r.id] || 0));
       const g = r.guildId && S().guilds.find(x => x.id === r.guildId);
-      return `<div class="room-page">
+      return `<div class="room-page ${r.bg ? 'has-bg' : ''}" ${r.bg ? `style="--room-bg:url('${esc(r.bg)}')"` : ''}>
         <div class="room-deco"><i class="lf l1"></i><i class="lf l2"></i><i class="lf l3"></i><i class="sp s1">✦</i><i class="sp s2">✧</i><i class="sp s3">✦</i></div>
         <header class="room-top"><button class="icon-btn light" data-a="back">${icon('back')}</button>
           <div class="room-id"><span class="room-thumb">${A.cover(r.cover)}</span><div class="grow"><b class="ellipsis">${esc(T(r.name))}</b><span>ID: ${r.displayId}${g ? ' · ' + esc(I.lang === 'en' ? g.nameEn : g.name) : ''}</span></div></div>
@@ -591,6 +600,7 @@
     const r = roomOf(el.dataset.id); const role = C.roomRole(r, App.me);
     const cands = audience(r).filter(x => x !== r.owner && !r.admins.includes(x));
     modal({ id: 'rmM', title: L('房间管理', 'Room management'), cls: 'wide', body: `
+      <button class="btn block mb12" data-a="roomSettings" data-id="${r.id}">${icon('settings')} ${L('房间设定（名称 / 公告 / 密码 / 背景）', 'Room settings')}</button>
       <div class="kv mb12"><dt>${L('房主', 'Owner')}</dt><dd>${esc(user(r.owner).nickname)}</dd><dt>${L('我的身份', 'My role')}</dt><dd>${role === 'owner' ? L('房主', 'Owner') : L('房间管理员', 'Room mod')}</dd></div>
       <div class="row between mb8"><h4 style="margin:0">${icon('heart')} ${L('心动值', 'Heartbeat')} <span class="tiny muted">${L('每小时自动清零', 'Resets hourly')}</span></h4><button class="btn sm" data-a="clearHeart" data-id="">${L('清空全部', 'Clear all')}</button></div>
       <div class="list mb12">${r.seats.map((s, i) => s.uid ? `<div class="li"><span class="tiny muted" style="width:38px">${i + 1}${L('号麦', '')}</span>${ava(s.uid, 30, { link: false })}<b class="grow small">${esc(user(s.uid).nickname)}</b><span class="heart-pill dark">${icon('heart')}${num(C.heartOf(r.id, s.uid))}</span><button class="btn xs ghost" data-a="clearHeart" data-id="${s.uid}">${L('清除', 'Clear')}</button></div>` : '').join('') || `<div class="small muted">${L('麦上暂无用户', 'No one on seats')}</div>`}</div>
@@ -599,11 +609,31 @@
       ${role === 'owner' ? `<h4 class="mb8 mt16">${L('添加管理员', 'Add a mod')}</h4><div class="list">${cands.slice(0, 8).map(x => `<div class="li">${ava(x, 34)}<b class="grow">${esc(user(x).nickname)}</b><button class="btn xs" data-a="rmAdmin" data-id="${x}" data-on="1">${L('设为房管', 'Make mod')}</button></div>`).join('')}</div>` : `<p class="small muted">${L('只有房主可以任免房间管理员。', 'Only the owner can appoint mods.')}</p>`}
       <p class="tiny muted mt12">${L('房主与房管可以：邀请上麦、抱下麦、锁麦、闭麦。房间创建由平台 Admin 审核。', 'Owner & mods can invite, remove, lock and mute seats. Rooms are created by Admin.')}</p>` });
   };
+  act.roomPwRetry = el => { const r = roomOf(el.dataset.id); askRoomPw(r, () => App.render(true)); };
+  act.roomSettings = el => {
+    const r = roomOf(el.dataset.id); const role = C.roomRole(r, App.me); const owner = role === 'owner' || C.isSuper(App.me); closeAll();
+    const ov = modal({ id: 'rmSet', title: L('房间设定', 'Room settings'), body: `
+      ${owner ? `<div class="field"><label>${L('房间名称', 'Room name')}</label><input class="input" id="rsName" maxlength="20" value="${esc(T(r.name))}"></div>` : ''}
+      <div class="field"><label>${L('房间公告', 'Notice')}</label><textarea class="input" id="rsNotice" rows="3" maxlength="120">${esc(T(r.notice))}</textarea></div>
+      ${owner ? `<div class="field"><label>${L('房间密码', 'Room password')} <span class="tiny muted">${r.pwHash ? L('（目前有密码）', '(currently set)') : L('（目前没有）', '(none)')}</span></label>
+        <input class="input" id="rsPw" type="password" inputmode="numeric" maxlength="8" placeholder="${L('4–8 位数字；留空 = 不改', '4–8 digits; empty = unchanged')}" autocomplete="new-password">
+        ${r.pwHash ? `<label class="check mt8"><input type="checkbox" id="rsPwOff"> ${L('取消密码（所有人都能进）', 'Remove password')}</label>` : ''}</div>
+      <div class="field"><label>${L('房间背景', 'Background')}</label><div class="row wrap"><label class="btn sm soft">${icon('image')} ${L('上传背景', 'Upload')}<input type="file" accept="image/*" hidden id="rsBg"></label>${r.bg ? `<button class="btn sm ghost" id="rsBgOff">${L('改回默认', 'Reset')}</button>` : ''}<span class="tiny muted" id="rsBgTip"></span></div></div>` : ''}`,
+      foot: `<button class="btn block" id="rsSave">${L('保存', 'Save')}</button>` });
+    let bg; const tip = ov.querySelector('#rsBgTip');
+    const f = ov.querySelector('#rsBg'); if (f) f.addEventListener('change', async () => { const file = f.files[0]; if (!file) return; try { bg = await App.compress(file, 1280); if (tip) tip.textContent = L('已选好，按保存', 'Selected — tap Save'); } catch (e) { toast(L('这张图片无法读取', 'Cannot read this image'), 'err'); } });
+    const off = ov.querySelector('#rsBgOff'); if (off) off.addEventListener('click', () => { bg = null; if (tip) tip.textContent = L('将改回默认背景，按保存', 'Will reset — tap Save'); });
+    ov.querySelector('#rsSave').addEventListener('click', () => {
+      const patch = { notice: ov.querySelector('#rsNotice').value };
+      if (owner) { patch.name = ov.querySelector('#rsName').value; const pw = ov.querySelector('#rsPw').value.trim(); const pwOff = ov.querySelector('#rsPwOff'); if (pwOff && pwOff.checked) patch.password = ''; else if (pw) patch.password = pw; if (bg !== undefined) patch.bg = bg; }
+      if (guard(() => C.updateRoomSettings(App.me, r.id, patch))) { if (patch.password) ui.unlocked[r.id] = true; ov._close(); toast(L('房间设定已保存', 'Room settings saved'), 'ok'); }
+    });
+  };
   act.rmAdmin = el => { const r = parse().arg; if (guard(() => C.setRoomAdmin(r, App.me, el.dataset.id, el.dataset.on === '1'))) { act.roomManage({ dataset: { id: r } }); } };
   act.roomMore = el => {
     const r = roomOf(el.dataset.id);
     modal({ id: 'rmMore', sheet: true, title: esc(T(r.name)), body: `<div class="kv"><dt>${L('房间 ID', 'Room ID')}</dt><dd>${r.displayId}</dd><dt>${L('房主', 'Owner')}</dt><dd>${esc(user(r.owner).nickname)}</dd><dt>${L('公告', 'Notice')}</dt><dd>${esc(T(r.notice))}</dd></div>
-      <div class="col mt16"><button class="btn soft block" data-a="fxToggle">${icon('sparkle')} ${fxOn() ? L('关闭礼物特效', 'Turn off gift effects') : L('开启礼物特效', 'Turn on gift effects')}</button><button class="btn soft block" data-a="myRoomMedal" data-id="${r.id}">${icon('medal')} ${L('我的房间勋章', 'My room medal')}</button><button class="btn ghost block" data-a="reportThing" data-type="room" data-id="${r.id}">${icon('flag')} ${L('举报房间', 'Report room')}</button><button class="btn ghost block" data-a="leaveRoom">${icon('logout')} ${L('退出房间', 'Leave room')}</button></div>` });
+      <div class="col mt16">${C.roomRole(r, App.me) !== 'member' || C.isSuper(App.me) ? `<button class="btn block" data-a="roomSettings" data-id="${r.id}">${icon('settings')} ${L('房间设定', 'Room settings')}</button>` : ''}<button class="btn soft block" data-a="fxToggle">${icon('sparkle')} ${fxOn() ? L('关闭礼物特效', 'Turn off gift effects') : L('开启礼物特效', 'Turn on gift effects')}</button><button class="btn soft block" data-a="myRoomMedal" data-id="${r.id}">${icon('medal')} ${L('我的房间勋章', 'My room medal')}</button><button class="btn ghost block" data-a="reportThing" data-type="room" data-id="${r.id}">${icon('flag')} ${L('举报房间', 'Report room')}</button><button class="btn ghost block" data-a="leaveRoom">${icon('logout')} ${L('退出房间', 'Leave room')}</button></div>` });
   };
   act.myRoomMedal = () => { closeAll(); go('roommedals'); };
   act.leaveRoom = () => { const r = roomOf(parse().arg); C.leaveRoom(App.me, r.id); ui.lastRoom = null; closeAll(); go('home'); };

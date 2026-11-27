@@ -34,6 +34,8 @@
     EMPTY: ['内容不能为空', 'Cannot be empty'], NO_PERMISSION: ['没有权限', 'No permission'], NOT_IN_GUILD: ['你不在公会中', 'Not in a guild'],
     LEADER_CANNOT_EXIT: ['会长不能直接退出，请先联系 Admin 转让', 'Leader cannot exit; contact Admin to transfer'], BAD_ROLE: ['角色无效', 'Invalid role'],
     GUILD_ONLY: ['任务中心仅公会成员可用', 'Task center is for guild members only'], TASK_CLAIMED: ['奖励已领取', 'Already claimed'], TASK_INCOMPLETE: ['任务未完成', 'Task not complete'],
+    BAD_ROOM_PW: ['房间密码需 4–8 位数字', 'Room password must be 4–8 digits'],
+    BAD_NAME: ['名称需 1–20 个字', 'Name must be 1–20 characters'],
     DWW_CLOSED: ['本轮已停止下注，这一注没有成功', 'Betting has closed for this round — that bet did not go through'],
     NOT_ADMIN: ['该账号不是管理员', 'This account is not an admin'], ADMIN_SUSPENDED: ['管理员权限已暂停', 'Admin access is suspended'], 
     GIFT_UNAVAILABLE: ['该礼物已下架', 'This gift is not available'], BOX_BACKPACK_PENDING: ['背包盲盒的赠送规则待确认', 'Sending boxes from the backpack is pending'],

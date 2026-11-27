@@ -752,3 +752,8 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
   background: linear-gradient(90deg, #C0504D, #E07B39); box-shadow: 0 2px 10px rgba(0,0,0,.25); animation: maintIn .3s ease; }
 .maint-bar b { display: inline-block; min-width: 42px; padding: 0 6px; margin: 0 2px; border-radius: 8px; background: rgba(255,255,255,.22); }
 @keyframes maintIn { from { transform: translateY(-100%); } to { transform: none; } }
+
+/* ===== 房间设定：背景、锁 ===== */
+.room-page.has-bg { background-image: linear-gradient(rgba(20,30,25,.35), rgba(20,30,25,.55)), var(--room-bg); background-size: cover; background-position: center; }
+.room-page.has-bg .room-deco { display: none; }
+.room-card { position: relative; } .rc-lock { position: absolute; top: 8px; right: 8px; z-index: 2; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(20,30,25,.7); color: #FFE7A6; } .rc-lock svg { width: 14px; height: 14px; }

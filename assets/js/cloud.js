@@ -102,7 +102,7 @@
     'dissolveGuild', 'updateGuildProfile', 'saveGift', 'setGiftListed', 'saveMallItem', 'setMallListed', 'setCodeActive', 'createCode', 'setUserStatus', 'resetUserPw',
     'deleteUserPw', 'reviewGuildApp', 'guildRemoveMember', 'privacyLog', 'openBox', 'yyjBuy', 'yyjUse', 'yyjSynth', 'digCarrot', 'openCarrotChest', 'buyGems',
     'joinTreasure', 'slotSpin', 'setGameOpen', 'saveTreasureItem', 'setSim', 'setGameConfig', 'setGameStatus', 'gameBagSend', 'logMomentView', 'logProfileVisit',
-    'enterRoom', 'leaveRoom', 'roomEnterMsg', 'ackPopup', 'readNotifs', 'openDm', 'reverse', 'roomSend', 'roomSticker', 'seatAction', 'setRoomAdmin', 'clearHeart', 'processAutoExits'];
+    'enterRoom', 'leaveRoom', 'updateRoomSettings', 'roomEnterMsg', 'ackPopup', 'readNotifs', 'openDm', 'reverse', 'roomSend', 'roomSticker', 'seatAction', 'setRoomAdmin', 'clearHeart', 'processAutoExits'];
   const q = []; let sending = false;
   function enqueue(p) { q.push(p); if (!sending) next(); }
   async function next() {

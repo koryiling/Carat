@@ -1068,6 +1068,21 @@
 
   /* 房间：开厅审核（拒绝须原因）、官方开厅 / 关厅（关厅须原因）、任免房管（遵守公会范围） */
   function guildActive(gid) { const g = gid && S.guilds.find(x => x.id === gid); return g && g.status === 'active' ? g : null; }
+  /* 房间设定：房主可改名称 / 公告 / 密码 / 背景；房管只能改公告；平台 Super Admin 都可以 */
+  function updateRoomSettings(actor, rid, patch) {
+    return tx(() => {
+      const r = S.rooms.find(x => x.id === rid); if (!r) fail('NOT_FOUND');
+      const role = roomRole(r, actor); const sup = isSuper(actor); if (role === 'member' && !sup) fail('NO_PERMISSION');
+      const ownerLike = role === 'owner' || sup; patch = patch || {};
+      Object.keys(patch).forEach(k => { if (!['name', 'notice', 'password', 'bg'].includes(k)) fail('FIELD_LOCKED', k); if (k !== 'notice' && !ownerLike) fail('NO_PERMISSION'); });
+      if ('name' in patch) { const n = String(patch.name || '').trim(); if (!n || n.length > 20) fail('BAD_NAME'); r.name = { zh: n, en: n }; }
+      if ('notice' in patch) { const n = String(patch.notice || '').trim().slice(0, 120); r.notice = { zh: n, en: n }; }
+      if ('password' in patch) { const p = String(patch.password || '').trim(); if (p && !/^\d{4,8}$/.test(p)) fail('BAD_ROOM_PW'); r.pwHash = p ? hashPw('room:' + p) : null; }
+      if ('bg' in patch) r.bg = patch.bg || null;
+      return true;
+    });
+  }
+  function checkRoomPw(rid, pw) { const r = S.rooms.find(x => x.id === rid); return !!(r && (!r.pwHash || r.pwHash === hashPw('room:' + String(pw || '').trim()))); }
   function makeRoom(name, owner, guildId) {
     const n = S.rooms.length; const room = { id: 'R' + (n + 1) + T0().toString(36).slice(-3), displayId: String(100500 + n * 7), name: { zh: name, en: name }, tags: ['chat'], owner, guildId: guildId || null, cover: n % 6, cat: 'rec', admins: [], seats: Array.from({ length: 9 }, () => ({ uid: null, locked: false, muted: false })), notice: { zh: '欢迎来到新房间 ♡', en: 'Welcome to the new room ♡' }, createdAt: now(), status: 'open', hot: 0 };
     room.seats[0].uid = owner; S.rooms.push(room); S.roomMsgs[room.id] = []; grantBadge(owner, 'b_owner'); return room;
@@ -1836,7 +1851,7 @@
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,
     adminTx, setUserStatus, resetUserPw, deleteUserPw, reviewGuildApp, guildRemoveMember, privacyLog,
     STICKERS, roomSticker, drawBox, setRng(fn) { rng = fn || Math.random; }, setDwwDraw, setDwwRemote,
-    roomRole, roomSend, seatAction, setRoomAdmin, applyRoom, enterRoom, sumCat, anomalies, payReward
+    roomRole, updateRoomSettings, checkRoomPw, roomSend, seatAction, setRoomAdmin, applyRoom, enterRoom, sumCat, anomalies, payReward
   };
   const RAW = Object.assign({}, G.CaratStore);
 })(typeof window !== 'undefined' ? window : globalThis);
