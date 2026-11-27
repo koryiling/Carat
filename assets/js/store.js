@@ -1364,7 +1364,10 @@
   function pickW(w, r) { const ks = Object.keys(w); const sum = ks.reduce((s, k) => s + w[k], 0); let x = (r || rng)() * sum; for (const k of ks) { x -= w[k]; if (x < 0) return k; } return ks[ks.length - 1]; }
   function seeded(n) { let a = (n * 2654435761 + 0x9E3779B9) >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   let gTest = false; // 本次动作是否为「测试模式」（游戏未开放，Super Admin 测试）
-  const gameOpen = (g, u) => { if (gameCfg()[g].open) { gTest = false; return; } if (u && isSuper(u)) { gTest = true; return; } fail('GAME_CLOSED'); };
+  // 开放 = 开关打开且已到开放时间（没设时间 = 马上）；未开放时所有在职管理员可进入测试模式
+  function gameLive(g) { const c = gameCfg()[g]; return !!(c && c.open && (!c.openAt || now() >= c.openAt)); }
+  const isStaff = u => { const a = adminAcct(u); return !!(a && a.status === 'active'); };
+  const gameOpen = (g, u) => { if (gameLive(g)) { gTest = false; return; } if (u && isStaff(u)) { gTest = true; return; } fail('GAME_CLOSED'); };
   // 测试模式：用测试币币；正式：真实币币
   function pay(u, delta, cat, meta) { return gTest ? simPost(u, delta, cat, Object.assign({ test: true }, meta || {})) : coinPost(u, delta, cat, meta); }
 
@@ -1489,7 +1492,9 @@
   /* ---------- Admin：配置（版本日志）、开关、夺宝礼物、测试模拟（不写入数据） ---------- */
   function gameAdmin(actor, fn) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); return fn(ensureGames()); }); }
   function setGameConfig(actor, game, obj, note) { return gameAdmin(actor, G => { if (!G.cfg[game] || !obj || typeof obj !== 'object') fail('BAD_CONFIG'); const before = JSON.stringify(G.cfg[game]); Object.keys(G.cfg[game]).forEach(k => { if (!(k in obj)) fail('BAD_CONFIG'); }); G.cfg[game] = JSON.parse(JSON.stringify(obj)); G.cfg.ver++; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before, after: JSON.stringify(obj), ver: G.cfg.ver, note: note || '', at: now() }); alog(actor, 'games', 'set_config', game, 'ok', { ver: G.cfg.ver, note }); return G.cfg.ver; }); }
-  function setGameOpen(actor, game, open) { return gameAdmin(actor, G => { G.cfg[game].open = !!open; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before: String(!open), after: String(!!open), ver: G.cfg.ver, note: open ? 'open' : 'pause', at: now() }); alog(actor, 'games', open ? 'open_game' : 'pause_game', game, 'ok'); return true; }); }
+  const GAME_STATUS = ['test', 'bug', 'maint']; // 未开放时显示的状态：测试 / Bug / 维修
+  function setGameStatus(actor, game, status) { return gameAdmin(actor, G => { if (!G.cfg[game] || !GAME_STATUS.includes(status)) fail('BAD_OP'); const before = G.cfg[game].status || 'test'; G.cfg[game].status = status; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before, after: status, ver: G.cfg.ver, note: 'status', at: now() }); alog(actor, 'games', 'game_status', game, 'ok', { before, after: status }); return true; }); }
+  function setGameOpen(actor, game, open, openAt) { return gameAdmin(actor, G => { G.cfg[game].openAt = open && openAt ? +openAt : null; G.cfg[game].open = !!open; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before: String(!open), after: String(!!open), ver: G.cfg.ver, note: open ? 'open' : 'pause', at: now() }); alog(actor, 'games', open ? 'open_game' : 'pause_game', game, 'ok'); return true; }); }
   function saveTreasureItem(actor, d) { return gameAdmin(actor, G => { const v = +d.value; if (!isInt(v) || v < 100) fail('NOT_INTEGER'); if (!(d.endAt > d.startAt)) fail('BAD_TIME'); let it = d.id && G.treasure.items.find(x => x.id === d.id); let g;
     if (!it) { const gid = 'g_tr_' + T0().toString(36); g = { id: gid, name: { zh: d.zh, en: d.en || d.zh }, price: v, cat: 'game', art: d.img ? 'img:' + d.img : 'asset:assets/games/treasure/' + gid + '.webp', kind: 'static', listed: false, gameOnly: true, simOnly: true, series: 'treasure', createdAt: now() }; S.gifts.push(g); it = { id: 'TR' + Date.now().toString(36), giftId: gid, createdAt: now() }; G.treasure.items.push(it); }
     else { g = S.gifts.find(x => x.id === it.giftId); if (d.zh) g.name = { zh: d.zh, en: d.en || d.zh }; if (d.img) g.art = 'img:' + d.img; g.price = v; }
@@ -1726,7 +1731,7 @@
     saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
     heartOf, clearHeart, roomStep, setFanMedalName,
     CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
-    dwwRound, dwwResult, dwwBet, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
+    gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
     CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,
     adminTx, setUserStatus, resetUserPw, deleteUserPw, reviewGuildApp, guildRemoveMember, privacyLog,

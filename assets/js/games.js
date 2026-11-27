@@ -16,15 +16,16 @@
   /* ---------- 游戏大厅（房间内游戏入口，不离开房间） ---------- */
   act.openGames = () => {
     C.ensureGames();
-    const sup = C.isSuper(App.me); const isOpen = k => C.gameCfg()[k].open; // Super Admin 看得到全部游戏（未开放的进入测试模式）
+    const a = C.adminAcct(App.me); const sup = !!(a && a.status === 'active'); const isOpen = k => C.gameLive(k); // 管理员看得到全部游戏（未开放的进入测试模式）
     const open = GAMES.filter(x => isOpen(x[0]) || sup);
-    modal({ id: 'games', sheet: true, cls: 'wide', title: L('游戏', 'Games'), body: open.length ? `<div class="ghub">${open.map(([k, zh, en, c]) => `<button class="ghub-card" data-a="openGame" data-k="${k}" style="--c:${c}">${ph('assets/games/' + k + '/logo.webp', L(zh, en), c, 'logo')}<b>${L(zh, en)}</b>${isOpen(k) ? '' : testTag()}</button>`).join('')}</div>
-      ${open.some(x => !isOpen(x[0])) ? `<p class="tiny muted center mt12">${testTag()} ${L('未开放的游戏只有 Super Admin 可以测试：使用测试币币，不发礼物、不飘屏，不影响真实钱包', 'Closed games are visible to Super Admins only for testing: test coins, no prizes, no banners, real wallet untouched')}</p>` : ''}` : `<div class="empty">${A.emblem(90, 'sleep')}<div>${L('游戏即将开放，敬请期待', 'Games are coming soon')}</div></div>` });
+    modal({ id: 'games', sheet: true, cls: 'wide', title: L('游戏', 'Games'), body: open.length ? `<div class="ghub">${open.map(([k, zh, en, c]) => `<button class="ghub-card" data-a="openGame" data-k="${k}" style="--c:${c}">${ph('assets/games/' + k + '/logo.webp', L(zh, en), c, 'logo')}<b>${L(zh, en)}</b>${isOpen(k) ? '' : `<span class="gtest">${gStatusName(k)}</span>`}</button>`).join('')}</div>
+      ${open.some(x => !isOpen(x[0])) ? `<p class="tiny muted center mt12">${testTag()} ${L('未开放的游戏只有管理员可以测试：使用测试币币，不发礼物、不飘屏，不影响真实钱包', 'Closed games are visible to admins only for testing: test coins, no prizes, no banners, real wallet untouched')}</p>` : ''}` : `<div class="empty">${A.emblem(90, 'sleep')}<div>${L('游戏即将开放，敬请期待', 'Games are coming soon')}</div></div>` });
   };
   act.openGame = el => { const k = el.dataset.k; ui.game = { k, tab: k === 'yyj' ? 'star' : null, chip: null, sel: null, mats: {}, target: null, last: null }; closeAll();
     modal({ id: 'gameM', cls: 'game-modal g-' + k, title: '', body: '<div id="gameBody"></div>', onClose: () => { clearInterval(timer); ui.game = null; } });
     renderGame(); clearInterval(timer); if (k === 'dww' || k === 'carrot' || k === 'treasure') timer = setInterval(tickGame, 500); };
-  const gLive = k => !!C.gameCfg()[k].open; const gBal = k => gLive(k) ? ((user(App.me) || {}).coins || 0) : C.simBal(App.me); // 开放用真币币，未开放（测试）用测试币币
+  const gStatusName = k => ({ test: L('测试', 'Test'), bug: L('Bug', 'Bug'), maint: L('维修', 'Maint.') })[C.gameCfg()[k].status || 'test'];
+  const gLive = k => C.gameLive(k); const gBal = k => gLive(k) ? ((user(App.me) || {}).coins || 0) : C.simBal(App.me); // 开放用真币币，未开放（测试）用测试币币
   function head(k) { return `<div class="g-head">${ph('assets/games/' + k + '/logo.webp', gname(k), GAMES.find(x => x[0] === k)[3], 'logo sm')}<b class="grow">${gname(k)} ${gLive(k) ? '' : testTag()}</b><span class="g-bal">${icon('diamond')}<b>${num(gBal(k))}</b></span>
     <button class="icon-btn" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="icon-btn" data-a="gRecords" title="${L('记录', 'Records')}">${icon('list')}</button><button class="icon-btn" data-a="closeModal">${icon('x')}</button></div>`; }
   function renderGame() { const b = document.getElementById('gameBody'); if (!b || !ui.game) return; const k = ui.game.k; b.innerHTML = k === 'dww' ? VIEW.dww() : head(k) + `<div class="g-main">${VIEW[k]()}</div>`; }
