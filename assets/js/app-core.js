@@ -184,7 +184,7 @@
     root.querySelectorAll('[data-scroll]').forEach(el => { const s = scrolls[el.dataset.scroll]; const stick = el.dataset.stick === 'bottom'; if (stick && (!s || s.atBottom || routeChanged)) el.scrollTop = el.scrollHeight; else if (s && !routeChanged) el.scrollTop = s.top; });
     if (routeChanged) window.scrollTo(0, 0);
     page.after && page.after(r.arg, routeChanged);
-    checkBroadcast(); checkRemoteGifts();
+    checkBroadcast(); checkRemoteGifts(); checkAdminNotif();
     document.title = (page.title ? page.title() + ' · ' : '') + 'Carat 克拉岛';
   }
   App.render = render;
@@ -613,6 +613,14 @@
   const animQ = []; let animBusy = false;
   const soundOn = () => { try { return localStorage.getItem('carat_gift_sound') !== 'off'; } catch (e) { return true; } };
   function playSound(g) { if (!g.sound || !soundOn()) return; Promise.resolve(window.ImgStore ? window.ImgStore.resolve(g.sound) : g.sound).then(src => { if (!src) return; const a = new Audio(src); a.volume = .8; return a.play(); }).catch(() => {}); }
+  /* 管理员对我做的操作（充值、扣除等）：马上弹出提示，详细内容在「聊天 → 系统通知」 */
+  let lastAdminN;
+  function checkAdminNotif() {
+    const list = (S().notifications || {})[App.me] || []; const top = list.find(n => n.admin); if (!top) { lastAdminN = lastAdminN || 'none'; return; }
+    if (lastAdminN === undefined) { lastAdminN = top.id; return; } if (top.id === lastAdminN) return;
+    const fresh = []; for (const n of list) { if (n.id === lastAdminN) break; if (n.admin && !n.read) fresh.push(n); } lastAdminN = top.id;
+    fresh.slice(0, 3).reverse().forEach(n => toast(T(n.text), 'ok'));
+  }
   /* 线上：别人在我所在的房间送了有特效的礼物 → 我这边也播放（自己送的已经在本机播过） */
   const seenGift = {};
   function markSeen(rid) { const msgs = (S().roomMsgs || {})[rid] || []; if (msgs.length) seenGift[rid] = msgs[msgs.length - 1].id; } // 自己送的不再重播

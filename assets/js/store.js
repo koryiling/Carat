@@ -658,6 +658,7 @@
       if (wallet === 'rm' && !S.config.rmAdjustEnabled) fail('PENDING_FEATURE');
       const txId = uid('TX');
       postEntry(S.users[userId], wallet, delta, 'admin_adjust', { admin, reason }, txId);
+      { const a = amtText(wallet, Math.abs(delta)), n = noteText(reason), who = nickOf(admin); adminNotify(userId, delta >= 0 ? `管理员「${who}」为你的账户增加了 ${a.zh}${n.zh}` : `管理员「${who}」从你的账户扣除了 ${a.zh}${n.zh}`, delta >= 0 ? `Admin "${who}" added ${a.en} to your account${n.en}` : `Admin "${who}" deducted ${a.en}${n.en}`); }
       audit(admin, 'adjust_' + wallet, userId, reason, { delta, txId });
       return { txId };
     }));
@@ -671,7 +672,8 @@
       const txId = uid('RV');
       entries.forEach(e => {
         if (e.userId === 'PLATFORM') platformEntry(-e.amount, 'reversal', { reversalOf: entryTxId, admin, reason }, txId);
-        else postEntry(S.users[e.userId], e.wallet, -e.amount, 'reversal', { reversalOf: entryTxId, admin, reason, origCat: e.cat }, txId);
+        else { postEntry(S.users[e.userId], e.wallet, -e.amount, 'reversal', { reversalOf: entryTxId, admin, reason, origCat: e.cat }, txId);
+          const a = amtText(e.wallet, Math.abs(e.amount)), n = noteText(reason); adminNotify(e.userId, `管理员「${nickOf(admin)}」撤回了你的一笔交易（${e.amount > 0 ? '扣回' : '退回'} ${a.zh}）${n.zh}`, `Admin "${nickOf(admin)}" reversed one of your transactions (${a.en})${n.en}`); }
         if (e.cat === 'gift_send') S.users[e.userId].giftSpent = Math.max(0, S.users[e.userId].giftSpent + e.amount);
         if (e.cat === 'gift_commission') S.platform.giftIncome -= e.amount;
       });
@@ -996,6 +998,7 @@
       if (!a) { a = { uid: uidv, roles, perms: finalPerms, scope: sc, status: 'active', addedBy: actor, at: now() }; S.adminAccts.push(a); }
       else Object.assign(a, { roles, perms: finalPerms, scope: sc });
       alog(actor, 'admins', before ? 'update_admin' : 'add_admin', uidv, 'ok', { before, after: { roles, perms: finalPerms, scope: sc } });
+      adminNotify(uidv, before ? `「${nickOf(actor)}」更新了你的管理员权限。` : `「${nickOf(actor)}」已任命你为管理员，可以从「我 → 管理后台」进入。`, before ? 'Your admin permissions were updated.' : 'You have been appointed as an admin. Open Me → Admin console.');
       return true;
     });
   }
@@ -1006,11 +1009,17 @@
       const before = a.status; if (status === 'revoked') { if (a.roles.includes('super') && S.adminAccts.filter(x => x.roles.includes('super') && x.status === 'active').length <= 1) fail('LAST_SUPER'); S.adminAccts = S.adminAccts.filter(x => x !== a); }
       else a.status = status; // active / suspended：立即生效
       alog(actor, 'admins', status === 'revoked' ? 'revoke_admin' : status === 'suspended' ? 'suspend_admin' : 'restore_admin', uidv, 'ok', { before: { status: before }, after: { status } });
+      adminNotify(uidv, status === 'revoked' ? `你的管理员身份已被「${nickOf(actor)}」撤销。` : status === 'suspended' ? `你的管理员身份已被「${nickOf(actor)}」暂停。` : `你的管理员身份已由「${nickOf(actor)}」恢复。`, status === 'revoked' ? 'Your admin role was revoked.' : status === 'suspended' ? 'Your admin role was suspended.' : 'Your admin role was restored.');
       return true;
     });
   }
 
   /* 钱包操作：代充 / 增加 / 扣除，独立权限；手动发放计入正式充值流水 */
+  /* 管理员对用户做的操作 → 通知该用户（聊天里的系统通知） */
+  const nickOf = id => (S.users[id] ? S.users[id].nickname : '') || '';
+  const amtText = (wallet, amount) => wallet === 'rm' ? { zh: 'RM' + (amount / 100).toFixed(2) + ' 克拉金', en: 'RM' + (amount / 100).toFixed(2) + ' Carat Gold' } : { zh: Number(amount).toLocaleString('en-US') + ' 币币', en: Number(amount).toLocaleString('en-US') + ' coins' };
+  const noteText = n => (n && String(n).trim() ? { zh: '。备注：' + String(n).trim(), en: '. Note: ' + String(n).trim() } : { zh: '。', en: '.' });
+  function adminNotify(userId, zh, en) { if (S.users[userId]) pushNotif(userId, { type: 'system', admin: true, text: { zh, en } }); }
   function walletOp(actor, userId, wallet, op, amount, note, reqId) {
     return tx(() => once(reqId, () => {
       const permMap = { recharge: wallet === 'coin' ? 'wallet.recharge' : null, add: wallet === 'coin' ? 'wallet.coin.add' : 'wallet.rm.add', deduct: wallet === 'coin' ? 'wallet.coin.deduct' : 'wallet.rm.deduct' };
@@ -1025,6 +1034,9 @@
       const rec = { id: uid('WO'), admin: actor, userId, wallet, op, amount, before, after, note: note || '', txId, at: now() };
       S.walletOps.unshift(rec);
       alog(actor, 'wallet', op + '_' + wallet, userId, 'ok', { amount, before, after, wallet, txId });
+      { const a = amtText(wallet, amount), n = noteText(note), who = nickOf(actor);
+        if (op === 'deduct') adminNotify(userId, `管理员「${who}」从你的账户扣除了 ${a.zh}${n.zh}`, `Admin "${who}" deducted ${a.en} from your account${n.en}`);
+        else adminNotify(userId, `管理员「${who}」为你充值了 ${a.zh}，已到账${n.zh}`, `Admin "${who}" topped up ${a.en} for you${n.en}`); }
       return { txId, before, after };
     }));
   }
@@ -1208,7 +1220,7 @@
     return tx(() => { need(actor, 'user.pwreset'); const u = S.users[userId]; if (!u) fail('NOT_FOUND'); if (!pw || pw.length < 6) fail('BAD_PASSWORD');
       if (adminAcct(userId) && adminAcct(userId).roles.includes('super') && actor !== userId && !isSuper(actor)) fail('NO_PERMISSION');
       u.pw = hashPw(pw); S.pwRequests.filter(p => p.username === u.username && p.status === 'pending').forEach(p => { p.status = 'resolved'; p.by = actor; });
-      alog(actor, 'users', 'reset_password', userId, 'ok'); return true; });
+      alog(actor, 'users', 'reset_password', userId, 'ok'); adminNotify(userId, `管理员「${nickOf(actor)}」已为你重设密码，请使用新密码登录。`, `Admin "${nickOf(actor)}" reset your password. Please use the new password.`); return true; });
   }
   function deleteUserPw(actor, userId) {
     return tx(() => { need(actor, 'user.pwreset'); const u = S.users[userId]; if (!u) fail('NOT_FOUND'); if (adminAcct(userId)) fail('NO_PERMISSION');
