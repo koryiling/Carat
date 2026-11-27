@@ -111,6 +111,8 @@
       } else if (bag) post(null);
       return r;
     };
+    const rpw = C.resetUserPw;
+    if (rpw) C.resetUserPw = (actor, userId, pw) => { const r = rpw(actor, userId, pw); const t = cid(userId); if (t) sb.rpc('admin_reset_password', { p_target: t, p_password: pw }).then(log); return r; };
     const sus = C.setUserStatus;
     if (sus) C.setUserStatus = (actor, userId, status, note) => { const r = sus(actor, userId, status, note); const t = cid(userId); if (t) sb.rpc('admin_set_user_status', { p_target: t, p_status: status }).then(log); return r; };
     C.walletOp = (actor, userId, wallet, o, amount, note, req) => {
