@@ -1,5 +1,5 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sin1"],
+  "regions": ["syd1"],
   "functions": { "api/index.js": { "maxDuration": 15, "includeFiles": "assets/js/store.js" } }
 }
