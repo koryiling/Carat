@@ -746,3 +746,9 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 .dw-lock { padding: 3px 14px; border-radius: 14px; background: rgba(110,69,39,.12); color: #6E4527; }
 .dw-cd.lock { border-color: #9FD0F5; box-shadow: 0 0 0 4px rgba(159,208,245,.35), 0 0 18px rgba(159,208,245,.8); }
 .bo-svg { display: inline-grid; place-items: center; } .bo-svg svg, .bo-svg img { width: 100%; height: 100%; }
+
+/* ===== 维修通知（画面最上方） ===== */
+.maint-bar { position: fixed; top: 0; left: 0; right: 0; z-index: 9998; padding: 8px 14px; padding-top: max(8px, env(safe-area-inset-top)); text-align: center; font-size: 13.5px; font-weight: 800; color: #fff;
+  background: linear-gradient(90deg, #C0504D, #E07B39); box-shadow: 0 2px 10px rgba(0,0,0,.25); animation: maintIn .3s ease; }
+.maint-bar b { display: inline-block; min-width: 42px; padding: 0 6px; margin: 0 2px; border-radius: 8px; background: rgba(255,255,255,.22); }
+@keyframes maintIn { from { transform: translateY(-100%); } to { transform: none; } }

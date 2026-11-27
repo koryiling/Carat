@@ -205,8 +205,10 @@ async function sweepOffline() {
 
 /* ---------- 请求处理 ---------- */
 function send(res, code, obj, raw) { res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(raw != null ? raw : JSON.stringify(obj)); }
+let MAINT = { at: 0 }; try { MAINT = require('../maint.json'); } catch (e) { /* 没有维修 */ }
+const maintAt = () => (MAINT.at && MAINT.at > Date.now() - 10 * 60000 ? MAINT.at : 0); // 维修时间（过了 10 分钟自动失效）
 const BUILD = String(process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || 'dev').slice(0, 12); // 每次部署不同：网页发现变了就要求重新登录
-const stateResp = (me, extra) => `{"v":${curV},"b":"${BUILD}","t":${Date.now()},"me":${JSON.stringify(me)}${extra ? ',' + extra : ''},"state":${viewFor(me)}}`;
+const stateResp = (me, extra) => `{"v":${curV},"m":${maintAt()},"b":"${BUILD}","t":${Date.now()},"me":${JSON.stringify(me)}${extra ? ',' + extra : ''},"state":${viewFor(me)}}`;
 
 module.exports = async (req, res) => {
   const url = new URL(req.url, 'http://x'); const op = url.searchParams.get('op') || '';
@@ -224,7 +226,7 @@ module.exports = async (req, res) => {
       console.log('[keepalive]', r && r.at, 'api', api);
       return send(res, 200, { ok: true, v: r ? +r.version : null, api });
     }
-    if (op === 'ping') { await readState(); return send(res, 200, { ok: true, b: BUILD, t: Date.now(), v: curV, users: Object.keys(C.S.users).length, wipedNow: wiped }); }
+    if (op === 'ping') { await readState(); return send(res, 200, { ok: true, m: maintAt(), b: BUILD, t: Date.now(), v: curV, users: Object.keys(C.S.users).length, wipedNow: wiped }); }
     if (op === 'pwreq' && req.method === 'POST') { // 忘记密码：不需要登录
       const b = req.body || {}; await writeState(() => C.addPwRequest(String(b.username || '').slice(0, 30), String(b.note || '').slice(0, 200)));
       return send(res, 200, { ok: true });
@@ -237,7 +239,7 @@ module.exports = async (req, res) => {
     if (op === 'hb') { // 心跳：我还在线（在哪个房间）
       const room = String((req.body && req.body.room) || url.searchParams.get('room') || '').slice(0, 40) || null;
       await db()`insert into carat_seen (uid, room, at) values (${me}, ${room}, now()) on conflict (uid) do update set room = excluded.room, at = now()`;
-      return send(res, 200, { ok: true, b: BUILD, t: Date.now() });
+      return send(res, 200, { ok: true, m: maintAt(), b: BUILD, t: Date.now() });
     }
     if (op === 'leave' && req.method === 'POST') { // 关掉网页：马上离开房间
       await db()`update carat_seen set at = now() - interval '1 hour' where uid = ${me}`;
@@ -247,7 +249,7 @@ module.exports = async (req, res) => {
     if (op === 'state') {
       await readState(); await tickGames(); await sweepOffline().catch(e => console.warn('[sweep]', e.message));
       const v = +url.searchParams.get('v');
-      if (v === curV) return send(res, 200, { v: curV, b: BUILD, t: Date.now(), same: true, me });
+      if (v === curV) return send(res, 200, { v: curV, m: maintAt(), b: BUILD, t: Date.now(), same: true, me });
       return send(res, 200, null, stateResp(me));
     }
     if (op === 'act' && req.method === 'POST') {

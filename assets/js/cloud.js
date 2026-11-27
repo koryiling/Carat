@@ -25,15 +25,25 @@
 
   /* ---------- 服务器 ---------- */
   let ver = 0, meId = null, live = false; const skewS = []; let build = null, updShown = false;
-  // 平台更新后：要求重新登录（会载入最新版本）
+  // 平台更新后：自动换成新版本（保留登录，不用重新登录）
   function updated() {
     if (updShown || !live) return; updShown = true;
     const L = (zh, en) => (G.CaratI18n ? G.CaratI18n.L(zh, en) : zh);
-    const ov = document.createElement('div'); ov.className = 'overlay'; ov.style.zIndex = 9999;
-    ov.innerHTML = '<div class="modal" role="dialog"><div class="modal-b" style="text-align:center;padding:22px 18px"><div style="font-size:34px">✨</div><h3 style="margin:6px 0 8px">' + L('平台已更新', 'Carat has been updated') + '</h3><p class="small muted" style="margin:0 0 16px">' + L('为了使用最新版本，请重新登录。', 'Please log in again to use the latest version.') + '</p><button class="btn block" id="updRelogin">' + L('重新登录', 'Log in again') + '</button></div></div>';
-    document.body.appendChild(ov);
-    ov.querySelector('#updRelogin').onclick = async () => { try { await signOut(); } catch (e) { /* ignore */ } try { localStorage.removeItem('carat_session'); sessionStorage.removeItem('carat_session'); sessionStorage.removeItem('carat_admin_session'); } catch (e) { /* ignore */ } location.reload(); };
+    showMaint(0); say(L('已更新到最新版本', 'Updated to the latest version'));
+    setTimeout(() => location.reload(), 1200);
   }
+  // 维修通知：画面最上方倒数，时间到显示「正在更新」
+  let maintEl = null, maintTimer = 0, maintAt = 0;
+  function showMaint(at) {
+    at = +at || 0; if (at === maintAt) return; maintAt = at;
+    clearInterval(maintTimer); if (!at) { if (maintEl) { maintEl.remove(); maintEl = null; } return; }
+    const L = (zh, en) => (G.CaratI18n ? G.CaratI18n.L(zh, en) : zh);
+    if (!maintEl) { maintEl = document.createElement('div'); maintEl.className = 'maint-bar'; document.body.appendChild(maintEl); }
+    const tick = () => { const left = Math.max(0, Math.ceil((maintAt - (Date.now() + (skewS.length ? skewS[skewS.length >> 1] : 0))) / 1000));
+      maintEl.innerHTML = left > 0 ? '🔧 ' + L('系统将于 ', 'Maintenance in ') + '<b>' + Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0') + '</b>' + L(' 后更新，请先完成手上的下注或送礼', ' — please finish your bets and gifts') : '🔧 ' + L('正在更新，请稍候…完成后会自动换成新版本', 'Updating… the page will refresh automatically'); };
+    tick(); maintTimer = setInterval(tick, 1000);
+  }
+
   let lastTok = null;
   async function token() { const { data } = await sb.auth.getSession(); lastTok = data && data.session ? data.session.access_token : null; return lastTok; }
   async function api(op, body, qs) {
@@ -41,6 +51,7 @@
     const t0 = Date.now();
     const r = await fetch('/api/index?op=' + op + (qs || ''), { method: body ? 'POST' : 'GET', headers: h, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
     let j = null; try { j = await r.json(); } catch (e) { throw err('CLOUD', '服务器没有回应（' + r.status + '）'); }
+    if (j && 'm' in j) showMaint(j.m); // 维修通知
     if (j && j.b) { if (!build) build = j.b; else if (j.b !== build) updated(); } // 平台有新版本
     if (j && j.t) { const est = j.t - (t0 + Date.now()) / 2; skewS.push(est); if (skewS.length > 5) skewS.shift(); C.setClockSkew(skewS.slice().sort((a, b) => a - b)[skewS.length >> 1]); } // 跟服务器对时
     if (r.status >= 400 && !j.state) throw err(j.code === 'NO_DATABASE_URL' ? 'CLOUD' : (j.code || 'CLOUD'), j.code === 'NO_DATABASE_URL' ? '服务器还没设置 DATABASE_URL' : (j.message || j.code));

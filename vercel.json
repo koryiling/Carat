@@ -1,6 +1,18 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["syd1"],
-  "functions": { "api/index.js": { "maxDuration": 15, "includeFiles": "assets/js/store.js" } },
-  "crons": [{ "path": "/api/index?op=keepalive", "schedule": "0 2 * * *" }]
+  "regions": [
+    "syd1"
+  ],
+  "functions": {
+    "api/index.js": {
+      "maxDuration": 15,
+      "includeFiles": "{assets/js/store.js,maint.json}"
+    }
+  },
+  "crons": [
+    {
+      "path": "/api/index?op=keepalive",
+      "schedule": "0 2 * * *"
+    }
+  ]
 }
