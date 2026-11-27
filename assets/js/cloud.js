@@ -41,6 +41,7 @@
     if (!r.data.session) throw err('CLOUD', 'Supabase 需要关闭 Confirm email');
     return loadMe(r.data.user.id);
   }
+  async function changePassword(pw) { const r = await sb.auth.updateUser({ password: pw }); if (r.error) throw wrap(r.error); return true; }
   async function signOut() { if (sb) await sb.auth.signOut(); }
   // 本地资料改动 → 同步到云端（失败不影响本地）
   const FIELDS = { nickname: 'nickname', signature: 'signature', region: 'region' };
@@ -298,5 +299,5 @@
   }
   // 线上网址必须连上云端；连不上就不允许登录 / 注册（避免账号只存在本机）
   const required = /^https?:$/.test(location.protocol) && !/^(localhost|127.0.0.1)$/.test(location.hostname) && !G.CARAT_DEMO && !/[?&](demo|local)=1/.test(location.search);
-  G.CaratCloud = { on: !off, required, signIn, signUp, signOut, pushProfile, loadMe, syncWallet, pullAll };
+  G.CaratCloud = { on: !off, required, changePassword, signIn, signUp, signOut, pushProfile, loadMe, syncWallet, pullAll };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -903,11 +903,24 @@
           <div class="li" data-a="sim10"><span class="e-ic">${icon('clock')}</span><div class="grow"><b>${L('模拟连续 10 天未登录', 'Simulate 10 days away')}</b><div class="tiny muted">${L('将退出并要求重新登录', 'Logs out and requires re-login')}</div></div></div>
           <div class="li" data-a="resetDemo"><span class="e-ic">${icon('refresh')}</span><div class="grow"><b>${L('重置演示数据', 'Reset demo data')}</b><div class="tiny muted">${L('清空本机所有数据，恢复初始演示状态', 'Wipes local data and restores the demo')}</div></div></div>
         </div>
+        ${window.CaratCloud && window.CaratCloud.on ? `<button class="btn ghost block mt16" data-a="changePw">${icon('shield')} ${L('修改密码', 'Change password')}</button>` : ''}
         <button class="btn ghost block mt16" data-a="logout">${icon('logout')} ${L('退出登录', 'Log out')}</button>
         <p class="tiny muted center mt12">Carat 克拉岛</p></div>`;
     }
   };
   act.setLang = el => { I.setLang(el.dataset.l); App.render(); };
+  act.changePw = () => {
+    App.modal({ id: 'cpw', title: L('修改密码', 'Change password'), body: `<div class="field"><label>${L('新密码（至少 6 位）', 'New password (min 6)')}</label><input class="input" id="cpw1" type="password" autocomplete="new-password"></div><div class="field"><label>${L('再输入一次', 'Repeat')}</label><input class="input" id="cpw2" type="password" autocomplete="new-password"></div>`,
+      foot: `<button class="btn forest block" data-a="saveCpw">${L('保存', 'Save')}</button>` });
+  };
+  act.saveCpw = el => {
+    const a = document.getElementById('cpw1').value, b = document.getElementById('cpw2').value;
+    if (a.length < 6) return App.toast(L('密码至少 6 位', 'At least 6 characters'), 'err');
+    if (a !== b) return App.toast(L('两次密码不一致', 'Passwords do not match'), 'err');
+    el.disabled = true;
+    window.CaratCloud.changePassword(a).then(() => { C.tx(() => { C.S.users[App.me].pw = C.hashPw(a); }); document.getElementById('cpw').remove(); App.toast(L('密码已修改，下次用新密码登录', 'Password changed'), 'ok'); })
+      .catch(e => { el.disabled = false; App.toast(L('修改失败：', 'Failed: ') + e.message, 'err'); });
+  };
   act.logout = async () => { if (await confirmBox(L('确定退出登录？', 'Log out?'))) App.logout(); };
   act.sim10 = async () => { if (!(await confirmBox(L('将把你的最后活跃时间设为 11 天前并退出。重新打开时需要登录。', 'Sets your last activity to 11 days ago and logs out.')))) return; C.tx(() => { S().users[App.me].lastLoginAt = C.now() - 11 * C.DAY; }); App.me = null; location.reload(); };
   act.resetDemo = async () => { if (await confirmBox(L('重置后所有本机演示数据将恢复初始状态，确定吗？', 'Reset all local demo data?'), { danger: true, ok: L('重置', 'Reset') })) { C.reset(); localStorage.removeItem('carat_session'); sessionStorage.removeItem('carat_session'); location.hash = ''; location.reload(); } };
