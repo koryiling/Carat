@@ -745,3 +745,4 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 @keyframes dwRun { 0%, 12% { box-shadow: 0 0 0 3px rgba(255,215,120,.95), 0 0 18px rgba(255,200,80,.9); transform: translateY(-2px); } 13%, 100% { box-shadow: 0 3px 0 rgba(110,69,39,.18); transform: none; } }
 .dw-lock { padding: 3px 14px; border-radius: 14px; background: rgba(110,69,39,.12); color: #6E4527; }
 .dw-cd.lock { border-color: #9FD0F5; box-shadow: 0 0 0 4px rgba(159,208,245,.35), 0 0 18px rgba(159,208,245,.8); }
+.bo-svg { display: inline-grid; place-items: center; } .bo-svg svg, .bo-svg img { width: 100%; height: 100%; }

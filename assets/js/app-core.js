@@ -821,6 +821,8 @@
    * ===================================================================== */
   const SW = 'assets/gifts/sweet/';
   function fxLayer() { let l = document.getElementById('fx-global'); if (!l) { l = document.createElement('div'); l.id = 'fx-global'; document.body.appendChild(l); } if (!l.querySelector('.fx-x')) { const x = document.createElement('div'); x.className = 'fx-x'; x.innerHTML = `<button data-a="fxClose" aria-label="close">${icon('x')}</button><button class="fx-off" data-a="fxToggle">${L('关闭特效', 'Turn off effects')}</button>`; l.appendChild(x); } return l; }
+  // 礼物图：img: / asset: 前缀是图片路径；其他是内置图标
+  const artImg = (a, cls) => { a = a || ''; const src = a.startsWith('img:') ? a.slice(4) : a.startsWith('asset:') ? a.slice(6) : null; return src ? `<img class="${cls}" src="${src}" alt="">` : `<span class="${cls} bo-svg">${A.giftArt(a, 160)}</span>`; };
   function boxFx(draws, sender) {
     if (!fxOn()) { const top = draws.map(d => gift(d.prize)).sort((a, b) => b.price - a.price)[0]; if (top) toast((sender ? sender.nickname + ' ' : '') + L('开出 ', 'opened ') + T(top.name), 'ok'); return; }
     const layer = fxLayer(); const box = gift('g_box_sweet');
@@ -828,12 +830,12 @@
     const best = prizes.slice().sort((a, b) => b.g.price - a.g.price)[0];
     const who = id => (id === App.me ? L('自己', 'yourself') : user(id).nickname);
     const el = document.createElement('div'); el.className = 'box-open';
-    el.innerHTML = `<div class="bo-stage"><img class="bo-glow" src="${SW}fx_ring.png" alt=""><img class="bo-box" src="${box.art.slice(4)}" alt=""><img class="bo-spark" src="${SW}fx_sparkle.png" alt=""></div><div class="bo-tip">${L('正在开盒…', 'Opening…')}</div>`;
+    el.innerHTML = `<div class="bo-stage"><img class="bo-glow" src="${SW}fx_ring.png" alt="">${artImg(box.art, 'bo-box')}<img class="bo-spark" src="${SW}fx_sparkle.png" alt=""></div><div class="bo-tip">${L('正在开盒…', 'Opening…')}</div>`;
     layer.appendChild(el);
     setTimeout(() => {
       const agg = {}; prizes.forEach(p => { agg[p.g.id] = (agg[p.g.id] || 0) + 1; });
       el.classList.add('revealed');
-      el.innerHTML = `<div class="bo-reveal"><img class="bo-burst" src="${SW}fx_confetti.png" alt=""><img class="bo-prize" src="${best.g.art.slice(4)}" alt="">
+      el.innerHTML = `<div class="bo-reveal"><img class="bo-burst" src="${SW}fx_confetti.png" alt="">${artImg(best.g.art, 'bo-prize')}
         <b class="bo-name">${esc(T(best.g.name))}</b><span class="bo-val">${icon('diamond')} ${num(best.g.price)}</span>
         <div class="bo-to">${sender ? esc(sender.nickname) + ' ' : ''}${L('送给 ', 'To ')}${esc(who(best.to))}${prizes.length > 1 ? L(` 等 ${prizes.length} 份`, ` + ${prizes.length - 1} more`) : ''}</div>
         ${prizes.length > 1 ? `<div class="bo-list">${Object.keys(agg).map(k => `<span>${A.giftArt(gift(k).art, 30)}×${agg[k]}</span>`).join('')}</div>` : ''}
