@@ -53,19 +53,16 @@ const WIPE_ID = 'wipe-2026-11-27-fresh-start'; let wiped = false;
 function init() {
   if (!ready) ready = (async () => {
     await db()`create table if not exists carat_state (id int primary key, version bigint not null, data text not null, updated_at timestamptz not null default now())`;
-    await db()`alter table carat_state enable row level security`; // 只有服务器能读写，网页直接查不到
     await db()`create table if not exists carat_meta (key text primary key, at timestamptz not null default now())`;
     await db()`create table if not exists carat_img (id text primary key, mime text not null, data bytea not null, created_at timestamptz not null default now())`;
-    await db()`alter table carat_img enable row level security`;
     await db()`create table if not exists carat_seen (uid text primary key, room text, at timestamptz not null default now())`; // 每个人最后一次在线（心跳）
-    await db()`alter table carat_seen enable row level security`;
     // 童话奇遇记下注表：每一注一行（不碰整份数据，多人同时下注不用排队）
     await db()`create table if not exists dww_bets (id bigserial primary key, round bigint not null, uid text not null, char text not null, amount integer not null, test boolean not null default false, at timestamptz not null default now())`;
     await db()`create index if not exists dww_bets_round on dww_bets (round, uid)`;
-    await db()`alter table dww_bets enable row level security`;
-    await db()`alter table carat_meta enable row level security`;
     await db()`create table if not exists carat_events (seq bigserial primary key, ev text not null, at timestamptz not null default now())`;
-    await db()`alter table carat_events enable row level security`;
+    // 行级安全：只在还没开的表上开（ALTER TABLE 会锁整张表，每次冷启动都跑会把所有请求卡住）；最多等 2 秒，拿不到锁就下次再说
+    const noRls = await db()`select relname from pg_class where relname in ('carat_state', 'carat_meta', 'carat_img', 'carat_seen', 'dww_bets', 'carat_events') and relkind = 'r' and not relrowsecurity`;
+    for (const { relname } of noRls) { try { await db().begin(async t => { await t`set local lock_timeout = '2s'`; await t.unsafe('alter table ' + relname + ' enable row level security'); }); } catch (e) { console.error('rls', relname, e.message); } }
     const [cnt] = await db()`select count(*)::int as n from carat_events`; // 第一次：事件编号接着快照的版本号
     if (!cnt.n) { const [st] = await db()`select version from carat_state where id = 1`; if (st) await db()`select setval(pg_get_serial_sequence('carat_events', 'seq'), ${Math.max(1, +st.version)})`; }
     // 一次性全部清空（2026-11-27 应要求：删除所有账号与记录，重新开始）。只执行一次，执行过就记在 carat_meta
