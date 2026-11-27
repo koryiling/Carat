@@ -31,13 +31,13 @@ const ACT = {
   saveGift: 0, setGiftListed: 0, saveMallItem: 0, setMallListed: 0, setCodeActive: 0, createCode: 0, setUserStatus: 0,
   resetUserPw: 0, deleteUserPw: 0, reviewGuildApp: 0, guildRemoveMember: 0, privacyLog: 0, openBox: 0, dwwBet: 0, yyjBuy: 0,
   yyjUse: 0, yyjSynth: 0, digCarrot: 0, openCarrotChest: 0, buyGems: 0, joinTreasure: 0, slotSpin: 0, setGameOpen: 0,
-  saveTreasureItem: 0, setSim: 0, setGameConfig: 0, setGameStatus: 0, gameBagSend: 0, logMomentView: 0, logProfileVisit: 0, sweepExpired: 0,
+  saveTreasureItem: 0, setSim: 0, setGameConfig: 0, setGameStatus: 0, dwwBets: 0, gameBagSend: 0, logMomentView: 0, logProfileVisit: 0, sweepExpired: 0,
   enterRoom: 0, leaveRoom: 0, roomEnterMsg: 0, ackPopup: 0, readNotifs: 0, openDm: 0, adminPatch: 0, reverse: 0,
   roomSend: 1, roomSticker: 1, seatAction: 1, setRoomAdmin: 1, clearHeart: 1,
   processAutoExits: -1, dwwSync: -1, trSweep: -1
 };
 
-const GAME_FNS = new Set(['dwwBet', 'dwwSync', 'yyjBuy', 'yyjUse', 'yyjSynth', 'digCarrot', 'openCarrotChest', 'buyGems', 'joinTreasure', 'slotSpin', 'trSweep', 'openBox', 'sendGift']);
+const GAME_FNS = new Set(['dwwBet', 'dwwBets', 'dwwSync', 'yyjBuy', 'yyjUse', 'yyjSynth', 'digCarrot', 'openCarrotChest', 'buyGems', 'joinTreasure', 'slotSpin', 'trSweep', 'openBox', 'sendGift']);
 
 /* ---------- 数据库 ---------- */
 let sql = null;

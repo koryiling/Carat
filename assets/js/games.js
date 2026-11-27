@@ -94,7 +94,8 @@
   };
   act.dwwPick = el => { // 点一次 = 用当前面额下注一次
     const c = C.gameCfg().dww; const chip = c.chips.includes(ui.game.chip) ? ui.game.chip : c.chips[0];
-    if (C.dwwRound().phase !== 'bet') return toast(L('开奖中，请等下一轮', 'Drawing — wait for next round'));
+    const rd0 = C.dwwRound(); if (rd0.phase !== 'bet') return toast(L('开奖中，请等下一轮', 'Drawing — wait for next round'));
+    if (rd0.betEndsAt - C.now() < 1000) return toast(L('即将开奖，请等下一轮', 'About to draw — wait for next round'));
     const r = guard(() => C.dwwBet(App.me, el.dataset.id, chip, rid())); if (r) renderGame(); // 不用防连点：点几次下几次
     if (r) { const card = document.querySelector('.dw-card[data-id="' + el.dataset.id + '"]'); if (card) { const f = document.createElement('i'); f.className = 'dw-plus'; f.textContent = '+' + num(chip); card.appendChild(f); setTimeout(() => f.remove(), 700); } }
   };

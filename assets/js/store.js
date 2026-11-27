@@ -1390,6 +1390,14 @@
     else res = { type: 'single', win: [pickW(c.weights, r)] };
     res.cfgVer = G.cfg.ver; if (no < dwwRound().no || dwwRound().phase === 'draw') G.dww.results[no] = res; return res;
   }
+  // 连续点的多笔下注合并成一次（list = [[人物, 金额], …]），整批同时判断是否还在下注时间
+  function dwwBets(u, list, reqId) {
+    return tx(() => once(reqId, () => { gameOpen('dww', u); const G = ensureGames(), c = G.cfg.dww; const rd = dwwRound(); if (rd.phase !== 'bet') fail('DWW_CLOSED');
+      const items = (Array.isArray(list) ? list : []).slice(0, 300); if (!items.length) fail('BAD_QTY'); let bal = null;
+      items.forEach(([charId, amount]) => { if (!DWW_CHARS.some(x => x.id === charId)) fail('NOT_FOUND'); amount = +amount; if (!c.chips.includes(amount)) fail('BAD_QTY');
+        bal = pay(u, -amount, 'game_bet', { game: 'dww', round: rd.no, charId }); const bets = G.dww.bets[rd.no] = G.dww.bets[rd.no] || []; bets.push({ uid: u, charId, amount, at: now(), before: bal.before, test: gTest || undefined }); });
+      return { round: rd.no, n: items.length, bal: bal.after }; }));
+  }
   function dwwBet(u, charId, amount, reqId) {
     return tx(() => once(reqId, () => { gameOpen('dww', u); const G = ensureGames(), c = G.cfg.dww; const rd = dwwRound(); if (rd.phase !== 'bet') fail('DWW_CLOSED');
       if (!DWW_CHARS.some(x => x.id === charId)) fail('NOT_FOUND'); amount = +amount; if (!c.chips.includes(amount)) fail('BAD_QTY');
@@ -1746,7 +1754,7 @@
     saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
     heartOf, clearHeart, roomStep, setFanMedalName,
     CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
-    gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
+    gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwBets, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
     CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,
     adminTx, setUserStatus, resetUserPw, deleteUserPw, reviewGuildApp, guildRemoveMember, privacyLog,

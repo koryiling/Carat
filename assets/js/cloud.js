@@ -63,7 +63,15 @@
     'enterRoom', 'leaveRoom', 'roomEnterMsg', 'ackPopup', 'readNotifs', 'openDm', 'reverse', 'roomSend', 'roomSticker', 'seatAction', 'setRoomAdmin', 'clearHeart',
     'processAutoExits', 'dwwSync', 'trSweep'];
   const q = []; let pending = 0; let again = false;
-  function enqueue(job) { q.push(job); pending++; if (q.length === 1) next(); }
+  function enqueue(job) {
+    // 童话奇遇记：还没送出的下注合并成一笔（快速连点也只送一次，赶得上下注时间）
+    if (job.fn === 'dwwBet') {
+      const bet = [job.args[1], job.args[2]]; const last = q.length > 1 ? q[q.length - 1] : null;
+      if (last && last.fn === 'dwwBets' && !last.resolve) { last.args[1].push(bet); return; }
+      job = { fn: 'dwwBets', args: [job.args[0], [bet], 'qb' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7)], t: job.t };
+    }
+    q.push(job); pending++; if (q.length === 1) next();
+  }
   function next() {
     const job = q[0]; if (!job) return;
     const { resolve, reject } = job; delete job.resolve; delete job.reject;
