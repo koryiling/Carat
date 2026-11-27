@@ -93,7 +93,7 @@ console.log('送礼：送自己 / 一次送多人');
   ok('可以送给自己：扣 1000、自己入账 700，净 −300', ua() === 2700, ua());
   ok('送给自己：平台 +300', C.S.platform.coins - plat0 === 300);
   ok('送给自己计入财富等级（已确认）', C.S.users[a].giftSpent === 1000);
-  ok('送给自己计入 VIP 消费（已确认）', C.vipSpend(a) === 1000);
+  ok('VIP 只算自己充值的币币（收礼不算）', C.vipSpend(a) === 3000);
   const p1 = C.S.users[b1].coins, p2 = C.S.users[b2].coins, plat1 = C.S.platform.coins;
   const r = C.sendGift(a, [b1, b2], G500, 1, null, 'm_multi');
   ok('一次送 2 人：送礼者 −1000', ua() === 1700, ua());

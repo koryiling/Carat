@@ -666,3 +666,10 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 .dw-recent img { width: 30px; height: 30px; }
 .dw-sp, .dw-bet, .dw-res, .dw-mine { display: none; }
 @media (max-height: 640px) { .dw-title b { font-size: 17px; } .dw-title span { display: none; } .dw-cd { width: 48px; height: 48px; } .dw-cd b { font-size: 18px; } .dw-chips button { padding: 6px 0; } }
+
+/* 特效关闭按钮：只在有特效播放时出现 */
+.fx-x { display: none; position: absolute; top: max(12px, env(safe-area-inset-top)); right: 12px; z-index: 5; gap: 6px; align-items: center; pointer-events: auto; }
+#fx-global:has(> :not(.fx-x)) .fx-x { display: flex; }
+.fx-x button { pointer-events: auto; height: 36px; min-width: 36px; padding: 0 10px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; background: rgba(20,30,25,.55); color: #fff; font-size: 13px; font-weight: 800; backdrop-filter: blur(4px); border: 1px solid rgba(255,255,255,.35); }
+.fx-x button svg { width: 18px; height: 18px; }
+.icon-btn.fx-tg.off { opacity: .55; position: relative; } .icon-btn.fx-tg.off::after { content: ""; position: absolute; left: 22%; right: 22%; top: 50%; height: 2px; background: currentColor; transform: rotate(-45deg); }

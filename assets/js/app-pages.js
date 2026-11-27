@@ -751,9 +751,9 @@
     render() {
       const v = C.vipLevel(App.me); const sp = C.vipSpend(App.me); const c = S().config.vip; const next = c.tiers.find(t => t.threshold > sp); const u = meU();
       return `<div class="page vip-page">${back(L('VIP 会员', 'VIP'))}
-        <section class="vip-hero"><div class="crown">${icon('crown')}</div><h2>${v ? 'VIP ' + v : L('尚未成为 VIP', 'Not VIP yet')}</h2><p>${L(`近 ${c.periodDays} 天送礼消费 ${num(sp)} 币币`, `Gifts sent in last ${c.periodDays} days: ${num(sp)} coins`)}</p>
+        <section class="vip-hero"><div class="crown">${icon('crown')}</div><h2>${v ? 'VIP ' + v : L('尚未成为 VIP', 'Not VIP yet')}</h2><p>${L(`近 ${c.periodDays} 天充值 ${num(sp)} 币币`, `Topped up in last ${c.periodDays} days: ${num(sp)} coins`)}</p>
           ${next ? `<div class="progress light"><i style="width:${Math.min(100, Math.round(sp / next.threshold * 100))}%"></i></div><p class="small">${L(`距 VIP${next.lv} 还需 ${num(next.threshold - sp)} 币币`, `${num(next.threshold - sp)} coins to VIP${next.lv}`)}</p>` : `<p class="small">${L('已达到最高等级', 'Top tier reached')}</p>`}
-          <p class="tiny">${L('VIP 不可购买，按指定周期内达到门槛自动升级。', 'VIP cannot be bought — it upgrades automatically when you reach the threshold within the period.')}</p></section>
+          <p class="tiny">${L('只计算自己充值的币币（收礼得到的币币、赠币不算），近 30 天达到门槛自动升级。', 'Only coins you top up yourself count (gift earnings and bonuses do not). Upgrades automatically within the last 30 days.')}</p></section>
         
         <div class="vip-tiers">${c.tiers.map(t => `<div class="vt ${v >= t.lv ? 'on' : ''}"><div class="vt-crown">${icon('crown')}</div><b>VIP ${t.lv}</b><span class="tiny">${num(t.threshold)} ${L('币币 / 周期', 'coins / period')}</span></div>`).join('')}</div>
         <section class="card mt12"><b>${L('VIP 特权', 'Privileges')}</b><div class="perks">
@@ -905,6 +905,7 @@
           <div class="li"><span class="e-ic">${icon('globe')}</span><b class="grow">${L('语言 Language', 'Language 语言')}</b><div class="seg"><button class="${I.lang === 'zh' ? 'on' : ''}" data-a="setLang" data-l="zh">中文</button><button class="${I.lang === 'en' ? 'on' : ''}" data-a="setLang" data-l="en">English</button></div></div>
           <div class="li"><span class="e-ic">${icon('eyeOff')}</span><div class="grow"><b>${L('隐身（VIP）', 'Invisible (VIP)')}</b><div class="tiny muted">${v ? L('开启后显示为 Offline', 'Show as Offline') : L('VIP 专属', 'VIP only')}</div></div><label class="switch"><input type="checkbox" ${u.invisible ? 'checked' : ''} ${v ? '' : 'disabled'} data-change="toggleInvisible"><span></span></label></div>
           <div class="li" data-a="go" data-to="edit"><span class="e-ic">${icon('edit')}</span><b class="grow">${L('编辑资料', 'Edit profile')}</b>${icon('next')}</div>
+          <div class="li" data-a="fxToggle"><span class="e-ic">${icon('sparkle')}</span><div class="grow"><b>${L('礼物特效', 'Gift effects')}</b><div class="tiny muted">${L('关闭后不播放礼物动画和开盒特效（只影响自己的设备）', 'Hide gift animations and box effects on this device')}</div></div><span class="tag ${App.fxOn() ? 'green' : ''}">${App.fxOn() ? L('开', 'On') : L('关', 'Off')}</span></div>
           <div class="li"><span class="e-ic">${icon('key')}</span><div class="grow"><b>${L('密码', 'Password')}</b><div class="tiny muted">${L('忘记密码请联系平台 Admin 重设默认密码', 'Contact Admin to reset a forgotten password')}</div></div></div>
         </div>
         ${window.CaratCloud && window.CaratCloud.on ? `<button class="btn ghost block mt16" data-a="changePw">${icon('shield')} ${L('修改密码', 'Change password')}</button>` : ''}

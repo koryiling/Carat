@@ -384,7 +384,7 @@
           <div class="room-id"><span class="room-thumb">${A.cover(r.cover)}</span><div class="grow"><b class="ellipsis">${esc(T(r.name))}</b><span>ID: ${r.displayId}${g ? ' · ' + esc(I.lang === 'en' ? g.nameEn : g.name) : ''}</span></div></div>
           ${roomGiftBar(r)}
           <span class="room-online">${Math.max(1, Object.values(S().users).filter(x => x.online && x.roomId === r.id).length)} ${L('在线', 'online')}</span>
-          <button class="icon-btn light" data-a="shareRoom">${icon('share')}</button><button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
+          <button class="icon-btn light fx-tg ${fxOn() ? '' : 'off'}" data-a="fxToggle" title="${fxOn() ? L('关闭特效', 'Effects off') : L('开启特效', 'Effects on')}">${icon('sparkle')}</button><button class="icon-btn light" data-a="shareRoom">${icon('share')}</button><button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
         <div class="room-body">
           <section class="room-stage">
             <div class="room-notice">${icon('bell')} ${esc(T(r.notice))}</div>
@@ -588,7 +588,7 @@
   act.myRoomMedal = () => { closeAll(); go('roommedals'); };
   act.leaveRoom = () => { const r = roomOf(parse().arg); C.leaveRoom(App.me, r.id); ui.lastRoom = null; closeAll(); go('home'); };
 
-  function entryFx(eq) {
+  function entryFx(eq) { if (!fxOn()) return;
     const fx = document.getElementById('fx-layer'); if (!fx) return;
     const it = eq.vehicle || eq.entrance; const u = meU();
     fx.insertAdjacentHTML('beforeend', `<div class="entry-fx" style="--ec:${it.color}">${eq.vehicle ? A.giftArt(eq.vehicle.id === 'car_star' ? 'car' : 'car', 46) : '✦'}<span><b>${esc(u.nickname)}</b> ${eq.vehicle ? L('驾驶 ' + T(eq.vehicle.name) + ' 驾到', 'arrives in ' + T(eq.vehicle.name)) : L('闪亮登场', 'has arrived')}</span>${eq.entrance ? '<i class="petals">✿ ❀ ✿</i>' : ''}</div>`);
@@ -626,7 +626,12 @@
     const g = gift(x.giftId); if (!g) return; const fu = user(x.from); const who = x.tos.length > 1 ? L(x.tos.length + ' 人', x.tos.length + ' people') : (user(x.tos[0]) || {}).nickname || '';
     enqueueAnim(g, `${esc(fu ? fu.nickname : '')} → ${esc(who)} ×${x.qty}`);
   });
-  function enqueueAnim(g, info) { if (animQ.length >= 12) return; animQ.push({ g, info }); if (!animBusy) nextAnim(); }
+  /* 特效开关：每个人在自己的设备上决定；播放中可按 × 立刻关闭 */
+  const fxOn = () => { try { return localStorage.getItem('carat_fx') !== 'off'; } catch (e) { return true; } };
+  App.fxOn = fxOn;
+  act.fxToggle = () => { const on = !fxOn(); try { localStorage.setItem('carat_fx', on ? 'on' : 'off'); } catch (e) { /* ignore */ } if (!on) act.fxClose(); toast(on ? L('已开启礼物特效', 'Gift effects on') : L('已关闭礼物特效，可随时再打开', 'Gift effects off — turn back on any time'), 'ok'); render(); };
+  act.fxClose = () => { animQ.length = 0; const l = document.getElementById('fx-global'); if (l) [...l.children].forEach(c => { if (!c.classList.contains('fx-x')) c.remove(); }); };
+  function enqueueAnim(g, info) { if (!fxOn()) return; if (animQ.length >= 12) return; animQ.push({ g, info }); if (!animBusy) nextAnim(); }
   function nextAnim() {
     const it = animQ.shift(); if (!it) { animBusy = false; return; } animBusy = true;
     const g = it.g; const dur = ((g.anim && g.anim.dur) || 3) * 1000; const layer = fxLayer();
@@ -789,8 +794,9 @@
    * 盲盒「甜趣日常」：开盒动画 + 礼物特效（素材 assets/gifts/sweet/）
    * ===================================================================== */
   const SW = 'assets/gifts/sweet/';
-  function fxLayer() { let l = document.getElementById('fx-global'); if (!l) { l = document.createElement('div'); l.id = 'fx-global'; document.body.appendChild(l); } return l; }
+  function fxLayer() { let l = document.getElementById('fx-global'); if (!l) { l = document.createElement('div'); l.id = 'fx-global'; document.body.appendChild(l); } if (!l.querySelector('.fx-x')) { const x = document.createElement('div'); x.className = 'fx-x'; x.innerHTML = `<button data-a="fxClose" aria-label="close">${icon('x')}</button><button class="fx-off" data-a="fxToggle">${L('关闭特效', 'Turn off effects')}</button>`; l.appendChild(x); } return l; }
   function boxFx(draws, sender) {
+    if (!fxOn()) { const top = draws.map(d => gift(d.prize)).sort((a, b) => b.price - a.price)[0]; if (top) toast((sender ? sender.nickname + ' ' : '') + L('开出 ', 'opened ') + T(top.name), 'ok'); return; }
     const layer = fxLayer(); const box = gift('g_box_sweet');
     const prizes = draws.map(d => ({ to: d.to, g: gift(d.prize) }));
     const best = prizes.slice().sort((a, b) => b.g.price - a.g.price)[0];
@@ -814,18 +820,18 @@
       setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, best.g.fx === 'fairytale' ? 1600 : 3000);
     }, 1300);
   }
-  function coinRain() {
+  function coinRain() { if (!fxOn()) return;
     const l = fxLayer(); const w = document.createElement('div'); w.className = 'fx-rain';
     w.innerHTML = Array.from({ length: 30 }, () => `<img src="${SW}fx_coins.png" alt="" style="left:${Math.random() * 96}%;width:${34 + Math.random() * 30}px;animation-delay:${Math.random() * 1.2}s;animation-duration:${1.6 + Math.random()}s">`).join('');
     l.appendChild(w); setTimeout(() => w.remove(), 3800);
   }
-  function heartRise() {
+  function heartRise() { if (!fxOn()) return;
     const l = fxLayer(); const w = document.createElement('div'); w.className = 'fx-rise';
     w.innerHTML = Array.from({ length: 24 }, () => `<img src="${SW}fx_heart.png" alt="" style="left:${4 + Math.random() * 92}%;width:${26 + Math.random() * 38}px;animation-delay:${Math.random() * 1.4}s;animation-duration:${2.2 + Math.random() * 1.2}s">`).join('');
     l.appendChild(w); setTimeout(() => w.remove(), 4800);
   }
   /* 1314「甜蜜童话」：8 秒全屏（分镜：光环星光 → 云朵升起 → 马车轮廓发光 → 马车登场 → 爱心花瓣 → 彩虹满屏） */
-  function fairytale(toId) {
+  function fairytale(toId) { if (!fxOn()) return;
     const l = fxLayer(); const el = document.createElement('div'); el.className = 'fx-ft';
     const to = toId === App.me ? L('自己', 'themself') : user(toId).nickname;
     el.innerHTML = `<div class="ft-bg"></div>
