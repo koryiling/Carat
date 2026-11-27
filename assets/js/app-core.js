@@ -165,7 +165,7 @@
   document.addEventListener('compositionstart', () => { composing = true; }, true);
   document.addEventListener('compositionend', () => { composing = false; if (heldRender) { heldRender = false; schedule(); } }, true);
   document.addEventListener('focusout', () => { composing = false; setTimeout(() => { if (heldRender && !typing()) { heldRender = false; schedule(); } }, 0); }, true); // 离开输入框一定解除（安卓输入法有时不会结束输入状态）
-  function schedule() { if (raf) return; raf = setTimeout(() => { raf = 0; if (!App.me) return; if (typing()) { heldRender = true; return; } render(); }, 16); }
+  function schedule() { if (raf) return; const wait = typeof animBusy !== 'undefined' && animBusy ? 400 : 16; raf = setTimeout(() => { raf = 0; if (!App.me) return; if (typing()) { heldRender = true; return; } render(); }, wait); }
   App.schedule = schedule;
   function render(routeChanged) {
     const root = document.getElementById('app');
@@ -700,9 +700,12 @@
   App.fxOn = fxOn;
   act.fxToggle = () => { const on = !fxOn(); try { localStorage.setItem('carat_fx', on ? 'on' : 'off'); } catch (e) { /* ignore */ } if (!on) act.fxClose(); closeAll(); toast(on ? L('已开启礼物特效', 'Gift effects on') : L('已关闭礼物特效，可随时再打开', 'Gift effects off — turn back on any time'), 'ok'); render(); };
   act.fxClose = () => { animQ.length = 0; const l = document.getElementById('fx-global'); if (l) [...l.children].forEach(c => { if (!c.classList.contains('fx-x')) c.remove(); }); };
-  function enqueueAnim(g, info) { if (!fxOn()) return; if (animQ.length >= 12) return; animQ.push({ g, info }); if (!animBusy) nextAnim(); }
+  // 狂刷时不卡：最多排 6 个，超过的只累计「连击」数字，不再一个个排队播放
+  let combo = 0, comboEl = null;
+  function showCombo() { if (!combo) return; const l = fxLayer(); if (!comboEl || !comboEl.isConnected) { comboEl = document.createElement('div'); comboEl.className = 'fx-combo'; l.appendChild(comboEl); } comboEl.innerHTML = L('连击', 'Combo') + ' <b>×' + combo + '</b>'; comboEl.classList.remove('pop'); void comboEl.offsetWidth; comboEl.classList.add('pop'); }
+  function enqueueAnim(g, info) { if (!fxOn()) return; if (animQ.length >= 6) { combo++; showCombo(); return; } animQ.push({ g, info }); if (!animBusy) nextAnim(); }
   function nextAnim() {
-    const it = animQ.shift(); if (!it) { animBusy = false; return; } animBusy = true;
+    const it = animQ.shift(); if (!it) { animBusy = false; combo = 0; if (comboEl) { comboEl.remove(); comboEl = null; } return; } animBusy = true;
     const g = it.g; const dur = ((g.anim && g.anim.dur) || 3) * 1000; const layer = fxLayer();
     if (g.anim && g.anim.src) { // 正式动画资源（视频 / 动图）优先
       const el = document.createElement('div'); el.className = 'ganim full'; const vid = /^data:video|\.(webm|mp4)$/i.test(g.anim.src) || /^video/.test(g.anim.type || '');

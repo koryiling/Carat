@@ -765,3 +765,7 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 .lobby-rk .lr-wealth { background: linear-gradient(120deg, #E8B530, #C98B2E); } .lobby-rk .lr-charm { background: linear-gradient(120deg, #F27AA5, #C9558A); } .lobby-rk .lr-room { background: linear-gradient(120deg, #5FAE8A, #3D7F66); }
 .rk-room { flex: none; width: 40px; height: 40px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; } .rk-room svg { width: 100%; height: 100%; }
 .rk-n.top { color: #C98B2E; font-weight: 900; }
+/* 狂刷连击数字 */
+.fx-combo { position: absolute; right: 16px; top: 34%; z-index: 4; padding: 6px 14px; border-radius: 20px; background: linear-gradient(120deg, #FF7AA8, #E8B530); color: #fff; font-weight: 900; font-size: 16px; box-shadow: 0 4px 16px rgba(0,0,0,.25); pointer-events: none; }
+.fx-combo b { font-size: 22px; } .fx-combo.pop { animation: comboPop .35s ease; }
+@keyframes comboPop { 0% { transform: scale(1.5); } 100% { transform: scale(1); } }

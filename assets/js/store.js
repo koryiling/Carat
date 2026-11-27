@@ -701,13 +701,16 @@
   const canManageGuild = r => ['leader', 'vice', 'admin'].includes(r);
   function periodIndex(ts) { return Math.floor(ts / (S.config.guild.periodDays * DAY)); }
   function periodRange(idx) { const p = S.config.guild.periodDays * DAY; return [idx * p, (idx + 1) * p]; }
-  function memberFlow(userId, idx) {
+  // 公会流水：只算在「这个公会底下的房间」里的送礼；个人厅、别的公会的厅都不算
+  function memberFlow(userId, idx, gid) {
     const [a, b] = periodRange(idx); const cat = S.config.guild.flowBasis === 'sent' ? 'gift_send' : 'gift_recv';
-    return S.ledger.filter(e => e.userId === userId && e.cat === cat && e.at >= a && e.at < b).reduce((s, e) => s + (e.meta.value || Math.abs(e.amount)), 0);
+    if (gid === undefined) { const u = S.users[userId]; gid = u && u.guildId; } if (!gid) return 0;
+    const rooms = new Set(S.rooms.filter(r => r.guildId === gid).map(r => r.id)); if (!rooms.size) return 0;
+    return S.ledger.filter(e => e.userId === userId && e.cat === cat && e.at >= a && e.at < b && rooms.has((e.meta || {}).roomId)).reduce((s, e) => s + (e.meta.value || Math.abs(e.amount)), 0);
   }
   function guildFlow(gid, idx) {
     const g = S.guilds.find(x => x.id === gid); if (!g) return { total: 0, members: [] };
-    const members = g.members.map(m => ({ uid: m.uid, role: m.role, flow: memberFlow(m.uid, idx) })).sort((a, b) => b.flow - a.flow);
+    const members = g.members.map(m => ({ uid: m.uid, role: m.role, flow: memberFlow(m.uid, idx, gid) })).sort((a, b) => b.flow - a.flow);
     return { total: members.reduce((s, m) => s + m.flow, 0), members };
   }
   function guildRanking(idx) {
