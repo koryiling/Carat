@@ -636,3 +636,33 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 .dw-pic img { object-fit: contain; object-position: center bottom; filter: drop-shadow(0 2px 2px rgba(80,50,20,.18)); }
 .dw-recent img { object-fit: cover; object-position: 50% 8%; background: #FFF4DC; }
 .dw-selpic img { object-fit: cover; object-position: 50% 6%; }
+
+/* ===== 童话奇遇记 v2：贴合设备、点人物直接下注 ===== */
+.overlay:has(.g-dww) { padding: 0; align-items: center; justify-content: center; }
+.g-dww.game-modal { width: min(480px, 100vw); max-width: 480px; height: min(100dvh, 900px); max-height: 100dvh; margin: 0; border-radius: 0; display: flex; flex-direction: column; }
+@media (min-width: 520px) { .g-dww.game-modal { border-radius: 24px; overflow: hidden; height: min(96dvh, 900px); } }
+.g-dww .modal-b { flex: 1; min-height: 0; max-height: none; padding: 0; overflow: hidden; }
+.g-dww #gameBody { height: 100%; }
+.dw { height: 100%; display: flex; flex-direction: column; gap: 8px; padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom)); border-radius: 0; box-sizing: border-box; }
+.dw-top { flex: none; } .dw-stat { flex: none; margin: 0; }
+.dw-cd { width: 58px; height: 58px; } .dw-cd b { font-size: 22px; }
+.dw-msg { flex: none; min-height: 26px; display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 13px; font-weight: 700; color: #5C3A20; }
+.dw-msg .dw-hit { padding: 3px 16px; border-radius: 14px; background: linear-gradient(180deg, #FFE7A6, #F2C14E); box-shadow: 0 2px 0 #C9963A; animation: dwPop .5s ease; }
+.dw-grid { flex: 1; min-height: 0; grid-template-rows: 1fr 1fr; gap: 6px; }
+.dw-card { min-height: 0; padding: 5px 3px 5px; gap: 1px; overflow: hidden; cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; }
+.dw-card[aria-disabled="true"] { filter: saturate(.75); }
+.dw-pic { flex: 1; min-height: 0; width: 100%; aspect-ratio: auto; }
+.dw-mx { font-size: clamp(15px, 4.4vw, 20px); }
+.dw-amt.on { background: #FFF1C9; color: #8A4B10; }
+.dw-plus { position: absolute; left: 50%; top: 40%; transform: translate(-50%, 0); font-style: normal; font-weight: 900; font-size: 16px; color: #fff; -webkit-text-stroke: 1px #B5651D; pointer-events: none; animation: dwPlus .7s ease-out forwards; }
+@keyframes dwPlus { to { transform: translate(-50%, -36px); opacity: 0; } }
+.dw-chips { flex: none; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; border-radius: 18px; background: rgba(255,248,232,.96); border: 2.5px solid #E9D3A4; }
+.dw-chips button { display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 9px 0; font-size: 14px; }
+.dw-chips button svg { width: 13px; height: 13px; color: #9C7BE0; }
+.dw-foot { flex: none; display: flex; gap: 6px; align-items: stretch; }
+.dw-foot .dw-recent { flex: 1; min-width: 0; margin: 0; }
+.dw-rec { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border-radius: 16px; background: linear-gradient(180deg, #A8744A, #7A4F2E); color: #FFE9B8; border: 2px solid #E9C987; font-weight: 800; font-size: 12.5px; white-space: nowrap; }
+.dw-rec svg { width: 15px; height: 15px; }
+.dw-recent img { width: 30px; height: 30px; }
+.dw-sp, .dw-bet, .dw-res, .dw-mine { display: none; }
+@media (max-height: 640px) { .dw-title b { font-size: 17px; } .dw-title span { display: none; } .dw-cd { width: 48px; height: 48px; } .dw-cd b { font-size: 18px; } .dw-chips button { padding: 6px 0; } }

@@ -43,38 +43,38 @@
   }
   const fmtLeft = ms => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return d ? `${d}${L('天', 'd')} ${h}${L('时', 'h')}` : `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`; };
   const dwwImg = id => 'assets/games/dww/' + id + '.webp';
-  VIEW.dww = () => { // 版面参考设计稿：标题牌、倒数圆、4×2 人物卡、三个特殊结果、下注栏、最近结果
-    const G = C.ensureGames(), c = G.cfg.dww; const rd = C.dwwRound(); const me = user(App.me);
-    const chip = c.chips.includes(ui.game.chip) ? ui.game.chip : c.chips[0]; const sel = ui.game.sel;
+  VIEW.dww = () => { // 全屏贴合每台设备；选面额 → 点人物直接下注（点几次下几次）
+    const G = C.ensureGames(), c = G.cfg.dww; const rd = C.dwwRound();
+    const chip = c.chips.includes(ui.game.chip) ? ui.game.chip : c.chips[0];
     const mine = (G.dww.bets[rd.no] || []).filter(b => b.uid === App.me); const myOn = id => mine.filter(b => b.charId === id).reduce((s, b) => s + b.amount, 0);
     const res = rd.phase === 'draw' ? (G.dww.results[rd.no] || null) : null; const win = id => !!(res && res.win.includes(id));
     const left = Math.max(0, Math.ceil(((rd.phase === 'bet' ? rd.betEndsAt : rd.endsAt) - C.now()) / 1000));
     const sp = { forest: L('森林奇遇', 'Forest Wonder'), dream: L('梦幻奇遇', 'Dream Wonder'), all: L('童话盛典', 'Fairy Tale Gala') };
-    const recent = Object.keys(G.dww.results).map(Number).filter(n => n < rd.no || (n === rd.no && rd.phase === 'draw')).sort((a, b) => b - a).slice(0, 8).map(n => G.dww.results[n]);
-    const card = ch => `<button class="dw-card s-${ch.series} ${sel === ch.id ? 'sel' : ''} ${win(ch.id) ? 'win' : ''}" data-a="dwwPick" data-id="${ch.id}">
-        <span class="dw-pic"><img src="${dwwImg(ch.id)}" alt=""></span><span class="dw-nm">${esc(T(ch.name))}</span><b class="dw-mx">${ch.mult}×</b>
-        <span class="dw-amt">${icon('diamond')}<i>${myOn(ch.id) ? num(myOn(ch.id)) : '-'}</i></span></button>`;
-    const selCh = sel && C.DWW_CHARS.find(x => x.id === sel);
-    return `<div class="dw">
+    const recent = Object.keys(G.dww.results).map(Number).filter(n => n < rd.no || (n === rd.no && rd.phase === 'draw')).sort((a, b) => b - a).slice(0, 10).map(n => G.dww.results[n]);
+    const total = mine.reduce((s, b) => s + b.amount, 0);
+    const card = ch => `<button class="dw-card s-${ch.series} ${win(ch.id) ? 'win' : ''}" data-a="dwwPick" data-id="${ch.id}" ${rd.phase !== 'bet' ? 'aria-disabled="true"' : ''}>
+        <span class="dw-pic"><img src="${dwwImg(ch.id)}" alt="" draggable="false"></span><span class="dw-nm">${esc(T(ch.name))}</span><b class="dw-mx">${ch.mult}×</b>
+        <span class="dw-amt ${myOn(ch.id) ? 'on' : ''}">${icon('diamond')}<i>${myOn(ch.id) ? num(myOn(ch.id)) : '-'}</i></span></button>`;
+    return `<div class="dw ${rd.phase}">
       <div class="dw-top"><button class="dw-ic" data-a="dwwBoard" title="${L('今日榜', 'Today')}">${icon('crown')}</button>
         <div class="dw-title"><b>${L('童话奇遇记', 'Fairy Tale Adventure')}</b><span>Fairy Tale Adventure</span></div>
-        <div class="dw-tr"><button class="dw-ic" data-a="gRecords" title="${L('记录', 'Records')}">${icon('list')}</button><button class="dw-ic" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="dw-ic" data-a="closeModal">${icon('x')}</button></div></div>
+        <div class="dw-tr"><button class="dw-ic" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="dw-ic" data-a="closeModal">${icon('x')}</button></div></div>
       <div class="dw-stat"><span class="dw-bal">${icon('diamond')}<b>${num(gBal('dww'))}</b>${gLive('dww') ? `<button data-a="dwwTopup" title="${L('充值', 'Top up')}">+</button>` : testTag()}</span>
         <div class="dw-cd ${rd.phase}"><b id="dwwCd">${left}</b><i>${rd.phase === 'bet' ? 'S' : L('开奖', 'DRAW')}</i></div>
         <span class="dw-round">${L('第 ' + num(rd.no) + ' 轮', 'Round ' + num(rd.no))}</span></div>
-      ${rd.phase === 'draw' ? `<div class="dw-res">${res ? (res.type !== 'single' ? `<b>${sp[res.type]}！</b>` : `<b>${esc(T(C.DWW_CHARS.find(x => x.id === res.win[0]).name))}</b>`) : `<b>${L('开奖中…', 'Drawing…')}</b>`}</div>` : ''}
+      <div class="dw-msg">${rd.phase === 'draw' ? (res ? `<b class="dw-hit">${res.type !== 'single' ? sp[res.type] + '！' : esc(T(C.DWW_CHARS.find(x => x.id === res.win[0]).name))}</b>` : `<b>${L('开奖中…', 'Drawing…')}</b>`) : total ? `${L('本轮已下注', 'Bet this round')} <b>${num(total)}</b>` : L('选好面额，点人物就下注', 'Pick an amount, tap a character to bet')}</div>
       <div class="dw-grid">${C.DWW_CHARS.map(card).join('')}</div>
-      <div class="dw-sp">${['forest', 'dream', 'all'].map(k => `<span class="dw-spi k-${k} ${res && res.type === k ? 'win' : ''}"><b>${sp[k]}</b><i>${k === 'forest' ? L('森林系列全中', 'All Forest win') : k === 'dream' ? L('梦幻系列全中', 'All Dream win') : L('8 位全中', 'All 8 win')}</i></span>`).join('')}</div>
-      <div class="dw-bet"><span class="dw-selpic">${selCh ? `<img src="${dwwImg(selCh.id)}" alt="">` : `<i>${L('选人物', 'Pick')}</i>`}</span>
-        <div class="dw-chips">${c.chips.map(v => `<button class="${chip === v ? 'on' : ''}" data-a="gChip" data-v="${v}">${num(v)}</button>`).join('')}</div>
-        <div class="dw-join"><span>${L('参与金额', 'Stake')}</span><b>${icon('diamond')} ${num(chip)}</b></div>
-        <button class="dw-go" data-a="dwwConfirm" ${rd.phase !== 'bet' || !sel ? 'disabled' : ''}>${rd.phase !== 'bet' ? L('开奖中，下一轮再下注', 'Drawing — next round') : sel ? L('确认下注', 'Place bet') : L('先点选一个人物', 'Pick a character first')}</button></div>
-      <div class="dw-recent"><span>${L('最近结果：', 'Recent:')}</span>${recent.length ? recent.map(r => r.type === 'single' ? `<img src="${dwwImg(r.win[0])}" alt="">` : `<em class="k-${r.type}">${sp[r.type]}</em>`).join('') : `<i class="tiny muted">${L('还没有结果', 'No results yet')}</i>`}</div>
-      ${mine.length ? `<div class="dw-mine">${L('本轮已下注', 'My bets this round')} <b>${num(mine.reduce((s, b) => s + b.amount, 0))}</b></div>` : ''}
+      <div class="dw-chips">${c.chips.map(v => `<button class="${chip === v ? 'on' : ''}" data-a="gChip" data-v="${v}">${icon('diamond')}${num(v)}</button>`).join('')}</div>
+      <div class="dw-foot"><div class="dw-recent"><span>${L('最近', 'Recent')}</span>${recent.length ? recent.map(r => r.type === 'single' ? `<img src="${dwwImg(r.win[0])}" alt="">` : `<em class="k-${r.type}">${sp[r.type]}</em>`).join('') : `<i class="tiny muted">${L('还没有结果', 'No results yet')}</i>`}</div>
+        <button class="dw-rec" data-a="gRecords">${icon('list')}${L('我的记录', 'My records')}</button></div>
     </div>`;
   };
-  act.dwwPick = el => { ui.game.sel = el.dataset.id; renderGame(); };
-  act.dwwConfirm = () => { const c = C.gameCfg().dww; const chip = c.chips.includes(ui.game.chip) ? ui.game.chip : c.chips[0]; if (!ui.game.sel) return; run(() => C.dwwBet(App.me, ui.game.sel, chip, rid())); };
+  act.dwwPick = el => { // 点一次 = 用当前面额下注一次
+    const c = C.gameCfg().dww; const chip = c.chips.includes(ui.game.chip) ? ui.game.chip : c.chips[0];
+    if (C.dwwRound().phase !== 'bet') return toast(L('开奖中，请等下一轮', 'Drawing — wait for next round'));
+    const r = guard(() => C.dwwBet(App.me, el.dataset.id, chip, rid())); if (r) renderGame(); // 不用防连点：点几次下几次
+    if (r) { const card = document.querySelector('.dw-card[data-id="' + el.dataset.id + '"]'); if (card) { const f = document.createElement('i'); f.className = 'dw-plus'; f.textContent = '+' + num(chip); card.appendChild(f); setTimeout(() => f.remove(), 700); } }
+  };
   act.dwwTopup = () => { closeAll(); App.go('wallet'); };
   act.gChip = el => { ui.game.chip = +el.dataset.v; renderGame(); };
   act.dwwBet = el => { const c = C.gameCfg().dww; run(() => C.dwwBet(App.me, el.dataset.id, ui.game.chip || c.chips[0], rid())); };
@@ -161,7 +161,7 @@
 
   /* ---------- 规则 / 记录 ---------- */
   const RULES = {
-    dww: () => L('使用真实币币。全服同一回合：30 秒下注，5 秒开奖，自动进入下一回合。开奖由服务器决定，任何人都无法预知。开奖结果为 8 个人物之一；特殊结果「森林奇遇」「梦幻奇遇」「童话盛典」可能同时开出多个人物。奖励 = 下注 × 倍数（含本金）。单次奖励 ≥ 5,000 触发全服横幅。普通人物概率与下注档位为测试参数，待确认。', 'Server-wide rounds: 30s betting + 5s draw. One of 8 characters wins; special results may award several. Reward = bet × multiplier (includes stake). Rewards ≥ 5,000 trigger a server banner. Probabilities and chips are test parameters (pending).'),
+    dww: () => L('使用真实币币。全服同一回合：30 秒下注，5 秒开奖，自动进入下一回合。开奖由服务器决定，任何人都无法预知。先选面额，再点人物就会下注，点几次下几次。开奖结果为 8 个人物之一；另有特殊结果：「森林奇遇」森林系列 4 位全中、「梦幻奇遇」梦幻系列 4 位全中、「童话盛典」8 位全中。奖励 = 下注 × 倍数（含本金）。单次奖励 ≥ 5,000 触发全服横幅。普通人物概率与下注档位为测试参数，待确认。', 'Server-wide rounds: 30s betting + 5s draw. One of 8 characters wins; special results may award several. Reward = bet × multiplier (includes stake). Rewards ≥ 5,000 trigger a server banner. Probabilities and chips are test parameters (pending).'),
     yyj: () => L('星星 200 / 月亮 500 测试币币，购买与使用分开，库存保留。使用后从对应奖池获得礼物，进入游戏背包并记录来源。心愿合成只能使用星月奇遇获得的礼物；成功或失败材料均消耗；显示的成功率即实际概率（测试公式，待确认）。单个礼物价值 ≥ 5,000 触发全服横幅。全服大奖规则待确认。', 'Stars 200 / Moons 500 test coins; buy and use are separate. Prizes go to the game backpack with their source. Only Star & Moon prizes can be synthesized; materials are consumed either way; the shown chance is the real chance (test formula, pending). Single prizes ≥ 5,000 trigger a server banner. Jackpot rules pending.'),
     carrot: () => L('每次 100 测试币币，支持 1 / 10 / 100 次，无折扣；每次必得萝卜奖励（币币），不保证回本。丰收值满 100% 获得克兔藏宝箱；每天 00:00（马来西亚时间）所有玩家丰收值减 10 个百分点，最低 0%。黄金萝卜田每天 00:00、06:00、12:00、18:00 开放 10 分钟。奖励、概率、丰收增长、宝箱与超级大丰收均为测试参数，待确认。单次奖励 ≥ 5,000 触发全服横幅。', '100 test coins per dig (×1/×10/×100, no discount). Every dig yields a coin reward; no guaranteed profit. 100% harvest = a Ketu chest; harvest drops 10 points daily at 00:00 MYT (min 0%). Golden Field opens 00:00, 06:00, 12:00, 18:00 for 10 min. Rewards and odds are test parameters (pending). Rewards ≥ 5,000 trigger a server banner.'),
     treasure: () => L(`100 测试币币 = 1 颗克拉宝石。每款礼物的每轮所需总量 = 礼物价值 × 105%，向上取整至 100 币币（例：5,200 → 55 颗）。达到 100% 后按个人投入占比随机抽出唯一得主，投入少也有机会；不人为指定、不暗中调整。未到期自动开启下一轮。活动到期未完成的回合直接取消、不开奖、已投入宝石不退还（仅测试环境，正式启用前需合规审核）。得主投入占比 ≤ 5% 时显示为幸运夺宝（只影响通报文案）。`, `100 test coins = 1 Carat Gem. Each round needs gift value × 105%, rounded up to 100 coins (e.g. 5,200 → 55 gems). At 100% one winner is drawn in proportion to their share — small entries can win; no manual picks or hidden adjustments. A new round opens automatically until expiry. Rounds unfinished at expiry are cancelled with no draw and no refund (test only; needs compliance review before launch). Winners with ≤ 5% share are shown as lucky wins (announcement wording only).`),
