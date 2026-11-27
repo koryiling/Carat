@@ -104,3 +104,6 @@ body { background: #F4F3E6; }
   .ca-msg { max-width: 92%; } .a-userapp span { display: none; }
   .perm-grid { grid-template-columns: 1fr 1fr; }
 }
+/* 开关在表格里正确显示 */
+.switch { display: inline-block; vertical-align: middle; }
+.switch + .tiny { margin-left: 6px; vertical-align: middle; }
