@@ -358,6 +358,9 @@ console.log('\n[五大游戏：测试币币环境]');
   ok('丰收值满 100% → 获得藏宝箱并进入下一轮', C.S.games.carrot.chests[u] === 1 && C.harvestOf(u).pct < 100);
   C.openCarrotChest(u, 'g5ch1'); ok('藏宝箱开启后币币到账、记录保存', C.S.games.carrot.chests[u] === 0 && C.S.games.records.slice(-1)[0].kind === 'chest');
   const midnight = Date.UTC(2026, 5, 1, 16, 5); ok('黄金萝卜田 MYT 00:00–00:10 开放', C.goldenState(midnight).on === true && C.goldenState(midnight + 6 * 60000).on === false);
+  const gs0 = C.goldenState(); ok('黄金萝卜田未开放时：选黄金模式不能挖', gs0.on || throws(() => C.digCarrot(u, 1, 'g5cg1', 'gold'), 'GOLDEN_CLOSED') === true);
+  C.setRng(() => 0.5); const dn = C.digCarrot(u, 1, 'g5cn1', 'normal'); ok('普通萝卜田全天可挖（不用黄金倍率）', dn.golden === false && dn.cost === 100);
+  ok('超级大丰收：预留但不启用', C.gameCfg().carrot.superHarvest.enabled === false);
   // 童话奇遇记
   const rd = C.dwwRound(); ok('DWW 回合 41 秒（30 下注 + 5 结算 + 6 开奖）', rd.endsAt - rd.startAt === 41000 && rd.betEndsAt - rd.startAt === 30000 && rd.revealAt - rd.startAt === 35000);
   C.tx(() => { C.S.meta.timeOffset += (rd.startAt + 1000 - C.now()); });

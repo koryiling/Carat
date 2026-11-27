@@ -28,7 +28,7 @@
   const gLive = k => C.gameLive(k); const gBal = k => gLive(k) ? ((user(App.me) || {}).coins || 0) : C.simBal(App.me); // 开放用真币币，未开放（测试）用测试币币
   function head(k) { return `<div class="g-head">${ph('assets/games/' + k + '/logo.webp', gname(k), GAMES.find(x => x[0] === k)[3], 'logo sm')}<b class="grow">${gname(k)} ${gLive(k) ? '' : testTag()}</b><span class="g-bal">${icon('diamond')}<b>${num(gBal(k))}</b></span>
     <button class="icon-btn" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="icon-btn" data-a="gRecords" title="${L('记录', 'Records')}">${icon('list')}</button><button class="icon-btn" data-a="closeModal">${icon('x')}</button></div>`; }
-  function renderGame() { const b = document.getElementById('gameBody'); if (!b || !ui.game) return; const k = ui.game.k; b.innerHTML = k === 'dww' ? VIEW.dww() : head(k) + `<div class="g-main">${VIEW[k]()}</div>`; }
+  function renderGame() { const b = document.getElementById('gameBody'); if (!b || !ui.game) return; const k = ui.game.k; b.innerHTML = k === 'dww' || k === 'carrot' ? VIEW[k]() : head(k) + `<div class="g-main">${VIEW[k]()}</div>`; }
   App.renderGame = renderGame;
   const run = fn => { const r = once(fn); if (r && !r.duplicate) renderGame(); return r; };
   const VIEW = {};
@@ -56,7 +56,7 @@
       if (key !== lastKey) { const first = rd.no !== lastRound || rd.phase !== lastPhase; lastKey = key; lastRound = rd.no; lastPhase = rd.phase; if (first) C.tx(() => C.dwwSync()); renderGame(); }
       else { const el = document.getElementById('dwwCd'); if (el) el.textContent = Math.max(0, Math.ceil(((rd.phase === 'bet' ? rd.betEndsAt : rd.phase === 'lock' ? rd.revealAt : rd.endsAt) - C.now()) / 1000)); }
     }
-    else { const el = document.querySelector('[data-cd]'); if (el) { const t = +el.dataset.cd; el.textContent = fmtLeft(t - C.now()); } }
+    else { if (k === 'carrot') { const on = C.goldenState().on; if (ui.game.goldOn !== on) { ui.game.goldOn = on; return renderGame(); } } const el = document.querySelector('[data-cd]'); if (el) { const t = +el.dataset.cd; el.textContent = k === 'carrot' ? hms(t - C.now()) : fmtLeft(t - C.now()); } }
   }
   const fmtLeft = ms => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return d ? `${d}${L('天', 'd')} ${h}${L('时', 'h')}` : `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`; };
   const dwwImg = id => 'assets/games/dww/' + id + '.webp';
@@ -169,19 +169,78 @@
   act.yyjSynth = () => srv('yyjSynth', [App.me, ui.game.target, ui.game.mats, rid()], r => { ui.game.last = r; ui.game.mats = {}; renderGame(); });
 
   /* ---------- 03 克兔挖萝卜 ---------- */
-  const carrotIc = (id, cls) => { const ct = C.CARROTS.find(x => x.id === id); return ph('assets/games/carrot/' + id + '.webp', T(ct.name).replace(/萝卜$|Carrot$/, ''), ct.color, cls || 'xs'); };
+  /* ===================== 克兔挖萝卜（Carrot Adventure） ===================== */
+  const CA = 'assets/games/carrot/';
+  const CFILE = { c_normal: 'carrot_normal', c_jade: 'carrot_jade', c_emerald: 'carrot_emerald', c_sakura: 'carrot_sakura', c_star: 'carrot_star', c_amethyst: 'carrot_amethyst', c_gold: 'carrot_gold', c_diamond: 'carrot_diamond', c_rainbow: 'carrot_rainbow' };
+  const carrotImg = id => CA + 'carrots/' + (CFILE[id] || 'carrot_normal') + '.png';
+  const carrotIc = (id, cls) => `<img class="${cls || 'ca-ic'}" src="${carrotImg(id)}" alt="">`;
+  const RARE = ['c_gold', 'c_diamond', 'c_rainbow'];
+  const RABBIT = { idle: 'rabbit_idle', ready: 'rabbit_ready', dig: 'rabbit_dig', pull: 'rabbit_pull', happy: 'rabbit_happy', jump: 'rabbit_jump' };
+  const hms = ms => { ms = Math.max(0, ms); const s = Math.floor(ms / 1000); return String(Math.floor(s / 3600)).padStart(2, '0') + ':' + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
   VIEW.carrot = () => {
-    const G = C.ensureGames(), c = G.cfg.carrot; const h = C.harvestOf(App.me); const chests = G.carrot.chests[App.me] || 0; const gs = C.goldenState(); const last = ui.game.last;
-    return `<div class="crt-top"><div class="grow"><span class="tiny">${L('丰收值', 'Harvest')}</span><div class="progress crt-h"><i style="width:${Math.min(100, h.pct)}%"></i></div><span class="tiny">${Math.floor(h.pct)}%</span></div>
-        <button class="btn sm soft" data-a="crtChest" ${chests ? '' : 'disabled'}>${ph('assets/games/carrot/chest.webp', '箱', '#C9A24B', 'xs')} ${L('藏宝箱', 'Chest')} ×${chests}</button></div>
-      <div class="crt-gold ${gs.on ? 'on' : ''}">${gs.on ? L('黄金萝卜田开放中，剩余', 'Golden Field open · ends in') : L('距离黄金萝卜田开放', 'Golden Field opens in')} <b data-cd="${gs.on ? gs.endsAt : gs.nextAt}">${fmtLeft((gs.on ? gs.endsAt : gs.nextAt) - C.now())}</b></div>
-      <div class="crt-field ${gs.on ? 'gold' : ''}">${ph('assets/games/carrot/' + (gs.on ? 'field_gold' : 'field') + '.webp', '', gs.on ? '#E8B530' : '#9EDB76', 'bg')}${ph('assets/games/carrot/farmer.webp', L('克兔农夫', 'Farmer Ketu'), '#F4EFE2', 'farmer')}</div>
-      <div class="g-chips">${[1, 10, 100].map(n => `<button class="btn" data-a="crtDig" data-n="${n}">${L(`挖 ${n} 次`, `Dig ×${n}`)} · ${num(c.prices[n])}</button>`).join('')}</div>
-      ${last && last.game === 'carrot' ? `<div class="g-res">${last.kind === 'chest' ? `${L('藏宝箱', 'Chest')} ${coin(last.reward)}` : `${Object.keys(last.gifts).map(id => `<span class="g-prize sm">${carrotIc(id)}<i>×${last.gifts[id]}</i></span>`).join('')}<div class="g-sum">${L('获得', 'Won')} ${coin(last.reward)} · ${L('盈亏', 'Net')} <b class="${last.reward - last.cost >= 0 ? 'amt-pos' : 'amt-neg'}">${last.reward - last.cost >= 0 ? '+' : ''}${num(last.reward - last.cost)}</b>${last.chests ? ` · ${L('获得藏宝箱', 'Chest')} ×${last.chests}` : ''}${last.supers ? ` · ${L('超级大丰收', 'Super Harvest')}！` : ''}</div>`}</div>` : ''}
-      <div class="crt-kinds">${C.CARROTS.map(x => `<span>${carrotIc(x.id)}<i class="tiny">${esc(T(x.name))}</i></span>`).join('')}</div>`;
+    const G = C.ensureGames(), c = G.cfg.carrot; const h = C.harvestOf(App.me); const chests = G.carrot.chests[App.me] || 0; const gs = C.goldenState();
+    const mode = ui.game.mode || (gs.on ? 'gold' : 'normal'); ui.game.mode = mode; const gold = mode === 'gold'; const canDig = !gold || gs.on;
+    const st = ui.game.rabbit || 'idle'; const recent = G.records.filter(r => r.uid === App.me && r.game === 'carrot' && r.kind === 'dig').slice(-12).reverse();
+    const recentIds = []; recent.forEach(r => Object.keys(r.gifts || {}).sort((a, b) => (c.rewards[b] || 0) - (c.rewards[a] || 0)).forEach(k => { if (recentIds.length < 9) recentIds.push(k); }));
+    const pop = ui.game.pop;
+    return `<div class="ca ${gold ? 'gold' : ''}">
+      <div class="ca-top"><span></span><img class="ca-logo" src="${CA}logos/carrot_logo_cn.png" alt="${L('克兔挖萝卜', 'Carrot Adventure')}"><div class="ca-tr"><button class="ca-ic-btn" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="ca-ic-btn" data-a="closeModal">${icon('x')}</button></div></div>
+      ${I.lang === 'en' ? '<div class="ca-en">Carrot Adventure</div>' : ''}
+      <div class="ca-stat"><span class="ca-pill">${icon('diamond')}<b>${num(gBal('carrot'))}</b>${gLive('carrot') ? '<button data-a="dwwTopup">+</button>' : testTag()}</span>
+        <span class="ca-pill ca-cd">${icon('clock')}${gs.on ? L('黄金田剩余', 'Golden ends in') : L('黄金田倒计时', 'Golden in')} <b data-cd="${gs.on ? gs.endsAt : gs.nextAt}">${hms((gs.on ? gs.endsAt : gs.nextAt) - C.now())}</b></span></div>
+      <div class="ca-modes"><button class="${!gold ? 'on' : ''}" data-a="caMode" data-m="normal"><img src="${CA}props/icon_carrot.png" alt="">${L('普通萝卜田', 'Carrot Field')}</button>
+        <button class="g ${gold ? 'on' : ''}" data-a="caMode" data-m="gold"><img src="${CA}props/icon_gold_carrot.png" alt="">${L('黄金萝卜田', 'Golden Field')}${gs.on ? '<i class="ca-dot"></i>' : ''}</button></div>
+      <div class="ca-scene ${gold ? 'gold' : ''}">
+        <div class="ca-sky"></div><div class="ca-hills"></div><div class="ca-soil"></div>
+        ${[[8, 72], [24, 80], [40, 74], [60, 82], [78, 76], [90, 84]].map(([x, y], i) => `<img class="ca-plant" style="left:${x}%;top:${y}%;--d:${i * .3}s" src="${CA}props/${gold ? 'icon_gold_carrot' : 'icon_carrot'}.png" alt="">`).join('')}
+        <img class="ca-bf" src="${CA}props/deco_butterfly.png" alt=""><img class="ca-bf b2" src="${CA}props/deco_butterfly.png" alt="">
+        <img class="ca-daisy" src="${CA}props/deco_daisy.png" alt=""><img class="ca-daisy d2" src="${CA}props/deco_daisy.png" alt=""><img class="ca-leaf" src="${CA}props/deco_leaf.png" alt="">
+        <img class="ca-basket" src="${CA}props/basket.png" alt="">
+        <img class="ca-rabbit ${st}" src="${CA}characters/${RABBIT[st] || RABBIT.idle}.png" alt="">
+        ${st === 'dig' ? '<span class="ca-dirt"><i></i><i></i><i></i><i></i><i></i></span>' : ''}
+        ${pop ? `<div class="ca-pop ${RARE.includes(pop.id) ? 'rare' : ''}">${carrotIc(pop.id, 'ca-pop-img')}<b>${esc(T(C.CARROTS.find(x => x.id === pop.id).name))}</b><span>+${num(pop.v)} ${L('币币', 'coins')}</span></div>` : ''}
+        ${gold && !gs.on ? `<div class="ca-closed">${icon('clock')} ${L('黄金萝卜田每天 00:00 / 06:00 / 12:00 / 18:00 开放 10 分钟', 'Opens daily at 00:00, 06:00, 12:00, 18:00 for 10 min')}</div>` : ''}
+      </div>
+      <div class="ca-price">${icon('diamond')} ${L('每次挖掘', 'Per dig')} <b>${num(c.prices[1])}</b> ${L('币币', 'coins')}</div>
+      <div class="ca-harvest"><img class="ca-hic" src="${CA}props/icon_carrot.png" alt=""><div class="grow"><b>${L('丰收值', 'Harvest')} ${Math.floor(h.pct)}%</b><div class="ca-bar"><i style="width:${Math.min(100, h.pct)}%"></i></div></div>
+        <button class="ca-chest ${chests ? 'has' : ''}" data-a="crtChest" ${chests ? '' : 'disabled'} title="${L('克兔藏宝箱', 'Chest')}"><img src="${CA}props/${ui.game.chestOpen ? 'chest_open' : 'chest_closed'}.png" alt="">${chests ? `<em>×${chests}</em>` : ''}</button></div>
+      <div class="ca-btns">${[1, 10, 100].map(n => `<button class="ca-dig" data-a="crtDig" data-n="${n}" ${canDig && !ui.game.busy ? '' : 'disabled'} style="--btn:url('${CA}buttons/${gold ? 'btn_gold' : 'btn_green'}.png')"><b>${L('挖 ' + n + ' 次', 'Dig ×' + n)}</b><span>${icon('diamond')}${num(c.prices[n])}</span></button>`).join('')}</div>
+      <div class="ca-foot"><div class="ca-recent"><span>${L('最近挖掘结果', 'Recent')}</span>${recentIds.length ? recentIds.map(id => carrotIc(id)).join('') : `<i class="tiny muted">${L('还没有结果', 'No results yet')}</i>`}</div><button class="ca-rec" data-a="gRecords">${icon('list')}${L('我的记录', 'My records')}</button></div>
+    </div>`;
   };
-  act.crtDig = el => srv('digCarrot', [App.me, +el.dataset.n, rid()], r => { ui.game.last = r; renderGame(); });
-  act.crtChest = () => srv('openCarrotChest', [App.me, rid()], r => { ui.game.last = r; renderGame(); });
+  act.caMode = el => { ui.game.mode = el.dataset.m; ui.game.pop = null; renderGame(); };
+  // 挖掘：服务器决定结果 → 克兔动作 → 显示萝卜 / 批量结果
+  act.crtDig = el => {
+    if (ui.game.busy) return; const n = +el.dataset.n; const mode = ui.game.mode || 'normal';
+    const c = C.gameCfg().carrot; if (gBal('carrot') < c.prices[n]) return toast(I.errMsg({ code: gLive('carrot') ? 'INSUFFICIENT_COINS' : 'SIM_INSUFFICIENT' }), 'err');
+    ui.game.pop = null; ui.game.rabbit = 'ready'; renderGame(); const t0 = Date.now();
+    setTimeout(() => { if (ui.game && ui.game.rabbit === 'ready') { ui.game.rabbit = 'dig'; renderGame(); } }, 300);
+    srv('digCarrot', [App.me, n, rid(), mode], r => {
+      const wait = Math.max(0, 1100 - (Date.now() - t0));
+      setTimeout(() => {
+        if (!ui.game) return; ui.game.rabbit = 'pull'; renderGame();
+        setTimeout(() => {
+          if (!ui.game) return; const ids = Object.keys(r.gifts || {}); const best = ids.sort((a, b) => (C.gameCfg().carrot.rewards[b] || 0) - (C.gameCfg().carrot.rewards[a] || 0))[0];
+          ui.game.rabbit = RARE.includes(best) ? 'jump' : 'happy';
+          if (n === 1 && best) ui.game.pop = { id: best, v: r.reward }; renderGame();
+          if (n > 1) carrotBatch(r, mode);
+          if (r.chests) toast(L(`丰收值满了！获得 ${r.chests} 个克兔藏宝箱`, `Harvest full! +${r.chests} chest`), 'ok');
+          setTimeout(() => { if (ui.game && ui.game.k === 'carrot' && !ui.game.busy) { ui.game.rabbit = 'idle'; ui.game.pop = null; renderGame(); } }, RARE.includes(best) ? 2600 : 1800);
+        }, 450);
+      }, wait);
+    });
+    setTimeout(() => { if (ui.game && !ui.game.busy && ui.game.rabbit === 'dig' && !ui.game.pop) { ui.game.rabbit = 'idle'; renderGame(); } }, 6000);
+  };
+  function carrotBatch(r, mode) { // 十次 / 一百次：合并显示
+    const c = C.gameCfg().carrot; const ids = Object.keys(r.gifts || {}).sort((a, b) => (c.rewards[b] || 0) - (c.rewards[a] || 0)); const net = (r.reward || 0) - (r.cost || 0);
+    modal({ id: 'caRes', cls: 'ca-res-modal', title: L(`挖了 ${r.n} 次`, `Dug ×${r.n}`) + (mode === 'gold' ? ' · ' + L('黄金萝卜田', 'Golden') : ''), body: `
+      <div class="ca-res-list">${ids.map(id => `<div class="ca-res-row ${RARE.includes(id) ? 'rare' : ''}">${carrotIc(id, 'ca-res-ic')}<b class="grow">${esc(T(C.CARROTS.find(x => x.id === id).name))} × ${num(r.gifts[id])}</b><span>${icon('diamond')}${num(c.rewards[id] * r.gifts[id])}</span></div>`).join('')}</div>
+      <div class="ca-res-sum"><span>${L('总消耗', 'Cost')}<b>${num(r.cost)}</b></span><span>${L('总奖励', 'Won')}<b>${num(r.reward)}</b></span><span>${L('净收益', 'Net')}<b class="${net >= 0 ? 'up' : 'down'}">${net >= 0 ? '+' : ''}${num(net)}</b></span></div>`,
+      foot: `<button class="btn block" data-a="closeModal">${L('好的', 'OK')}</button>` });
+  }
+  // 宝箱：摇一摇 → 打开 → 币币
+  act.crtChest = () => { if (ui.game.busy) return; srv('openCarrotChest', [App.me, rid()], r => { ui.game.chestOpen = true; renderGame(); const v = r.reward || 0;
+    toast(L(`克兔藏宝箱：获得 ${num(v)} 币币`, `Chest: +${num(v)} coins`), 'ok'); setTimeout(() => { if (ui.game) { ui.game.chestOpen = false; renderGame(); } }, 1800); }); };
 
   /* ---------- 04 夺宝乐园 ---------- */
   VIEW.treasure = () => {
@@ -221,7 +280,7 @@
   const RULES = {
     dww: () => L('使用真实币币。全服同一回合：30 秒下注，5 秒结算（停止下注，大家同步结果），6 秒开奖揭晓，自动进入下一回合。开奖由服务器决定，任何人都无法预知。先选面额，再点人物就会下注，点几次下几次。开奖结果为 8 个人物之一；另有特殊结果：「森林奇遇」森林系列 4 位全中、「梦幻奇遇」梦幻系列 4 位全中、「童话盛典」8 位全中。奖励 = 下注 × 倍数（含本金）。单次奖励 ≥ 5,000 触发全服横幅。', 'Server-wide rounds: 30s betting, 5s settling, 6s reveal. One of 8 characters wins; special results may award several. Reward = bet × multiplier (includes stake). Rewards ≥ 5,000 trigger a server banner.'),
     yyj: () => L('星星 200 / 月亮 500 币币，购买与使用分开，库存保留。使用后从对应奖池获得礼物，进入游戏背包并记录来源。心愿合成只能使用星月奇遇获得的礼物；成功或失败材料均消耗；显示的成功率即实际概率。单个礼物价值 ≥ 5,000 触发全服横幅。', 'Stars 200 / Moons 500 coins; buy and use are separate. Prizes go to the game backpack with their source. Only Star & Moon prizes can be synthesized; materials are consumed either way; the shown chance is the real chance. Single prizes ≥ 5,000 trigger a server banner. Jackpot rules pending.'),
-    carrot: () => L('每次 100 币币，支持 1 / 10 / 100 次，无折扣；每次必得萝卜奖励（币币），不保证回本。丰收值满 100% 获得克兔藏宝箱；每天 00:00（马来西亚时间）所有玩家丰收值减 10 个百分点，最低 0%。黄金萝卜田每天 00:00、06:00、12:00、18:00 开放 10 分钟。单次奖励 ≥ 5,000 触发全服横幅。', '100 coins per dig (×1/×10/×100, no discount). Every dig yields a coin reward; no guaranteed profit. 100% harvest = a Ketu chest; harvest drops 10 points daily at 00:00 MYT (min 0%). Golden Field opens 00:00, 06:00, 12:00, 18:00 for 10 min. Rewards ≥ 5,000 trigger a server banner.'),
+    carrot: () => L('普通萝卜田全天开放；黄金萝卜田每天 00:00、06:00、12:00、18:00（马来西亚时间）各开放 10 分钟，全平台同步。每次挖掘 100 币币，可挖 1 / 10 / 100 次，没有折扣；每次必得一种萝卜的币币奖励，不保证回本。奖励直接进入币币钱包，不增加财富或魅力等级。挖掘会增加丰收值，满 100% 获得克兔藏宝箱（可在背包随时开启，奖励为币币）；每天 00:00 所有人的丰收值减少 10 个百分点，最低 0%。单次挖到 5,000 币币或以上的萝卜会发全平台通报。', 'Carrot Field is open all day; the Golden Field opens at 00:00, 06:00, 12:00 and 18:00 (MYT) for 10 minutes. 100 coins per dig (×1/×10/×100, no discount). Every dig pays a carrot reward in coins — no guaranteed profit. Harvest reaches 100% → a chest (open any time in your backpack). Harvest drops 10 points daily at 00:00. Single wins of 5,000+ are announced.'),
     treasure: () => L(`100 币币 = 1 颗克拉宝石。每款礼物的每轮所需总量 = 礼物价值 × 105%，向上取整至 100 币币（例：5,200 → 55 颗）。达到 100% 后按个人投入占比随机抽出唯一得主，投入少也有机会；不人为指定、不暗中调整。未到期自动开启下一轮。活动到期未完成的回合直接取消、不开奖、已投入宝石不退还。得主投入占比 ≤ 5% 时显示为幸运夺宝（只影响通报文案）。`, `100 coins = 1 Carat Gem. Each round needs gift value × 105%, rounded up to 100 coins (e.g. 5,200 → 55 gems). At 100% one winner is drawn in proportion to their share — small entries can win; no manual picks or hidden adjustments. A new round opens automatically until expiry. Rounds unfinished at expiry are cancelled with no draw and no refund. Winners with ≤ 5% share are shown as lucky wins (announcement wording only).`),
     slot: () => L('三格转轮，图案只有克拉、克拉男孩、克兔。三个相同拿回 1.5 倍（赚 50%），两个相同拿回下注金额，三个不同没有奖励。只有三个相同会在公屏「游戏」发送纯文字通报。', 'Three reels with Cara, Carao and Ketu only. Three of a kind ×5, two ×0.5, none ×0 (includes stake). Only three of a kind posts a plain text notice in the Games feed.')
   };
@@ -261,10 +320,14 @@
   }
   /* 游戏背包（测试）：在「礼物与背包」中显示 */
   App.gameBagView = () => {
-    const b = (C.ensureGames().bag[App.me] || {}); const ks = Object.keys(b).filter(k => b[k] > 0); if (!ks.length) return '';
+    const ch = (C.ensureGames().carrot.chests || {})[App.me] || 0;
+    const chestRow = ch ? `<h4 class="mt16 mb8">${L('可开启道具', 'Openable items')}</h4><div class="bag-list"><div class="bag-row"><img src="${CA}props/chest_closed.png" alt="" style="width:52px;height:52px;object-fit:contain"><div class="grow"><b>${L('克兔藏宝箱', 'Ketu Treasure Chest')}</b><div class="small muted">${L('数量', 'Qty')} ${num(ch)} · ${L('来自克兔挖萝卜丰收值', 'From Carrot Adventure harvest')}</div></div><div class="bag-acts"><button class="btn sm" data-a="bagChest">${L('开启1个', 'Open 1')}</button></div></div></div>` : '';
+    const b = (C.ensureGames().bag[App.me] || {}); const ks = Object.keys(b).filter(k => b[k] > 0); if (!ks.length) return chestRow;
     const SRC = { yyj_star: ['星星奇遇', 'Stars'], yyj_moon: ['月亮奇遇', 'Moons'], yyj_synth: ['心愿合成', 'Synthesis'], treasure: ['夺宝乐园', 'Treasure'], gifted: ['他人赠送', 'Gifted'], self: ['自己赠送', 'Self'] };
-    return `<h4 class="mt16 mb8">${L('游戏奖品', 'Game prizes')} ${testTag()}</h4><div class="bag-list">${ks.map(k => { const [gid, src] = k.split('|'); const g = gift(gid); return `<div class="bag-row">${A.giftArt(g.art, 44)}<div class="grow"><b>${esc(T(g.name))}</b><div class="small muted">${L('数量', 'Qty')} ${b[k]} · ${icon('diamond')}${num(g.price)} · ${L(...(SRC[src] || [src, src]))}</div></div><div class="bag-acts"><button class="btn sm ghost" data-a="gBagSend" data-k="${k}">${L('赠送', 'Send')}</button></div></div>`; }).join('')}</div>`;
+    return chestRow + `<h4 class="mt16 mb8">${L('游戏奖品', 'Game prizes')} ${testTag()}</h4><div class="bag-list">${ks.map(k => { const [gid, src] = k.split('|'); const g = gift(gid); return `<div class="bag-row">${A.giftArt(g.art, 44)}<div class="grow"><b>${esc(T(g.name))}</b><div class="small muted">${L('数量', 'Qty')} ${b[k]} · ${icon('diamond')}${num(g.price)} · ${L(...(SRC[src] || [src, src]))}</div></div><div class="bag-acts"><button class="btn sm ghost" data-a="gBagSend" data-k="${k}">${L('赠送', 'Send')}</button></div></div>`; }).join('')}</div>`;
   };
+  act.bagChest = () => { const CL = window.CaratCloud; if (ui.chestBusy) return; const done = r => { if (!r || r.duplicate) return; App.toast(L(`克兔藏宝箱：获得 ${num(r.reward || 0)} 币币`, `Chest: +${num(r.reward || 0)} coins`), 'ok'); const bb = document.getElementById('bagBody'); if (bb && App.bagView) bb.innerHTML = App.bagView(ui.bagTab || 'all'); else App.render(); };
+    if (CL && CL.live) { ui.chestBusy = true; CL.remote('openCarrotChest', App.me, rid()).then(done).catch(e => App.toast(I.errMsg(e), 'err')).finally(() => { ui.chestBusy = false; }); return; } done(once(() => C.openCarrotChest(App.me, rid()))); };
   act.gBagSend = el => {
     const k = el.dataset.k; const pool = [App.me, ...new Set(S().follows.filter(f => f.from === App.me).map(f => f.to))].filter(x => user(x)); let to = null;
     const ov = modal({ id: 'gSub', title: L('赠送游戏奖品', 'Send game prize'), body: `<div class="chips">${pool.map(x => `<button class="to-chip" data-to="${x}">${ava(x, 24, { link: false, frame: false })}<span>${x === App.me ? L('自己', 'Me') : esc(user(x).nickname)}</span></button>`).join('')}</div><p class="tiny muted mt8">${L('测试阶段仅转移礼物，不产生币币入账、不计魅力（待确认）', 'Test phase: item transfer only — no coins or charm (pending)')}</p>`, foot: `<button class="btn block" id="gbGo">${L('赠送 1 个', 'Send 1')}</button>` });

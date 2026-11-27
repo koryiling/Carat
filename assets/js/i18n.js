@@ -34,6 +34,7 @@
     EMPTY: ['内容不能为空', 'Cannot be empty'], NO_PERMISSION: ['没有权限', 'No permission'], NOT_IN_GUILD: ['你不在公会中', 'Not in a guild'],
     LEADER_CANNOT_EXIT: ['会长不能直接退出，请先联系 Admin 转让', 'Leader cannot exit; contact Admin to transfer'], BAD_ROLE: ['角色无效', 'Invalid role'],
     GUILD_ONLY: ['任务中心仅公会成员可用', 'Task center is for guild members only'], TASK_CLAIMED: ['奖励已领取', 'Already claimed'], TASK_INCOMPLETE: ['任务未完成', 'Task not complete'],
+    GOLDEN_CLOSED: ['黄金萝卜田还没开放', 'The golden field is not open yet'],
     BAD_THRESHOLDS: ['门槛需 5 个、由小到大的正整数', 'Need 5 increasing positive whole numbers'],
     NOT_HOST: ['加入公会后才是主播', 'Join a guild to become a host'],
     TASK_NOT_DONE: ['任务还没完成', 'Task not finished yet'],

@@ -1410,7 +1410,7 @@
         weights: { c_normal: 3600, c_jade: 2400, c_emerald: 1600, c_sakura: 1100, c_star: 700, c_amethyst: 380, c_gold: 160, c_diamond: 50, c_rainbow: 10 },
         goldenWeights: { c_normal: 2600, c_jade: 2200, c_emerald: 1800, c_sakura: 1300, c_star: 900, c_amethyst: 600, c_gold: 400, c_diamond: 150, c_rainbow: 50 },
         harvestPerDig: 1, decayPct: 10, chest: [[300, 60], [800, 25], [2000, 10], [6000, 4], [20000, 1]],
-        golden: { slots: ['00:00', '06:00', '12:00', '18:00'], minutes: 10 }, superHarvest: { enabled: true, chance: 0.002, mode: 'allNine' } },
+        golden: { slots: ['00:00', '06:00', '12:00', '18:00'], minutes: 10 }, superHarvest: { enabled: false, chance: 0.002, mode: 'allNine' } }, // 超级大丰收：规则未确认，暂不启用
       treasure: { open: false, gemPrice: 100, luckyShare: 0.05,
         normalTpl: [{ zh: '🎉 恭喜「{name}」成功夺得「{gift}」，价值{value}币币！', en: '🎉 Congrats {name} on winning "{gift}", worth {value} coins!' }],
         luckyTpl: [{ zh: '🍀 离谱！「{name}」居然只用了{gems}颗克拉宝石，就抱走了价值{value}币币的「{gift}」！', en: '🍀 Unbelievable! {name} won "{gift}" worth {value} coins with just {gems} Carat Gem(s)!' }, { zh: '🐰 克兔都看傻了！「{name}」仅投入{gems}颗克拉宝石，就成功夺得价值{value}币币的「{gift}」！', en: '🐰 Ketu is stunned! {name} put in only {gems} Carat Gem(s) and won "{gift}" worth {value} coins!' }] },
@@ -1568,9 +1568,11 @@
   function goldenState(t) { const c = gameCfg().carrot.golden; t = t == null ? now() : t; const local = (t + MYT) % DAY; const day0 = t - local;
     for (const s of c.slots) { const [hh, mm] = s.split(':').map(Number); const a = (hh * 60 + mm) * 60000, b = a + c.minutes * 60000; if (local >= a && local < b) return { on: true, endsAt: day0 + b }; }
     const n = c.slots.map(s => { const [hh, mm] = s.split(':').map(Number); let a = day0 + (hh * 60 + mm) * 60000; if (a <= t) a += DAY; return a; }).sort((x, y) => x - y); return { on: false, nextAt: n[0] }; }
-  function digCarrot(u, n, reqId) {
+  // mode：'normal' 普通萝卜田（全天）/ 'gold' 黄金萝卜田（只在开放的 10 分钟内）；不传 = 旧行为（开放时自动用黄金）
+  function digCarrot(u, n, reqId, mode) {
     return tx(() => once(reqId, () => { gameOpen('carrot', u); const G = ensureGames(), c = G.cfg.carrot; if (![1, 10, 100].includes(+n)) fail('BAD_QTY'); n = +n;
-      const p0 = pay(u, -c.prices[n], 'game_bet', { game: 'carrot', n }); const gold = goldenState(); const w = gold.on ? c.goldenWeights : c.weights; const h = harvestOf(u);
+      const gs = goldenState(); if (mode === 'gold' && !gs.on) fail('GOLDEN_CLOSED'); const useGold = mode === 'gold' || (mode == null && gs.on); const gold = { on: useGold };
+      const p0 = pay(u, -c.prices[n], 'game_bet', { game: 'carrot', n, mode: useGold ? 'gold' : 'normal' }); const w = useGold ? c.goldenWeights : c.weights; const h = harvestOf(u);
       const counts = {}; let total = 0, chests = 0, supers = 0;
       for (let i = 0; i < n; i++) { const k = pickW(w); counts[k] = (counts[k] || 0) + 1; const v = c.rewards[k]; total += v; gameBroadcast(u, 'carrot', CARROTS.find(x => x.id === k).name, v);
         if (c.superHarvest.enabled && rng() < c.superHarvest.chance) { const sv = CARROTS.reduce((s, x) => s + c.rewards[x.id], 0); supers++; total += sv; gameBroadcast(u, 'carrot', { zh: '超级萝卜大丰收', en: 'Super Harvest' }, sv); }
@@ -1669,6 +1671,7 @@
     if (c.lockSec != null && c.roundSec === 41 && !c.epochAt) return true; // 新建的数据已经是新节奏
     const old = dwwRound(now()); c.oldRoundSec = c.roundSec; c.epochAt = old.endsAt; c.baseNo = old.no + 1; c.roundSec = 41; c.betSec = 30; c.lockSec = 5; return true;
   }
+  function migrateCarrotV2() { const G = ensureGames(); if (G.carrotV2) return false; G.carrotV2 = true; G.cfg.carrot.superHarvest.enabled = false; return true; } // 超级大丰收暂不启用
   function migrateSlotV2() { const G = ensureGames(); if (G.slotV2) return false; G.slotV2 = true; G.cfg.slot.mult = { three: 1.5, two: 1, none: 0 }; return true; }
   function migrateSlotV3() { const G = ensureGames(); if (G.slotV3) return false; G.slotV3 = true; G.cfg.slot.odds = { three: 0.10, two: 0.55 }; return true; } // 玩家长期约拿回 70%
   function migrateGamesLive() { const G = ensureGames(); if (G.liveV1) return false; G.liveV1 = true; G.cfg.dww.open = true; G.cfg.dww.chips = [100, 500, 1000, 5000]; delete G.cfg.dww.chipsPending; G.cfg.yyj.open = false; return true; } // 童话奇遇记正式开放（真币币）；星月奇遇做好但先关闭
@@ -1680,7 +1683,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）

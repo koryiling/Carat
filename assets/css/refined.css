@@ -858,3 +858,78 @@ html, body { max-width: 100%; overflow-x: hidden; }
   body.in-room .room-msgs { flex: 1; min-height: 0; }
   body.in-room .room-input { flex: none; }
 }
+
+/* ===================== 克兔挖萝卜（照设计稿） ===================== */
+.g-carrot.game-modal { width: min(480px, 100vw); max-width: 480px; }
+.g-carrot .modal-b { padding: 0; max-height: 96dvh; overflow-y: auto; overflow-x: hidden; }
+@media (max-width: 520px) { .overlay:has(.g-carrot) { padding: 6px; } .g-carrot.game-modal { width: 100%; } }
+.ca { position: relative; padding: 8px 12px 12px; border-radius: 24px; background: linear-gradient(180deg, #FFF9EC, #F7F1DC 60%, #EEF3DE); border: 3px solid #EAD9B0; color: #5C3A20; overflow: hidden; }
+.ca.gold { background: linear-gradient(180deg, #FFF6DD, #F9EBC4 60%, #F6E7C8); border-color: #E8C77A; }
+.ca-top { display: grid; grid-template-columns: 76px 1fr 76px; align-items: center; }
+.ca-logo { justify-self: center; width: min(260px, 64vw); height: auto; margin-top: -2px; filter: drop-shadow(0 3px 4px rgba(110,69,39,.25)); }
+.ca-tr { display: flex; gap: 6px; justify-content: flex-end; }
+.ca-ic-btn { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(180deg, #A8744A, #7A4F2E); color: #FFE9B8; border: 2px solid #E9C987; box-shadow: 0 2px 0 #5C3A20; } .ca-ic-btn svg { width: 17px; height: 17px; }
+.ca-en { text-align: center; margin: -4px 0 2px; font-weight: 900; color: #8A5A2E; font-size: 13px; }
+.ca-stat { display: flex; justify-content: space-between; gap: 6px; margin: 6px 0; }
+.ca-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px 5px 10px; border-radius: 20px; background: #FFFDF6; border: 1.5px solid #EAD9B0; font-size: 12.5px; font-weight: 700; white-space: nowrap; min-width: 0; }
+.ca-pill svg { width: 15px; height: 15px; color: #9C7BE0; } .ca-pill b { font-size: 14px; } .ca-pill button { width: 20px; height: 20px; border-radius: 50%; background: #F2D78A; color: #6E4527; font-weight: 900; line-height: 1; }
+.ca-cd svg { color: #C98B2E; }
+.ca-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 8px; }
+.ca-modes button { position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 6px; border-radius: 20px; font-weight: 900; font-size: 15px; color: #6E4527; background: #FFFAEE; border: 2px solid #EAD9B0; }
+.ca-modes img { width: 26px; height: 26px; object-fit: contain; }
+.ca-modes button.on { color: #fff; background: linear-gradient(180deg, #7CC46A, #4E9A45); border-color: #3F7F38; box-shadow: 0 3px 0 #3A6E33; text-shadow: 0 1px 0 rgba(0,0,0,.2); }
+.ca-modes button.g.on { color: #6B4510; background: linear-gradient(180deg, #FFE38A, #F2B93A); border-color: #D49A26; box-shadow: 0 3px 0 #B98323; text-shadow: none; }
+.ca-dot { position: absolute; top: 5px; right: 10px; width: 9px; height: 9px; border-radius: 50%; background: #E5484D; box-shadow: 0 0 0 2px #fff; }
+/* 农场场景（正式背景图未到之前，用临时画出的天空 / 山丘 / 泥土） */
+.ca-scene { position: relative; aspect-ratio: 16 / 9.4; border-radius: 18px; overflow: hidden; border: 2.5px solid #EAD9B0; }
+.ca-sky { position: absolute; inset: 0; background: linear-gradient(180deg, #BFE3FA 0%, #E3F4FF 45%, #EAF7DC 60%); }
+.ca-hills { position: absolute; left: -10%; right: -10%; top: 38%; height: 40%; background: radial-gradient(60% 80% at 25% 100%, #9BD27E 60%, transparent 61%), radial-gradient(55% 75% at 75% 100%, #A9DB88 60%, transparent 61%); }
+.ca-soil { position: absolute; left: 0; right: 0; bottom: 0; height: 38%; background: repeating-linear-gradient(180deg, #A0703F 0 10px, #8E6133 10px 20px); border-top: 6px solid #7DBE5E; }
+.ca-scene.gold .ca-sky { background: linear-gradient(180deg, #F7D9B8 0%, #FBEBD1 45%, #F8EFC9 60%); }
+.ca-scene.gold .ca-hills { filter: hue-rotate(-40deg) saturate(1.3) brightness(1.1); }
+.ca-scene.gold .ca-soil { border-top-color: #E2C45A; background: repeating-linear-gradient(180deg, #A97A3A 0 10px, #966A2E 10px 20px); }
+.ca-scene.gold::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 20% 30%, rgba(255,240,180,.7) 0 2px, transparent 3px), radial-gradient(circle at 70% 20%, rgba(255,240,180,.8) 0 2px, transparent 3px), radial-gradient(circle at 45% 55%, rgba(255,240,180,.7) 0 2px, transparent 3px); animation: caTwinkle 2s ease-in-out infinite alternate; pointer-events: none; }
+@keyframes caTwinkle { from { opacity: .4; } to { opacity: 1; } }
+.ca-plant { position: absolute; width: 11%; transform: translate(-50%, -50%); animation: caSway 3s ease-in-out infinite alternate; animation-delay: var(--d); transform-origin: 50% 90%; }
+@keyframes caSway { from { transform: translate(-50%, -50%) rotate(-3deg); } to { transform: translate(-50%, -50%) rotate(3deg); } }
+.ca-bf { position: absolute; width: 9%; left: 70%; top: 12%; animation: caFly 6s ease-in-out infinite; } .ca-bf.b2 { left: 18%; top: 22%; width: 7%; animation-delay: -3s; }
+@keyframes caFly { 0%, 100% { transform: translate(0, 0) rotate(-6deg); } 50% { transform: translate(-20px, 10px) rotate(8deg); } }
+.ca-daisy { position: absolute; width: 8%; left: 2%; bottom: 4%; } .ca-daisy.d2 { left: auto; right: 2%; bottom: 30%; width: 7%; } .ca-leaf { position: absolute; width: 10%; left: 88%; bottom: 2%; }
+.ca-basket { position: absolute; width: 18%; right: 6%; bottom: 22%; }
+.ca-rabbit { position: absolute; left: 50%; bottom: 6%; width: 34%; transform: translateX(-10%); animation: caIdle 3s ease-in-out infinite; transform-origin: 50% 100%; filter: drop-shadow(0 4px 4px rgba(60,40,20,.25)); }
+@keyframes caIdle { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+.ca-rabbit.dig { animation: caDig .35s ease-in-out infinite alternate; } @keyframes caDig { from { rotate: -4deg; } to { rotate: 4deg; } }
+.ca-rabbit.pull { animation: caPull .45s ease-out; } @keyframes caPull { from { translate: 0 8px; } to { translate: 0 -6px; } }
+.ca-rabbit.happy { animation: caIdle 1s ease-in-out infinite; } .ca-rabbit.jump { animation: caJump .6s ease-in-out infinite; } @keyframes caJump { 0%, 100% { translate: 0 0; } 50% { translate: 0 -18px; } }
+.ca-dirt { position: absolute; left: 52%; bottom: 10%; } .ca-dirt i { position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #7A4F2E; animation: caDirt .6s ease-out infinite; }
+.ca-dirt i:nth-child(2) { animation-delay: .1s; --x: -24px; } .ca-dirt i:nth-child(3) { animation-delay: .2s; --x: 20px; } .ca-dirt i:nth-child(4) { animation-delay: .3s; --x: -10px; } .ca-dirt i:nth-child(5) { animation-delay: .15s; --x: 30px; }
+@keyframes caDirt { from { transform: translate(0, 0); opacity: 1; } to { transform: translate(var(--x, 14px), -30px); opacity: 0; } }
+.ca-pop { position: absolute; left: 50%; top: 8%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 14px; border-radius: 16px; background: rgba(255,252,240,.95); border: 2px solid #EAD9B0; box-shadow: 0 6px 16px rgba(0,0,0,.18); animation: caPop .6s cubic-bezier(.2,1.5,.4,1); z-index: 3; }
+.ca-pop-img { width: 56px; height: 56px; object-fit: contain; } .ca-pop b { font-size: 13px; } .ca-pop span { font-weight: 900; color: #2E8F55; }
+.ca-pop.rare { border-color: #F2C14E; box-shadow: 0 0 0 4px rgba(242,193,78,.4), 0 0 28px rgba(255,210,90,.9); } .ca-pop.rare .ca-pop-img { animation: caSpin 2s ease-in-out; }
+@keyframes caPop { from { transform: translateX(-50%) scale(.3); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+@keyframes caSpin { 0% { transform: rotate(0) scale(.6); } 60% { transform: rotate(360deg) scale(1.25); } 100% { transform: rotate(360deg) scale(1); } }
+.ca-closed { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 6px 10px; border-radius: 12px; background: rgba(90,60,20,.75); color: #FFE7A6; font-size: 12px; font-weight: 700; text-align: center; z-index: 2; } .ca-closed svg { width: 13px; height: 13px; vertical-align: -2px; }
+.ca-price { margin: 8px 0 4px; text-align: center; font-size: 13px; font-weight: 700; color: #6E4527; } .ca-price svg { width: 14px; height: 14px; color: #9C7BE0; vertical-align: -2px; }
+.ca-harvest { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 18px; background: #FFFDF6; border: 1.5px solid #EAD9B0; }
+.ca-hic { width: 34px; height: 34px; object-fit: contain; } .ca-harvest b { font-size: 14px; }
+.ca-bar { height: 14px; margin-top: 4px; border-radius: 8px; background: #EADFC6; overflow: hidden; } .ca-bar i { display: block; height: 100%; border-radius: 8px; background: repeating-linear-gradient(-45deg, #6DBB4E 0 8px, #5AA842 8px 16px); transition: width .4s; }
+.ca-chest { position: relative; flex: none; width: 64px; height: 56px; } .ca-chest img { width: 100%; height: 100%; object-fit: contain; } .ca-chest:disabled { filter: grayscale(.5); opacity: .75; }
+.ca-chest.has { animation: caShake 1.6s ease-in-out infinite; } @keyframes caShake { 0%, 80%, 100% { rotate: 0deg; } 85% { rotate: -6deg; } 90% { rotate: 6deg; } 95% { rotate: -3deg; } }
+.ca-chest em { position: absolute; top: -4px; right: -4px; font-style: normal; padding: 0 6px; border-radius: 10px; background: #E5484D; color: #fff; font-size: 11px; font-weight: 900; }
+.ca-btns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0 8px; }
+.ca-dig { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-height: 58px; padding: 6px 4px; background: var(--btn) center / 100% 100% no-repeat; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.35); border-radius: 22px; }
+.ca.gold .ca-dig { color: #6B4510; text-shadow: 0 1px 0 rgba(255,255,255,.5); }
+.ca-dig b { font-size: 16px; font-weight: 900; } .ca-dig span { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 800; } .ca-dig span svg { width: 13px; height: 13px; }
+.ca-dig:disabled { filter: grayscale(.7); opacity: .6; } .ca-dig:active:not(:disabled) { transform: scale(.97); }
+.ca-foot { display: flex; gap: 6px; align-items: stretch; }
+.ca-recent { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-radius: 16px; background: #FFFDF6; border: 1.5px solid #EAD9B0; overflow-x: auto; white-space: nowrap; font-size: 12px; font-weight: 800; }
+.ca-recent span { flex: none; margin-right: 4px; } .ca-recent .ca-ic { width: 26px; height: 26px; object-fit: contain; flex: none; }
+.ca-rec { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 0 12px; border-radius: 16px; background: linear-gradient(180deg, #FFF3D2, #F2D58C); border: 2px solid #E2C48A; color: #6E4527; font-weight: 800; font-size: 13px; } .ca-rec svg { width: 15px; height: 15px; }
+/* 批量结果 */
+.ca-res-modal { width: min(420px, 94vw); }
+.ca-res-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; }
+.ca-res-row { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 14px; background: #FBF8EE; } .ca-res-row.rare { background: linear-gradient(90deg, #FFF4D2, #FDEBF4); box-shadow: inset 0 0 0 1.5px #F2C14E; }
+.ca-res-ic { width: 34px; height: 34px; object-fit: contain; } .ca-res-row span { display: inline-flex; align-items: center; gap: 3px; font-weight: 800; color: #6E4527; } .ca-res-row span svg { width: 13px; height: 13px; color: #9C7BE0; }
+.ca-res-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; } .ca-res-sum span { display: flex; flex-direction: column; align-items: center; padding: 6px; border-radius: 12px; background: #F4F8EF; font-size: 12px; color: #5D7A63; } .ca-res-sum b { font-size: 16px; color: #2F5A3D; } .ca-res-sum b.up { color: #2E8F55; } .ca-res-sum b.down { color: #C0504D; }
+@media (max-width: 400px) { .ca-modes button { font-size: 13px; } .ca-dig b { font-size: 14px; } .ca-pill { font-size: 11.5px; } }
