@@ -330,7 +330,7 @@ console.log('\n[细节修改：心动值 / @ / 回复 / 粉丝牌 / 踩房]');
 console.log('\n[五大游戏：测试币币环境]');
 {
   const u = C.register({ username: 'gameuser1', password: '123456', nickname: '游戏玩家' }); const v = C.register({ username: 'gameuser2', password: '123456', nickname: '小克兔' });
-  ok('五款游戏默认不开放', ['dww', 'yyj', 'carrot', 'treasure', 'slot'].every(k => C.gameCfg()[k].open === false));
+  ok('童话奇遇记默认开放，其余四款默认不开放', C.gameCfg().dww.open === true && ['yyj', 'carrot', 'treasure', 'slot'].every(k => C.gameCfg()[k].open === false));
   ok('未开放时不能游戏', throws(() => C.slotSpin(u, 100, 'g5closed'), 'GAME_CLOSED') === true);
   ['dww', 'yyj', 'carrot', 'treasure', 'slot'].forEach(k => C.setGameOpen(SUPER, k, true));
   ok('Admin 可开放游戏', ['dww', 'yyj', 'carrot', 'treasure', 'slot'].every(k => C.gameCfg()[k].open === true));
@@ -357,12 +357,14 @@ console.log('\n[五大游戏：测试币币环境]');
   // 童话奇遇记
   const rd = C.dwwRound(); ok('DWW 回合 35 秒（30 下注 + 5 开奖）', rd.endsAt - rd.startAt === 35000 && rd.betEndsAt - rd.startAt === 30000);
   C.tx(() => { C.S.meta.timeOffset += (rd.startAt + 1000 - C.now()); });
+  C.walletOp(SUPER, u, 'coin', 'add', 100000, '游戏测试', 'g5top'); const coin0 = C.S.users[u].coins;
   const r1 = C.dwwRound(); C.dwwBet(u, 'fairy', 100, 'g5dw1'); C.dwwBet(u, 'red', 1000, 'g5dw2');
   C.tx(() => { C.S.meta.timeOffset += 31000; }); ok('开奖阶段停止下注', throws(() => C.dwwBet(u, 'red', 100, 'g5dw3'), 'DWW_CLOSED') === true);
   C.tx(() => { C.S.meta.timeOffset += 5000; }); C.tx(() => C.dwwSync()); const res = C.dwwResult(r1.no);
   const rec = C.S.games.records.find(x => x.game === 'dww' && x.round === r1.no && x.uid === u);
   const expect = (res.win.includes('fairy') ? 4500 : 0) + (res.win.includes('red') ? 5000 : 0);
   ok('DWW 按人物倍数结算（含本金），一人一回合一条记录', rec && rec.cost === 1100 && rec.reward === expect);
+  ok('DWW 使用真实币币下注与派奖', C.S.users[u].coins === coin0 - 1100 + expect);
   C.tx(() => C.dwwSync()); ok('DWW 不重复结算', C.S.games.records.filter(x => x.game === 'dww' && x.round === r1.no && x.uid === u).length === 1);
   ok('DWW 结果固定（同一回合重复读取一致）', JSON.stringify(C.dwwResult(r1.no).win) === JSON.stringify(res.win));
   // 星月奇遇

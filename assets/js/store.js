@@ -1317,7 +1317,7 @@
   const trThreshold = v => Math.ceil(v * 1.05 / 100) * 100;
   function defaultGameConfig() {
     return { ver: 1, simStart: 1000000, broadcastMin: 5000,
-      dww: { open: false, roundSec: 35, betSec: 30, chips: [100, 1000, 10000], chipsPending: true, // 下注档位待确认
+      dww: { open: false, roundSec: 35, betSec: 30, chips: [100, 500, 1000, 5000],
         weights: { red: 1900, prince: 1900, snow: 1900, jack: 1900, cinder: 950, rapunzel: 630, mermaid: 380, fairy: 210 }, // 【测试参数】普通人物权重
         special: { forest: 0.0005, dream: 0.0005, all: 0.00025 } }, // 【测试参数】特殊结果概率（文档暂定值）
       yyj: { open: false, starPrice: 200, moonPrice: 500, qtys: [1, 10, 30],
@@ -1349,6 +1349,10 @@
     return G;
   }
   const gameCfg = () => ensureGames().cfg;
+  /* 正式币币：游戏下注 / 奖励直接走真实钱包与账单 */
+  function coinPost(u, delta, cat, meta) { const x = S.users[u]; if (!x) fail('NO_USER'); const before = x.coins; postEntry(x, 'coin', delta, cat, meta || {}); return { before, after: x.coins }; }
+  let dwwDraw = null, dwwRemote = false; // 服务器：用密钥开奖；线上网页：只显示服务器给的结果
+  function setDwwDraw(fn) { dwwDraw = fn; } function setDwwRemote(v) { dwwRemote = !!v; }
   function simBal(u) { const G = ensureGames(); if (G.sim[u] == null) G.sim[u] = G.cfg.simStart; return G.sim[u]; }
   function simPost(u, delta, kind, meta) { const G = ensureGames(); const before = simBal(u); if (before + delta < 0) fail('SIM_INSUFFICIENT'); G.sim[u] = before + delta; G.simLog.push({ id: uid('SL'), uid: u, delta, kind, meta: meta || {}, before, after: G.sim[u], at: now() }); if (G.simLog.length > 30000) G.simLog.splice(0, G.simLog.length - 30000); return { before, after: G.sim[u] }; }
   function gameRecord(r) { const G = ensureGames(); const rec = Object.assign({ id: uid('GR'), at: now(), status: 'settled' }, r); G.records.push(rec); if (G.records.length > 50000) G.records.splice(0, G.records.length - 50000); return rec; }
@@ -1363,7 +1367,7 @@
   /* ---------- 01 童话奇遇记：全服同一回合（30 秒下注 + 5 秒开奖） ---------- */
   function dwwRound(t) { const c = gameCfg().dww; t = t == null ? now() : t; const L = c.roundSec * 1000; const no = Math.floor((t - GEPOCH) / L); const st = GEPOCH + no * L; return { no, startAt: st, betEndsAt: st + c.betSec * 1000, endsAt: st + L, phase: t < st + c.betSec * 1000 ? 'bet' : 'draw' }; }
   function dwwResult(no) { // 回合结果由回合号确定性推导并在首次计算后固定（同设备全局一致；正式版由服务端产生并留存）
-    const G = ensureGames(); if (G.dww.results[no]) return G.dww.results[no]; const c = G.cfg.dww; const r = seeded(no); const x = r(); let res;
+    const G = ensureGames(); if (G.dww.results[no]) return G.dww.results[no]; if (dwwRemote) return null; const c = G.cfg.dww; const r = dwwDraw ? dwwDraw(no) : seeded(no); const x = r(); let res;
     if (x < c.special.all) res = { type: 'all', win: DWW_CHARS.map(ch => ch.id) };
     else if (x < c.special.all + c.special.forest) res = { type: 'forest', win: DWW_CHARS.filter(ch => ch.series === 'forest').map(ch => ch.id) };
     else if (x < c.special.all + c.special.forest + c.special.dream) res = { type: 'dream', win: DWW_CHARS.filter(ch => ch.series === 'dream').map(ch => ch.id) };
@@ -1373,18 +1377,20 @@
   function dwwBet(u, charId, amount, reqId) {
     return tx(() => once(reqId, () => { gameOpen('dww'); const G = ensureGames(), c = G.cfg.dww; const rd = dwwRound(); if (rd.phase !== 'bet') fail('DWW_CLOSED');
       if (!DWW_CHARS.some(x => x.id === charId)) fail('NOT_FOUND'); amount = +amount; if (!c.chips.includes(amount)) fail('BAD_QTY');
-      const bal = simPost(u, -amount, 'dww_bet', { round: rd.no, charId }); const bets = G.dww.bets[rd.no] = G.dww.bets[rd.no] || []; bets.push({ uid: u, charId, amount, at: now(), before: bal.before });
+      const bal = coinPost(u, -amount, 'game_bet', { game: 'dww', round: rd.no, charId }); const bets = G.dww.bets[rd.no] = G.dww.bets[rd.no] || []; bets.push({ uid: u, charId, amount, at: now(), before: bal.before });
       return { round: rd.no, bal: bal.after }; }));
   }
   function dwwSync() { // 结算所有已结束的回合（幂等：settled 标记防重复）
     const G = ensureGames(); const cur = dwwRound(); let ch = false;
-    Object.keys(G.dww.bets).forEach(k => { const no = +k; if (G.dww.settled[no] || (no === cur.no)) return;
-      const res = dwwResult(no); G.dww.results[no] = res; const by = {};
+    if (cur.phase === 'draw' && !G.dww.results[cur.no]) { const r0 = dwwResult(cur.no); if (r0) { G.dww.results[cur.no] = r0; ch = true; } } // 开奖时刻就固定结果
+    Object.keys(G.dww.bets).forEach(k => { const no = +k; if (G.dww.settled[no] || (no === cur.no && cur.phase === 'bet')) return;
+      const res = dwwResult(no); if (!res) return; G.dww.results[no] = res; const by = {};
       G.dww.bets[no].forEach(b => { const o = by[b.uid] = by[b.uid] || { cost: 0, reward: 0, bets: [] }; o.cost += b.amount; o.bets.push({ charId: b.charId, amount: b.amount }); if (res.win.includes(b.charId)) o.reward += b.amount * DWW_CHARS.find(x => x.id === b.charId).mult; });
-      Object.keys(by).forEach(u => { const o = by[u]; const before = simBal(u) + 0; const p = o.reward ? simPost(u, o.reward, 'dww_reward', { round: no }) : { before, after: before };
+      Object.keys(by).forEach(u => { const o = by[u]; const before = S.users[u] ? S.users[u].coins : 0; const p = o.reward ? coinPost(u, o.reward, 'game_reward', { game: 'dww', round: no }) : { before, after: before };
         gameRecord({ uid: u, game: 'dww', round: no, at: dwwRound(GEPOCH + (no + 1) * G.cfg.dww.roundSec * 1000 - 1).endsAt, cost: o.cost, used: o.bets, result: res, rewardType: 'coin', reward: o.reward, before: p.before, after: p.after, cfgVer: res.cfgVer });
         if (o.reward) gameBroadcast(u, 'dww', { zh: '童话奇遇记', en: 'Fairy Tale Adventure' }, o.reward); });
       G.dww.settled[no] = true; ch = true; });
+    const keep = cur.no - 300; Object.keys(G.dww.results).forEach(k => { if (+k < keep) { delete G.dww.results[k]; delete G.dww.bets[k]; delete G.dww.settled[k]; } });
     return ch;
   }
   function dwwBoardDay(t) { const d = mytDay(t == null ? now() : t); const by = {}; ensureGames().records.filter(r => r.game === 'dww' && r.reward > 0 && mytDay(r.at) === d).forEach(r => { by[r.uid] = (by[r.uid] || 0) + r.reward; }); return Object.keys(by).map(u => ({ uid: u, reward: by[u] })).sort((a, b) => b.reward - a.reward).slice(0, 20); }
@@ -1393,7 +1399,7 @@
   /* ---------- 02 星月奇遇：星星 / 月亮（购买与使用分开）+ 心愿合成 ---------- */
   function yyjBuy(u, kind, n, reqId) {
     return tx(() => once(reqId, () => { gameOpen('yyj'); const G = ensureGames(), c = G.cfg.yyj; if (!['star', 'moon'].includes(kind) || !c.qtys.includes(+n)) fail('BAD_QTY'); n = +n;
-      const cost = n * (kind === 'star' ? c.starPrice : c.moonPrice); const p = simPost(u, -cost, 'yyj_buy', { kind, n });
+      const cost = n * (kind === 'star' ? c.starPrice : c.moonPrice); const p = coinPost(u, -cost, 'game_bet', { game: 'yyj', kind, n });
       const inv = G.yyj.inv[u] = G.yyj.inv[u] || { star: 0, moon: 0 }; inv[kind] += n;
       gameRecord({ uid: u, game: 'yyj', kind: 'buy', cost, used: { [kind]: n }, rewardType: 'none', reward: 0, before: p.before, after: p.after }); return inv; }));
   }
@@ -1517,7 +1523,8 @@
     if (S.meta.rm500) return false; S.meta.rm500 = true; const old = S.config.newUserRmCents; S.config.newUserRmCents = 50000; if (old >= 50000) return true;
     Object.values(S.users).forEach(u => { const es = S.ledger.filter(e => e.userId === u.id && e.wallet === 'rm'); if (es.length === 1 && es[0].cat === 'init') postEntry(u, 'rm', 50000 - old, 'init', { note: 'new_user_bonus_adjust' }); }); return true;
   }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); return r5 || rm0 || ym || i5 || a || b || c; }
+  function migrateGamesLive() { const G = ensureGames(); if (G.liveV1) return false; G.liveV1 = true; G.cfg.dww.open = true; G.cfg.dww.chips = [100, 500, 1000, 5000]; delete G.cfg.dww.chipsPending; G.cfg.yyj.open = false; return true; } // 童话奇遇记正式开放（真币币）；星月奇遇做好但先关闭
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); return r5 || rm0 || ym || i5 || a || b || c || gl; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -1719,7 +1726,7 @@
     CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,
     adminTx, setUserStatus, resetUserPw, deleteUserPw, reviewGuildApp, guildRemoveMember, privacyLog,
-    STICKERS, roomSticker, drawBox, setRng(fn) { rng = fn || Math.random; },
+    STICKERS, roomSticker, drawBox, setRng(fn) { rng = fn || Math.random; }, setDwwDraw, setDwwRemote,
     roomRole, roomSend, seatAction, setRoomAdmin, applyRoom, enterRoom, sumCat, anomalies, payReward
   };
 })(typeof window !== 'undefined' ? window : globalThis);

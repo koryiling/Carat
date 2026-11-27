@@ -106,7 +106,7 @@
 
   /* ---------- 账号 ---------- */
   async function connect() { // 登录后：从服务器拿数据，返回我在数据里的 id
-    live = true; ver = 0;
+    live = true; ver = 0; C.setDwwRemote(true); // 游戏开奖结果只用服务器的
     try { const j = await api('state', null, '&v=0'); apply(j); startRealtime(); return j.me; }
     catch (e) { live = false; throw e; }
   }
@@ -127,7 +127,7 @@
     return connect();
   }
   async function changePassword(pw) { const r = await sb.auth.updateUser({ password: pw }); if (r.error) throw wrap(r.error); return true; }
-  async function signOut() { live = false; stopRealtime(); if (sb) await sb.auth.signOut(); }
+  async function signOut() { live = false; C.setDwwRemote(false); stopRealtime(); if (sb) await sb.auth.signOut(); }
 
   /* ---------- 实时：有人动了数据 → 通知大家；在线名单 ---------- */
   let chan = null, pres = null, myCloud = null; let presMap = {};

@@ -3,6 +3,7 @@
    每个动作都在服务器上用同一套规则（assets/js/store.js）执行，执行者一律取自登录身份，不能冒充别人。
    需要 Vercel 环境变量：DATABASE_URL（Supabase Transaction pooler 连接字符串） */
 const postgres = require('postgres');
+const crypto = require('crypto');
 
 const SUPA_URL = 'https://plkqudzorxqkoueiurix.supabase.co';
 const SUPA_KEY = 'sb_publishable_M81kgc9rsP47K3RYwDWbhQ_i3HXkAR8';
@@ -52,6 +53,11 @@ function init() {
     await db()`create table if not exists carat_meta (key text primary key, at timestamptz not null default now())`;
     await db()`alter table carat_meta enable row level security`;
     // 一次性全部清空（2026-11-27 应要求：删除所有账号与记录，重新开始）。只执行一次，执行过就记在 carat_meta
+    // 童话奇遇记开奖密钥：只存在数据库，网页看不到，所以没人能预知结果
+    let [sec] = await db()`select key from carat_meta where key like 'secret:%' order by at, key limit 1`;
+    if (!sec) { await db()`insert into carat_meta (key) values (${'secret:' + crypto.randomBytes(32).toString('hex')}) on conflict do nothing`; [sec] = await db()`select key from carat_meta where key like 'secret:%' order by at, key limit 1`; }
+    const secret = sec.key.slice(7);
+    C.setDwwDraw(no => { const h = crypto.createHmac('sha256', secret).update('dww:' + no).digest(); let i = 0; return () => h.readUInt32BE((i++ % 8) * 4) / 4294967296; });
     const [done] = await db()`select key from carat_meta where key = ${WIPE_ID}`;
     if (!done) {
       await db().begin(async t => {
@@ -149,6 +155,14 @@ async function setCloudPassword(cloudId, pw) {
   await db()`update auth.users set encrypted_password = extensions.crypt(${pw}, extensions.gen_salt('bf')), updated_at = now() where id = ${cloudId}`;
 }
 
+/* ---------- 游戏：开奖与派奖（有人来拿数据时顺便处理，和 Caratland 一样） ---------- */
+async function tickGames() {
+  const G = C.S && C.S.games; if (!G || !G.cfg || !G.cfg.dww || !G.dww) return;
+  const rd = C.dwwRound();
+  const need = (rd.phase === 'draw' && !G.dww.results[rd.no]) || Object.keys(G.dww.bets).some(k => !G.dww.settled[k] && (+k < rd.no || (+k === rd.no && rd.phase === 'draw')));
+  if (need) await writeState(() => C.dwwSync());
+}
+
 /* ---------- 请求处理 ---------- */
 function send(res, code, obj, raw) { res.statusCode = code; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Cache-Control', 'no-store'); res.end(raw != null ? raw : JSON.stringify(obj)); }
 const stateResp = (me, extra) => `{"v":${curV},"me":${JSON.stringify(me)}${extra ? ',' + extra : ''},"state":${viewFor(me)}}`;
@@ -173,7 +187,7 @@ module.exports = async (req, res) => {
     if (C.S.users[me].status === 'banned') return send(res, 403, { ok: false, code: 'BANNED' });
 
     if (op === 'state') {
-      await readState();
+      await readState(); await tickGames();
       const v = +url.searchParams.get('v');
       if (v === curV) return send(res, 200, { v: curV, same: true, me });
       return send(res, 200, null, stateResp(me));
@@ -188,7 +202,7 @@ module.exports = async (req, res) => {
         result = await writeState(() => C.withTime(t, () => C[fn](...args)));
       } catch (e) { if (e instanceof C.BizError) err = { code: e.code, extra: e.extra }; else throw e; }
       if (!err && fn === 'resetUserPw') { const tu = C.S.users[args[1]]; if (tu && tu.cloudId && args[2]) await setCloudPassword(tu.cloudId, String(args[2])); }
-      await readState();
+      await readState(); await tickGames();
       return send(res, 200, null, stateResp(me, err ? `"ok":false,"code":${JSON.stringify(err.code)},"extra":${JSON.stringify(err.extra === undefined ? null : err.extra)}` : `"ok":true,"result":${JSON.stringify(result === undefined ? null : result)}`));
     }
     return send(res, 404, { ok: false, code: 'NOT_FOUND' });
