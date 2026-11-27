@@ -1567,6 +1567,59 @@
   }
 
   /* ---------- 云端账号（Supabase）→ 本地镜像 ---------- */
+  function setCloudWallet(localId, w, packs) {
+    return tx(() => {
+      const u = S.users[localId]; if (!u || !w) return false;
+      u.rmCents = +w.rm_cents; u.coins = +w.coins;
+      if (packs) u.packsUsed = Array.from(new Set([...(u.packsUsed || []), ...packs]));
+      return true;
+    });
+  }
+  function mirrorCloudUsers(list) { // Admin：把云端所有用户镜像到本机（不改登录状态）
+    return tx(() => list.map(p => {
+      let u = Object.values(S.users).find(x => x.cloudId === p.id) || Object.values(S.users).find(x => x.username.toLowerCase() === String(p.username).toLowerCase());
+      if (!u) { u = createUserRaw({ username: p.username, password: uid('PW'), nickname: p.nickname }); u.online = false; }
+      u.cloudId = p.id;
+      if (p.display_id && !Object.values(S.users).some(x => x !== u && x.displayId === p.display_id)) u.displayId = p.display_id;
+      u.nickname = p.nickname || u.nickname; u.signature = p.signature || ''; u.region = p.region || '';
+      if (p.profile_done) { u.gender = p.gender; u.birthday = p.birthday; u.profileDone = true; }
+      if (p._wallet) { u.rmCents = +p._wallet.rm_cents; u.coins = +p._wallet.coins; }
+      return u.id;
+    }));
+  }
+  const byCloud = c => Object.values(S.users).find(u => u.cloudId === c);
+  function mirrorRooms(list) {
+    return tx(() => { list.forEach(c => {
+      const ow = byCloud(c.owner); if (!ow || S.rooms.some(x => x.id === c.id)) return;
+      const r = JSON.parse(JSON.stringify(c.data || {})); r.id = c.id; r.owner = ow.id; r.admins = []; r.hot = r.hot || 0;
+      r.seats = Array.from({ length: 9 }, () => ({ uid: null, locked: false, muted: false })); r.seats[0].uid = ow.id;
+      r.guildId = null; S.rooms.push(r); S.roomMsgs[r.id] = S.roomMsgs[r.id] || [];
+    }); return true; });
+  }
+  function mirrorRoomApps(list) {
+    return tx(() => { list.forEach(c => {
+      const u = byCloud(c.user_id); if (!u) return;
+      let a = S.roomApps.find(x => x.cloudId === c.id) || S.roomApps.find(x => !x.cloudId && x.uid === u.id && x.name === c.name && x.status === 'pending');
+      if (!a) { a = { id: uid('RA'), uid: u.id, name: c.name, reason: c.reason || '', guildId: null, status: 'pending', at: Date.parse(c.created_at) || now() }; S.roomApps.push(a); }
+      a.cloudId = c.id;
+      if (a.status === 'pending' && c.status !== 'pending') {
+        a.status = c.status; a.rejectReason = c.reject_reason || ''; a.roomId = c.room_id || null; a.reviewedAt = now();
+        pushNotif(u.id, { type: 'system', text: c.status === 'approved' ? { zh: `你的开厅申请「${a.name}」已通过，房间已创建！`, en: `Your room "${a.name}" was approved and created!` } : { zh: `你的开厅申请「${a.name}」未通过。原因：${a.rejectReason}`, en: `Your room request "${a.name}" was declined. Reason: ${a.rejectReason}` } });
+      }
+    }); return true; });
+  }
+  function ingestRoomMsgs(list) {
+    return tx(() => { let n = 0; list.forEach(c => {
+      const u = byCloud(c.user_id), msgs = S.roomMsgs[c.room_id], b = c.body || {}; if (!u || !msgs) return;
+      if (msgs.some(m => m.cloudId === c.id || (b.lid && m.id === b.lid))) return;
+      const m = { id: uid('RM'), cloudId: c.id, uid: u.id, text: String(b.text || '').slice(0, 200), at: Date.parse(c.created_at) || now(), kind: 'text' };
+      const ms = Object.values(S.users).filter(x => x.id !== u.id && m.text.includes('@' + x.nickname)).map(x => x.id); if (ms.length) m.mentions = ms;
+      if (b.replyTo) m.replyTo = b.replyTo;
+      msgs.push(m); n++;
+    });
+    if (n) Object.values(S.roomMsgs).forEach(ms => { ms.sort((a, b) => a.at - b.at); if (ms.length > 300) ms.splice(0, ms.length - 300); });
+    return n; });
+  }
   function upsertCloudUser(p, adm, password) {
     return tx(() => {
       let u = Object.values(S.users).find(x => x.cloudId === p.id) || Object.values(S.users).find(x => x.username.toLowerCase() === String(p.username).toLowerCase());
@@ -1579,13 +1632,15 @@
       u.status = p.status === 'banned' ? 'banned' : 'active';
       if (adm && adm.status === 'active' && !adminAcct(u.id)) S.adminAccts.push({ uid: u.id, roles: adm.roles, perms: adm.perms || [], scope: { guildId: null, roomIds: [] }, status: 'active', addedBy: 'cloud', at: now() });
       if (u.status === 'banned') fail('BANNED');
+      if (p._wallet) { u.rmCents = +p._wallet.rm_cents; u.coins = +p._wallet.coins; }
+      if (p._packs) u.packsUsed = Array.from(new Set([...(u.packsUsed || []), ...p._packs]));
       u.lastLoginAt = now(); u.online = true; return u.id;
     });
   }
   G.CaratStore = {
     get S() { return S; }, load, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
-    register, login, findUser, completeProfile, updateProfile, upsertCloudUser,
+    register, login, findUser, completeProfile, updateProfile, upsertCloudUser, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,

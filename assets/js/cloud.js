@@ -16,6 +16,12 @@
       sb.from('admin_accounts').select('*').eq('user_id', id).maybeSingle()
     ]);
     if (p.error) throw wrap(p.error);
+    const [w, k] = await Promise.all([
+      sb.from('wallets').select('rm_cents,coins').eq('user_id', id).maybeSingle(),
+      sb.from('packs_used').select('pack_id').eq('user_id', id)
+    ]);
+    if (w.data) p.data._wallet = w.data;
+    if (k.data) p.data._packs = k.data.map(x => x.pack_id);
     return { profile: p.data, admin: a.data || null };
   }
   async function signIn(q, pw) {
@@ -47,11 +53,138 @@
     const r = await sb.from('profiles').update(row).eq('id', cloudId);
     if (r.error) console.warn('[cloud] profile sync failed', r.error.message);
   }
+  /* ---------- 阶段 2：钱包（余额以云端为准） ---------- */
   const C = G.CaratStore;
+  const cid = id => { const u = C && C.S.users[id]; return u && u.cloudId; };
+  const localOf = cloudId => C && Object.values(C.S.users).find(u => u.cloudId === cloudId);
+  function say(msg) {
+    if (G.App && G.App.toast) return G.App.toast(msg, 'err');
+    const root = document.getElementById('toast-root'); if (!root) return console.warn(msg);
+    const t = document.createElement('div'); t.className = 'toast err'; t.textContent = msg; root.appendChild(t); setTimeout(() => t.remove(), 2600);
+  }
+  const errText = e => (G.CaratI18n ? G.CaratI18n.errMsg(e) : e.message);
+  async function syncWallet(localId) {
+    const c = cid(localId); if (!sb || !c) return;
+    const [w, k] = await Promise.all([sb.from('wallets').select('rm_cents,coins').eq('user_id', c).maybeSingle(), sb.from('packs_used').select('pack_id').eq('user_id', c)]);
+    if (w.data) C.setCloudWallet(localId, w.data, k.data ? k.data.map(x => x.pack_id) : null);
+  }
+  // 本地先完成（动画、榜单等照常），同时把同一笔交给服务器；服务器结果覆盖本地余额，被拒则回到服务器余额
+  function send(localId, call) {
+    call.then(r => { if (r.error) throw wrap(r.error); if (r.data) C.setCloudWallet(localId, r.data); })
+      .catch(e => { say(errText(e)); syncWallet(localId); });
+  }
+  const op = (localId, name, args, req) => send(localId, sb.rpc('wallet_op', { p_op: name, p_args: args, p_req: req ? cid(localId) + ':' + req : null }));
+  function coinDelta(fn) { // 记下这次本地操作写入的账单，算出扣了多少、谁收了多少
+    const n = C.S.ledger.length; const r = fn(); return { r, es: C.S.ledger.slice(n) };
+  }
   if (sb && C) {
     const up = C.updateProfile, cp = C.completeProfile;
-    C.updateProfile = (id, patch) => { const r = up(id, patch); const u = C.S.users[id]; pushProfile(u && u.cloudId, patch); return r; };
-    C.completeProfile = (id, v) => { const r = cp(id, v); const u = C.S.users[id]; pushProfile(u && u.cloudId, { gender: u.gender, birthday: u.birthday }); return r; };
+    C.updateProfile = (id, patch) => { const r = up(id, patch); pushProfile(cid(id), patch); return r; };
+    C.completeProfile = (id, v) => { const r = cp(id, v); const u = C.S.users[id]; pushProfile(cid(id), { gender: u.gender, birthday: u.birthday }); return r; };
+
+    const rc = C.recharge, rp = C.rechargePack, wd = C.withdraw, bm = C.buyMall, sg = C.sendGift, wo = C.walletOp;
+    C.recharge = (id, rmCents, x, req) => { const r = rc(id, rmCents, x, req); if (cid(id)) op(id, 'recharge', { rm_cents: rmCents }, req); return r; };
+    C.rechargePack = (id, packId, req) => { const r = rp(id, packId, req); if (cid(id)) op(id, 'pack', { pack_id: packId }, req); return r; };
+    C.withdraw = (id, coins, req) => { const r = wd(id, coins, req); if (cid(id)) op(id, 'withdraw', { coins }, req); return r; };
+    C.buyMall = (id, itemId, dur, req) => {
+      const { r, es } = coinDelta(() => bm(id, itemId, dur, req));
+      const spent = es.filter(e => e.userId === id && e.cat === 'mall').reduce((a, e) => a - e.amount, 0);
+      if (cid(id) && spent > 0) op(id, 'spend', { coins: spent, cat: 'mall', meta: { itemId, dur } }, req);
+      return r;
+    };
+    C.sendGift = (fromId, tos, giftId, qty, roomId, req, bag) => {
+      const { r, es } = coinDelta(() => sg(fromId, tos, giftId, qty, roomId, req, bag));
+      const spent = es.filter(e => e.userId === fromId && e.cat === 'gift_send').reduce((a, e) => a - e.amount, 0);
+      if (cid(fromId) && spent > 0) {
+        const m = {}; es.filter(e => e.cat === 'gift_recv' && cid(e.userId)).forEach(e => { m[cid(e.userId)] = (m[cid(e.userId)] || 0) + e.amount; });
+        op(fromId, 'spend', { coins: spent, cat: 'gift_send', meta: { giftId, qty }, credits: Object.keys(m).map(to => ({ to, coins: m[to] })) }, req);
+        // 收礼方若在本机也有镜像，等服务器入账后刷新
+        Object.keys(m).forEach(c => { const u = localOf(c); if (u && u.id !== fromId) setTimeout(() => syncWallet(u.id), 1500); });
+      }
+      return r;
+    };
+    C.walletOp = (actor, userId, wallet, o, amount, note, req) => {
+      const r = wo(actor, userId, wallet, o, amount, note, req);
+      const t = cid(userId);
+      if (t && cid(actor)) send(userId, sb.rpc('admin_wallet_op', { p_target: t, p_wallet: wallet, p_op: o, p_amount: amount, p_note: note || '', p_req: req ? 'A:' + req : null }));
+      return r;
+    };
   }
-  G.CaratCloud = { on: !off, signIn, signUp, signOut, pushProfile, loadMe };
+  /* ---------- 阶段 3：开厅申请 / 房间 / 房间聊天 ---------- */
+  const log = r => { if (r && r.error) { console.warn('[cloud]', r.error.message); say(errText(wrap(r.error))); } return r; };
+  async function pushRoom(roomId) {
+    const r = C.S.rooms.find(x => x.id === roomId); if (!r || !cid(r.owner)) return;
+    const data = { name: r.name, displayId: r.displayId, tags: r.tags, cover: r.cover, cat: r.cat, notice: r.notice, official: !!r.official };
+    log(await sb.from('rooms').upsert({ id: r.id, owner: cid(r.owner), data }));
+  }
+  if (sb && C) {
+    const ar = C.applyRoom, rv = C.reviewRoomApp, co = C.createOfficialRoom, rs = C.roomSend;
+    C.applyRoom = (userId, name, reason) => {
+      const r = ar(userId, name, reason);
+      if (cid(userId)) sb.from('room_apps').insert({ user_id: cid(userId), name: String(name).trim(), reason: reason || '' }).select().single()
+        .then(x => { log(x); if (x.data) C.mirrorRoomApps([x.data]); });
+      return r;
+    };
+    C.reviewRoomApp = (actor, appId, approve, reason) => {
+      const r = rv(actor, appId, approve, reason);
+      const a = C.S.roomApps.find(x => x.id === appId);
+      if (a && a.cloudId) (async () => {
+        if (approve && a.roomId) await pushRoom(a.roomId);
+        log(await sb.from('room_apps').update({ status: approve ? 'approved' : 'rejected', reject_reason: approve ? '' : String(reason || '').trim(), room_id: a.roomId || null, reviewed_by: cid(actor) }).eq('id', a.cloudId));
+      })();
+      return r;
+    };
+    if (co) C.createOfficialRoom = (actor, name, ownerUid) => { const id = co(actor, name, ownerUid); pushRoom(id); return id; };
+    C.roomSend = (rid, userId, text, replyId) => {
+      const r = rs(rid, userId, text, replyId);
+      const msgs = C.S.roomMsgs[rid] || []; const m = msgs[msgs.length - 1];
+      if (cid(userId) && m && m.uid === userId) {
+        const body = { text: m.text, lid: m.id }; if (m.replyTo) body.replyTo = m.replyTo;
+        sb.from('room_msgs').insert({ room_id: rid, user_id: cid(userId), body }).select('id').single().then(x => { if (x.error) return log(x); C.tx(() => { m.cloudId = x.data.id; }); });
+      }
+      return r;
+    };
+  }
+  // 拉取云端：用户、余额（Admin）、房间、开厅申请、最近聊天
+  async function pullAll() {
+    if (!sb || !C) return;
+    const [p, w, rm, ap, ms] = await Promise.all([
+      sb.from('profiles').select('*'), sb.from('wallets').select('user_id,rm_cents,coins'),
+      sb.from('rooms').select('*').eq('status', 'open'), sb.from('room_apps').select('*').order('created_at'),
+      sb.from('room_msgs').select('*').order('id', { ascending: false }).limit(300)
+    ]);
+    if (p.data) {
+      const wm = {}; (w.data || []).forEach(x => { wm[x.user_id] = x; });
+      p.data.forEach(x => { if (wm[x.id]) x._wallet = wm[x.id]; });
+      C.mirrorCloudUsers(p.data);
+    }
+    if (rm.data) C.mirrorRooms(rm.data);
+    if (ap.data) C.mirrorRoomApps(ap.data);
+    if (ms.data) C.ingestRoomMsgs(ms.data.reverse());
+  }
+  // 打开页面时：已登录 → 同步，并订阅实时变化
+  let chan = null;
+  async function boot() {
+    if (!sb || !C) return;
+    const { data } = await sb.auth.getSession(); const s = data && data.session; if (!s) return;
+    await pullAll();
+    const u = localOf(s.user.id); if (u) syncWallet(u.id);
+    // 之前只存在本机、还没送到云端的开厅申请 → 补送
+    if (u) C.S.roomApps.filter(x => x.uid === u.id && x.status === 'pending' && !x.cloudId).forEach(x => {
+      sb.from('room_apps').insert({ user_id: s.user.id, name: x.name, reason: x.reason || '' }).select().single().then(r => { if (r.data) C.mirrorRoomApps([r.data]); });
+    });
+    if (chan) return;
+    chan = sb.channel('carat-' + s.user.id)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'wallets', filter: 'user_id=eq.' + s.user.id }, ev => { const v = localOf(s.user.id); if (v && ev.new) C.setCloudWallet(v.id, ev.new); })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'room_msgs' }, ev => { if (!localOf(ev.new.user_id)) pullAll(); else C.ingestRoomMsgs([ev.new]); })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'room_apps' }, ev => { if (ev.new && ev.new.id) { if (!localOf(ev.new.user_id)) pullAll(); else C.mirrorRoomApps([ev.new]); } })
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'rooms' }, () => pullAll())
+      .subscribe();
+  }
+  if (sb) {
+    sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_IN') setTimeout(boot, 300); if (ev === 'SIGNED_OUT' && chan) { sb.removeChannel(chan); chan = null; } });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') boot(); });
+    setTimeout(boot, 500);
+  }
+  G.CaratCloud = { on: !off, signIn, signUp, signOut, pushProfile, loadMe, syncWallet, pullAll };
 })(typeof window !== 'undefined' ? window : globalThis);
