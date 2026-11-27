@@ -266,12 +266,12 @@ console.log('\n[V3 玩家端：41 款礼物 / 首充 / 财富等级 / 背包开�
   ok('首充数值 9000+500 / 15000+1000 / 30000+2500', C.S.config.firstPacks.map(p => p.coins + '+' + p.bonus).join() === '9000+500,15000+1000,30000+2500');
   ok('首充礼物不在直送列表', C.S.gifts.filter(g => g.packOnly).every(g => g.listed === false));
   const T2 = C.WEALTH_TABLE;
-  ok('财富等级节点正确', T2[0] === 0 && T2[1] === 100 && T2[5] === 1000 && T2[35] === 200000 && T2[36] === 220000 && T2[39] === 280000 && T2[40] === 300000 && T2[100] === 30000000);
-  ok('Lv.2–4 线性', T2[2] === 325 && T2[3] === 550 && T2[4] === 775);
+  ok('财富等级节点正确', T2[0] === 0 && T2[1] === 1000 && T2[5] === 10000 && T2[35] === 1600000 && T2[36] === 1780000 && T2[39] === 2320000 && T2[40] === 2500000 && T2[100] === 300000000);
+  ok('Lv.2–4 线性', T2[2] === 3250 && T2[3] === 5500 && T2[4] === 7750);
   ok('Lv.0–100 严格递增且为整数', T2.length === 101 && T2.every((v, i) => Number.isInteger(v) && (i === 0 || v > T2[i - 1])));
-  ok('一次跨多级', C.levelOf(5000).level === 10 && C.levelOf(4999).level === 9 && C.levelOf(0).level === 0 && C.levelOf(99).level === 0);
-  ok('满级不显示下一级', C.levelOf(40000000).level === 100 && C.levelOf(40000000).next === null);
-  ok('徽章色系每 20 级', C.levelOf(100).tier === 1 && C.levelOf(T2[20]).tier === 1 && C.levelOf(T2[21]).tier === 2 && C.levelOf(T2[81]).tier === 5 && C.levelOf(0).tier === 0);
+  ok('一次跨多级', C.levelOf(50000).level === 10 && C.levelOf(49999).level === 9 && C.levelOf(0).level === 0 && C.levelOf(999).level === 0);
+  ok('满级不显示下一级', C.levelOf(400000000).level === 100 && C.levelOf(400000000).next === null);
+  ok('徽章色系每 20 级', C.levelOf(1000).tier === 1 && C.levelOf(T2[20]).tier === 1 && C.levelOf(T2[21]).tier === 2 && C.levelOf(T2[81]).tier === 5 && C.levelOf(0).tier === 0);
   const a = C.register({ username: 'vthreea', password: '123456', nickname: 'V3A' }), b = C.register({ username: 'vthreeb', password: '123456', nickname: 'V3B' });
   C.tx(() => { C.S.users[a].coins = 45000; });
   const sp0 = C.S.users[a].giftSpent;

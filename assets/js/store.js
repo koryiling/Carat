@@ -1253,11 +1253,11 @@
       anim: dur ? { dur, src: null, type: null } : null, sound: null, listed: true, broadcast: { mode: 'tiered' }, sort: n, series: 'direct', createdAt: now() };
   }
   /* 财富等级：Lv.0–100，按确认节点线性插值（整数，严格递增） */
-  const WEALTH_NODES = [[0, 0], [1, 100], [5, 1000], [10, 5000], [15, 15000], [20, 30000], [25, 60000], [30, 120000], [35, 200000], [40, 300000], [45, 500000], [50, 750000], [55, 1000000], [60, 1500000], [65, 2000000], [70, 3000000], [75, 4500000], [80, 6000000], [85, 9000000], [90, 12000000], [95, 18000000], [100, 30000000]];
-  const WEALTH_TABLE = (() => { const t = []; for (let i = 0; i < WEALTH_NODES.length - 1; i++) { const [a, va] = WEALTH_NODES[i], [b, vb] = WEALTH_NODES[i + 1]; for (let n = a; n < b; n++) t[n] = va + (vb - va) * (n - a) / (b - a); } t[100] = 30000000; return t; })();
+  const WEALTH_NODES = [[0, 0], [1, 1000], [5, 10000], [10, 50000], [15, 150000], [20, 300000], [25, 600000], [30, 1000000], [35, 1600000], [40, 2500000], [45, 4000000], [50, 6000000], [55, 9000000], [60, 13000000], [65, 18000000], [70, 25000000], [75, 35000000], [80, 50000000], [85, 70000000], [90, 100000000], [95, 150000000], [100, 300000000]]; // 2026-11-27 加大跨度（约原来 10 倍）
+  const WEALTH_TABLE = (() => { const t = []; for (let i = 0; i < WEALTH_NODES.length - 1; i++) { const [a, va] = WEALTH_NODES[i], [b, vb] = WEALTH_NODES[i + 1]; for (let n = a; n < b; n++) t[n] = va + (vb - va) * (n - a) / (b - a); } t[100] = 300000000; return t; })();
   /* 魅力等级（已确认）：Lv.0–100，累计收到礼物原价（不计自己送给自己），节点间线性插值 */
-  const CHARM_NODES = [[0, 0], [1, 200], [20, 50000], [40, 500000], [60, 2500000], [80, 10000000], [100, 50000000]];
-  const CHARM_TABLE = (() => { const t = []; for (let i = 0; i < CHARM_NODES.length - 1; i++) { const [a, va] = CHARM_NODES[i], [b, vb] = CHARM_NODES[i + 1]; for (let n = a; n < b; n++) t[n] = Math.round(va + (vb - va) * (n - a) / (b - a)); } t[100] = 50000000; return t; })();
+  const CHARM_NODES = [[0, 0], [1, 1000], [20, 300000], [40, 3000000], [60, 15000000], [80, 60000000], [100, 300000000]]; // 2026-11-27 加大跨度（约原来 6 倍）
+  const CHARM_TABLE = (() => { const t = []; for (let i = 0; i < CHARM_NODES.length - 1; i++) { const [a, va] = CHARM_NODES[i], [b, vb] = CHARM_NODES[i + 1]; for (let n = a; n < b; n++) t[n] = Math.round(va + (vb - va) * (n - a) / (b - a)); } t[100] = 300000000; return t; })();
   const CHARM_TIERS = [['', '未升级', 'Unranked'], ['sakura', '初绽 · 樱粉', 'Bloom · Sakura Pink'], ['lilac', '心悦 · 薰紫', 'Delight · Lilac'], ['rose', '倾心 · 玫红', 'Devotion · Rose'], ['champagne', '璀璨 · 香槟金', 'Radiance · Champagne'], ['iris', '绝世 · 幻彩蓝', 'Peerless · Iris Blue']];
   function charmValue(userId) { return S.ledger.filter(e => e.userId === userId && e.cat === 'gift_recv').reduce((a, e) => a + (e.meta.value || 0), 0); }
   function charmOf(v) { v = v || 0; let lv = 0; while (lv < 100 && CHARM_TABLE[lv + 1] <= v) lv++; const next = lv < 100 ? CHARM_TABLE[lv + 1] : null; return { level: lv, next, need: next == null ? 0 : next - v, cur: CHARM_TABLE[lv], tier: lv === 0 ? 0 : Math.ceil(lv / 20), max: lv === 100, value: v }; }
