@@ -1391,8 +1391,9 @@
     res.cfgVer = G.cfg.ver; if (no < dwwRound().no || dwwRound().phase === 'draw') G.dww.results[no] = res; return res;
   }
   // 连续点的多笔下注合并成一次（list = [[人物, 金额], …]），整批同时判断是否还在下注时间
-  function dwwBets(u, list, reqId) {
+  function dwwBets(u, list, reqId, round) {
     return tx(() => once(reqId, () => { gameOpen('dww', u); const G = ensureGames(), c = G.cfg.dww; const rd = dwwRound(); if (rd.phase !== 'bet') fail('DWW_CLOSED');
+      if (round != null && +round !== rd.no) fail('DWW_CLOSED'); // 玩家点的那一轮已经结束：整批退回，不会跑到下一轮
       const items = (Array.isArray(list) ? list : []).slice(0, 300); if (!items.length) fail('BAD_QTY'); let bal = null;
       items.forEach(([charId, amount]) => { if (!DWW_CHARS.some(x => x.id === charId)) fail('NOT_FOUND'); amount = +amount; if (!c.chips.includes(amount)) fail('BAD_QTY');
         bal = pay(u, -amount, 'game_bet', { game: 'dww', round: rd.no, charId }); const bets = G.dww.bets[rd.no] = G.dww.bets[rd.no] || []; bets.push({ uid: u, charId, amount, at: now(), before: bal.before, test: gTest || undefined }); });
