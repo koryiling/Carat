@@ -94,7 +94,7 @@
         <div class="dw-tr"><button class="dw-ic" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="dw-ic" data-a="closeModal">${icon('x')}</button></div></div>
       <div class="dw-stat"><span class="dw-bal">${icon('diamond')}<b>${num(fast ? Math.max(0, fast.avail - pendSum) : gBal('dww'))}</b>${gLive('dww') ? `<button data-a="dwwTopup" title="${L('充值', 'Top up')}">+</button>` : testTag()}</span>
         <div class="dw-cd ${rd.phase}"><b id="dwwCd">${left}</b><i>${rd.phase === 'bet' ? 'S' : rd.phase === 'lock' ? L('结算', 'LOCK') : L('开奖', 'DRAW')}</i></div>
-        <span class="dw-round">${L('第 ' + num(rd.no) + ' 轮', 'Round ' + num(rd.no))}</span></div>
+        <span></span></div>
       <div class="dw-msg">${rd.phase === 'lock' ? `<b class="dw-lock">${L('停止下注 · 结算中…', 'Bets closed · settling…')}</b>` : rd.phase === 'draw' ? (res ? `<b class="dw-hit">${res.type !== 'single' ? sp[res.type] + '！' : esc(T(C.DWW_CHARS.find(x => x.id === res.win[0]).name))}</b>` : `<b>${L('开奖中…', 'Drawing…')}</b>`) : total ? `${L('本轮已下注', 'Bet this round')} <b>${num(total)}</b>` : L('选好面额，点人物就下注', 'Pick an amount, tap a character to bet')}</div>
       <div class="dw-grid">${C.DWW_CHARS.map(card).join('')}</div>
       <div class="dw-chips">${c.chips.map(v => `<button class="${chip === v ? 'on' : ''}" data-a="gChip" data-v="${v}">${icon('diamond')}${num(v)}</button>`).join('')}</div>
