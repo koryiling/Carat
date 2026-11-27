@@ -717,7 +717,7 @@
     const it = animQ.shift(); if (!it) { animBusy = false; combo = 0; if (comboEl) { comboEl.remove(); comboEl = null; } return; } animBusy = true;
     const g = it.g; const dur = ((g.anim && g.anim.dur) || 3) * 1000; const layer = fxLayer();
     if (g.anim && g.anim.src) { // 正式动画资源（视频 / 动图）优先
-      const el = document.createElement('div'); el.className = 'ganim full'; const vid = /^data:video|\.(webm|mp4)$/i.test(g.anim.src) || /^video/.test(g.anim.type || '');
+      const el = document.createElement('div'); el.className = 'ganim full'; const vid = /^data:video|\.(webm|mp4)$|[?&]m=video/i.test(g.anim.src) || /^video/.test(g.anim.type || '');
       el.innerHTML = `<div class="ga-media">${vid ? `<video src="${g.anim.src}" autoplay muted playsinline></video>` : `<img src="${g.anim.src}" alt="">`}</div>`; layer.appendChild(el); playSound(g);
       setTimeout(() => { el.remove(); nextAnim(); }, dur + 60); return;
     }

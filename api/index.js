@@ -96,9 +96,10 @@ async function loadSnapshot() {
   let [r] = await db()`select version, data from carat_state where id = 1`;
   if (!r) { cur = null; C.reset(); await db()`insert into carat_state (id, version, data) values (1, 0, ${cur}) on conflict (id) do nothing`; [r] = await db()`select version, data from carat_state where id = 1`; }
   cur = r.data; curV = +r.version; snapV = curV; C.load();
+  if (await externState()) await db()`update carat_state set data = ${cur}, updated_at = now() where id = 1 and version = ${curV}`; // 旧快照里的媒体搬出去后马上存回
 }
 const SNAP_EVERY = 50; // 每 50 个事件存一次快照（冷启动最多只需补 50 个）
-async function saveSnap(runner) { const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
+async function saveSnap(runner) { await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
 async function catchUp(runner) { // 套用快照之后的新事件
   for (;;) {
     const rows = await runner`select seq, ev from carat_events where seq > ${curV} order by seq limit 1000`;
@@ -134,16 +135,25 @@ async function commit(fn, args, t, extra) {
 }
 
 /* ---------- 图片：从共享数据里搬出去，单独存放，按需下载 ---------- */
-const IMG_RE = /^(img:)?data:(image\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/;
-async function externArgs(v) {
+const IMG_RE = /^(img:)?data:((?:image|video|audio)\/[a-zA-Z0-9.+-]+);base64,([\s\S]+)$/; // 图片 / 影片 / 音效都搬出去
+async function externArgs(v, keepBig) {
   if (typeof v === 'string') { if (v.length < 200) return v; const m = v.match(IMG_RE); if (!m) return v;
-    const buf = Buffer.from(m[3], 'base64'); if (buf.length > 4 * 1024 * 1024) return '';
+    const buf = Buffer.from(m[3], 'base64'); if (buf.length > 4 * 1024 * 1024) return keepBig ? v : '';
     const id = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 24);
     await db()`insert into carat_img (id, mime, data) values (${id}, ${m[2]}, ${buf}) on conflict (id) do nothing`;
-    return (m[1] || '') + '/api/index?op=img&id=' + id; }
-  if (Array.isArray(v)) { const o = []; for (const x of v) o.push(await externArgs(x)); return o; }
-  if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = await externArgs(v[k]); return o; }
+    return (m[1] || '') + '/api/index?op=img&id=' + id + (/^image/.test(m[2]) ? '' : '&m=' + m[2].split('/')[0]); }
+  if (Array.isArray(v)) { const o = []; for (const x of v) o.push(await externArgs(x, keepBig)); return o; }
+  if (v && typeof v === 'object') { const o = {}; for (const k of Object.keys(v)) o[k] = await externArgs(v[k], keepBig); return o; }
   return v;
+}
+// 平台资料里旧的内嵌媒体（动态影片、后台上传的动画 / 音效）：原地换成链接 → 资料变小，每个动作就快
+async function externState() {
+  let n = 0;
+  const walk = async o => { for (const k of Object.keys(o)) { const v = o[k];
+    if (typeof v === 'string') { if (v.length > 1000 && IMG_RE.test(v)) { const nv = await externArgs(v, true); if (nv !== v) { o[k] = nv; n++; } } }
+    else if (v && typeof v === 'object') await walk(v); } };
+  await walk(C.S); if (n) { C.setStateQuiet(C.S); console.log('[extern] moved', n, 'media out, state bytes', cur.length); }
+  return n;
 }
 
 /* ---------- 登录身份（Supabase Auth） ---------- */
@@ -262,7 +272,12 @@ module.exports = async (req, res) => {
       await init(); const [r] = id ? await db()`select mime, data from carat_img where id = ${id}` : [];
       if (!r) { res.statusCode = 404; return res.end(''); }
       res.statusCode = 200; res.setHeader('Content-Type', r.mime); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); res.setHeader('CDN-Cache-Control', 'public, s-maxage=31536000, immutable'); res.setHeader('Vercel-CDN-Cache-Control', 'public, s-maxage=31536000, immutable');
-      return res.end(Buffer.from(r.data));
+      const buf = Buffer.from(r.data); res.setHeader('Accept-Ranges', 'bytes');
+      const rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || ''); // 影片分段读取（iPhone 播放需要）
+      if (rg && (rg[1] || rg[2])) { let a = rg[1] ? +rg[1] : buf.length - +rg[2], b = rg[1] && rg[2] ? +rg[2] : buf.length - 1; a = Math.max(0, a); b = Math.min(buf.length - 1, b);
+        if (a > b) { res.statusCode = 416; res.setHeader('Content-Range', 'bytes */' + buf.length); return res.end(); }
+        res.statusCode = 206; res.setHeader('Content-Range', 'bytes ' + a + '-' + b + '/' + buf.length); return res.end(buf.subarray(a, b + 1)); }
+      return res.end(buf);
     }
     if (op === 'keepalive') { // 每天由 Vercel Cron 调用：查一次数据库 + 调一次 Supabase API，避免免费项目因闲置被暂停
       await init(); const [r] = await db()`select version, now() as at from carat_state where id = 1`;
@@ -270,7 +285,7 @@ module.exports = async (req, res) => {
       console.log('[keepalive]', r && r.at, 'api', api);
       return send(res, 200, { ok: true, v: r ? +r.version : null, api });
     }
-    if (op === 'ping') { await readState(); return send(res, 200, { ok: true, m: maintAt(), b: BUILD, t: Date.now(), v: curV, users: Object.keys(C.S.users).length, wipedNow: wiped }); }
+    if (op === 'ping') { await readState(); return send(res, 200, { ok: true, m: maintAt(), b: BUILD, t: Date.now(), v: curV, users: Object.keys(C.S.users).length, bytes: cur ? cur.length : 0, wipedNow: wiped }); }
     if (op === 'pwreq' && req.method === 'POST') { // 忘记密码：不需要登录
       const b = req.body || {}; await commit('addPwRequest', [String(b.username || '').slice(0, 30), String(b.note || '').slice(0, 200)], Date.now());
       return send(res, 200, { ok: true });
