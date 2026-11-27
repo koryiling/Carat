@@ -371,7 +371,7 @@
   function roomCard(r) {
     const n = r.seats.filter(s => s.uid).length; const g = r.guildId && S().guilds.find(x => x.id === r.guildId);
     return `<article class="room-card ${r.pwHash ? 'locked' : ''}" data-a="enterRoom" data-id="${r.id}">${r.pwHash ? `<span class="rc-lock">${icon('lock')}</span>` : ''}
-      <div class="rc-cover">${A.cover(r.cover)}<span class="rc-live"><i></i>${L('文字厅', 'Text')}</span></div>
+      <div class="rc-cover">${(r.coverImg ? `<img class="room-cover-img" src="${esc(r.coverImg)}" alt="">` : A.cover(r.cover))}<span class="rc-live"><i></i>${L('文字厅', 'Text')}</span></div>
       <div class="rc-body"><h4 class="ellipsis">${esc(T(r.name))}</h4>
         <div class="row wrap rc-tags">${r.tags.slice(0, 2).map(t => `<span class="tag">${L(...(TAGN[t] || [t, t]))}</span>`).join('')}${g ? `<span class="tag peach">${esc(I.lang === 'en' ? g.nameEn : g.name)}</span>` : ''}</div>
         <div class="row between rc-foot"><div class="ava-stack">${r.seats.filter(s => s.uid).slice(0, 4).map(s => ava(s.uid, 22, { link: false, frame: false })).join('')}<span class="tiny muted">${n}/9 ${L('麦', 'seats')}</span></div><span class="hot">${icon('sparkle')} ${num(r.hot)}</span></div>
@@ -417,7 +417,7 @@
       return `<div class="room-page ${r.bg ? 'has-bg' : ''}" ${r.bg ? `style="--room-bg:url('${esc(r.bg)}')"` : ''}>
         <div class="room-deco"><i class="lf l1"></i><i class="lf l2"></i><i class="lf l3"></i><i class="sp s1">✦</i><i class="sp s2">✧</i><i class="sp s3">✦</i></div>
         <header class="room-top"><button class="icon-btn light" data-a="back">${icon('back')}</button>
-          <div class="room-id"><span class="room-thumb">${A.cover(r.cover)}</span><div class="grow"><b class="ellipsis">${esc(T(r.name))}</b><span>ID: ${r.displayId}${g ? ' · ' + esc(I.lang === 'en' ? g.nameEn : g.name) : ''}</span></div></div>
+          <div class="room-id"><span class="room-thumb">${(r.coverImg ? `<img class="room-cover-img" src="${esc(r.coverImg)}" alt="">` : A.cover(r.cover))}</span><div class="grow"><b class="ellipsis">${esc(T(r.name))}</b><span>ID: ${r.displayId}${g ? ' · ' + esc(I.lang === 'en' ? g.nameEn : g.name) : ''}</span></div></div>
           ${roomGiftBar(r)}
           <span class="room-online">${Math.max(1, Object.values(S().users).filter(x => x.online && x.roomId === r.id).length)} ${L('在线', 'online')}</span>
           <button class="icon-btn light" data-a="shareRoom">${icon('share')}</button><button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
@@ -490,7 +490,7 @@
       b.innerHTML = `<div class="rk-head"><div class="rk-kind">${kinds.map(([v, zh, en]) => `<button class="${k.kind === v ? 'on' : ''}" data-a="rkSet" data-f="kind" data-v="${v}">${L(zh, en)}</button>`).join('')}</div></div>
         <div class="rk-periods">${PERIODS.map(([v, zh, en]) => `<button class="${k.period === v ? 'on' : ''}" data-a="rkSet" data-f="period" data-v="${v}">${L(zh, en)}</button>`).join('')}</div>
         <div class="rk-sub tiny">${L('全站房间 · 按房间收到的礼物总价值（厅魅力）', 'All rooms · by value of gifts received in the room')}</div>
-        <div class="rk-list">${list.length ? list.map((x, i) => { const r = roomOf(x.rid); return `<div class="rk-row" data-a="enterRoom" data-id="${x.rid}"><span class="rk-n ${i < 3 ? 'top' : ''}">${i + 1}</span><span class="rk-room">${A.cover(r.cover)}</span><div class="grow"><b>${esc(T(r.name))}</b><div class="tiny muted">ID ${r.displayId} · ${esc((user(r.owner) || {}).nickname || '')}</div></div><span class="rk-v">${icon('heart')}${num(x.value)}</span></div>`; }).join('') : `<div class="empty small">${L('这段时间还没有房间上榜', 'No rooms ranked yet')}</div>`}</div>`;
+        <div class="rk-list">${list.length ? list.map((x, i) => { const r = roomOf(x.rid); return `<div class="rk-row" data-a="enterRoom" data-id="${x.rid}"><span class="rk-n ${i < 3 ? 'top' : ''}">${i + 1}</span><span class="rk-room">${(r.coverImg ? `<img class="room-cover-img" src="${esc(r.coverImg)}" alt="">` : A.cover(r.cover))}</span><div class="grow"><b>${esc(T(r.name))}</b><div class="tiny muted">ID ${r.displayId} · ${esc((user(r.owner) || {}).nickname || '')}</div></div><span class="rk-v">${icon('heart')}${num(x.value)}</span></div>`; }).join('') : `<div class="empty small">${L('这段时间还没有房间上榜', 'No rooms ranked yet')}</div>`}</div>`;
       return;
     }
     const list = C.rankings(k.kind, k.period, k.scope === 'room' ? k.rid : null);
@@ -636,14 +636,18 @@
       ${owner ? `<div class="field"><label>${L('房间密码', 'Room password')} <span class="tiny muted">${r.pwHash ? L('（目前有密码）', '(currently set)') : L('（目前没有）', '(none)')}</span></label>
         <input class="input" id="rsPw" type="password" inputmode="numeric" maxlength="8" placeholder="${L('4–8 位数字；留空 = 不改', '4–8 digits; empty = unchanged')}" autocomplete="new-password">
         ${r.pwHash ? `<label class="check mt8"><input type="checkbox" id="rsPwOff"> ${L('取消密码（所有人都能进）', 'Remove password')}</label>` : ''}</div>
+      <div class="field"><label>${L('房间封面（头像）', 'Room cover')}</label><div class="row wrap"><span class="rs-cover">${r.coverImg ? `<img class="room-cover-img" src="${esc(r.coverImg)}" alt="">` : A.cover(r.cover)}</span><label class="btn sm soft">${icon('camera')} ${L('更换封面', 'Change')}<input type="file" accept="image/*" hidden id="rsCover"></label>${r.coverImg ? `<button class="btn sm ghost" id="rsCoverOff">${L('改回默认', 'Reset')}</button>` : ''}<span class="tiny muted" id="rsCoverTip"></span></div></div>
       <div class="field"><label>${L('房间背景', 'Background')}</label><div class="row wrap"><label class="btn sm soft">${icon('image')} ${L('上传背景', 'Upload')}<input type="file" accept="image/*" hidden id="rsBg"></label>${r.bg ? `<button class="btn sm ghost" id="rsBgOff">${L('改回默认', 'Reset')}</button>` : ''}<span class="tiny muted" id="rsBgTip"></span></div></div>` : ''}`,
       foot: `<button class="btn block" id="rsSave">${L('保存', 'Save')}</button>` });
+    let cover; const ctip = ov.querySelector('#rsCoverTip'); const cf = ov.querySelector('#rsCover');
+    if (cf) cf.addEventListener('change', async () => { const file = cf.files[0]; if (!file) return; try { cover = await App.compress(file, 400); if (ctip) ctip.textContent = L('已选好，按保存', 'Selected — tap Save'); const pv = ov.querySelector('.rs-cover'); if (pv) pv.innerHTML = '<img class="room-cover-img" src="' + cover + '" alt="">'; } catch (e) { toast(L('这张图片无法读取', 'Cannot read this image'), 'err'); } });
+    const coff = ov.querySelector('#rsCoverOff'); if (coff) coff.addEventListener('click', () => { cover = null; if (ctip) ctip.textContent = L('将改回默认封面，按保存', 'Will reset — tap Save'); });
     let bg; const tip = ov.querySelector('#rsBgTip');
     const f = ov.querySelector('#rsBg'); if (f) f.addEventListener('change', async () => { const file = f.files[0]; if (!file) return; try { bg = await App.compress(file, 1280); if (tip) tip.textContent = L('已选好，按保存', 'Selected — tap Save'); } catch (e) { toast(L('这张图片无法读取', 'Cannot read this image'), 'err'); } });
     const off = ov.querySelector('#rsBgOff'); if (off) off.addEventListener('click', () => { bg = null; if (tip) tip.textContent = L('将改回默认背景，按保存', 'Will reset — tap Save'); });
     ov.querySelector('#rsSave').addEventListener('click', () => {
       const patch = { notice: ov.querySelector('#rsNotice').value };
-      if (owner) { patch.name = ov.querySelector('#rsName').value; const pw = ov.querySelector('#rsPw').value.trim(); const pwOff = ov.querySelector('#rsPwOff'); if (pwOff && pwOff.checked) patch.password = ''; else if (pw) patch.password = pw; if (bg !== undefined) patch.bg = bg; }
+      if (owner) { patch.name = ov.querySelector('#rsName').value; const pw = ov.querySelector('#rsPw').value.trim(); const pwOff = ov.querySelector('#rsPwOff'); if (pwOff && pwOff.checked) patch.password = ''; else if (pw) patch.password = pw; if (bg !== undefined) patch.bg = bg; if (cover !== undefined) patch.coverImg = cover; }
       if (guard(() => C.updateRoomSettings(App.me, r.id, patch))) { if (patch.password) ui.unlocked[r.id] = true; ov._close(); toast(L('房间设定已保存', 'Room settings saved'), 'ok'); }
     });
   };

@@ -1114,11 +1114,12 @@
       const r = S.rooms.find(x => x.id === rid); if (!r) fail('NOT_FOUND');
       const role = roomRole(r, actor); const sup = isSuper(actor); if (role === 'member' && !sup) fail('NO_PERMISSION');
       const ownerLike = role === 'owner' || sup; patch = patch || {};
-      Object.keys(patch).forEach(k => { if (!['name', 'notice', 'password', 'bg'].includes(k)) fail('FIELD_LOCKED', k); if (k !== 'notice' && !ownerLike) fail('NO_PERMISSION'); });
+      Object.keys(patch).forEach(k => { if (!['name', 'notice', 'password', 'bg', 'coverImg'].includes(k)) fail('FIELD_LOCKED', k); if (k !== 'notice' && !ownerLike) fail('NO_PERMISSION'); });
       if ('name' in patch) { const n = String(patch.name || '').trim(); if (!n || n.length > 20) fail('BAD_NAME'); r.name = { zh: n, en: n }; }
       if ('notice' in patch) { const n = String(patch.notice || '').trim().slice(0, 120); r.notice = { zh: n, en: n }; }
       if ('password' in patch) { const p = String(patch.password || '').trim(); if (p && !/^\d{4,8}$/.test(p)) fail('BAD_ROOM_PW'); r.pwHash = p ? hashPw('room:' + p) : null; }
       if ('bg' in patch) r.bg = patch.bg || null;
+      if ('coverImg' in patch) r.coverImg = patch.coverImg || null; // 房间封面（头像）
       return true;
     });
   }

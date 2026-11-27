@@ -819,3 +819,22 @@ body { font-family: system-ui, 'Microsoft YaHei', sans-serif; background: radial
 /* 维修通知：顶部中间的小胶囊，不挡任何按钮（点击会穿过去） */
 .maint-bar { left: 50%; right: auto; transform: translateX(-50%); top: max(6px, env(safe-area-inset-top)); padding: 3px 12px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; pointer-events: none; opacity: .93; box-shadow: 0 2px 8px rgba(0,0,0,.2); animation: none; }
 .maint-bar b { min-width: 0; padding: 0 4px; margin: 0 1px; border-radius: 6px; }
+/* 榜单（手机）：时间分页不再被裁掉；VIP 小皇冠不被切掉 */
+.rk-periods { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; overflow: visible; padding: 10px 14px 6px; }
+.rk-periods button { height: auto; min-height: 34px; padding: 6px 4px; line-height: 1.2; font-size: 13px; white-space: nowrap; }
+.rk-sub { padding: 6px 14px 4px; }
+.pod-tags { overflow: visible; flex-wrap: wrap; } .pod .vip { white-space: nowrap; line-height: 18px; }
+/* 房间封面（房主上传的图） */
+.room-cover-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rs-cover { width: 56px; height: 56px; border-radius: 12px; overflow: hidden; display: inline-grid; place-items: center; } .rs-cover svg { width: 100%; height: 100%; }
+/* ===== 手机：防止溢出 ===== */
+html, body { max-width: 100%; overflow-x: hidden; }
+.page, .me2, .me2-main, .me2-grid, .lux-wallet, .lw-rows { min-width: 0; max-width: 100%; }
+.lw-row { min-width: 0; } .lw-row .grow { min-width: 0; flex: 1 1 auto; }
+.lw-row .grow b { display: block; font-size: clamp(13px, 4.2vw, 18px); overflow-wrap: anywhere; line-height: 1.2; }
+.lw-plus { flex: none; }
+.hero-meta { flex-wrap: wrap; min-width: 0; }
+@media (max-width: 767px) {
+  .lw-rows { display: flex; flex-direction: column; } .lw-row + .lw-row { border-left: 0; border-top: 1px solid #EFE6CF; }
+  .quick6 { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; } .q6 { min-width: 0; }
+}
