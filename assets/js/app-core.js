@@ -633,7 +633,7 @@
     if (!(rid in seenGift)) { seenGift[rid] = last; return; }
     if (seenGift[rid] === last) return;
     const i = msgs.findIndex(m => m.id === seenGift[rid]); const fresh = msgs.slice(i + 1); seenGift[rid] = last;
-    const done = new Set(); const boxes = {};
+    const done = new Set(); const boxes = {}; const groups = {};
     fresh.forEach(m => { // 盲盒：同一次送出的奖品合在一起，播放开盒动画
       if (m.kind !== 'gift' || !m.box || m.uid === App.me || C.now() - m.at > 30000) return;
       const k = m.uid + '|' + m.box + '|' + Math.floor(m.at / 3000); const b = boxes[k] = boxes[k] || [];
@@ -643,9 +643,9 @@
     fresh.forEach(m => {
       if (m.kind !== 'gift' || m.box || m.uid === App.me || C.now() - m.at > 30000) return;
       const g = gift(m.giftId); if (!g || !(g.anim && g.price >= (S().config.animMinPrice || 5200))) return;
-      const k = m.uid + '|' + m.giftId + '|' + m.qty + '|' + Math.floor(m.at / 3000); if (done.has(k)) return; done.add(k);
-      const fu = user(m.uid), tu = user(m.to); enqueueAnim(g, `${esc(fu ? fu.nickname : '')} → ${esc(tu ? tu.nickname : '')} ×${m.qty}`);
+      const k = m.uid + '|' + m.giftId + '|' + Math.floor(m.at / 3000); const grp = groups[k] = groups[k] || { g, from: m.uid, tos: [], n: 0, qty: m.qty }; grp.tos.push(m.to); grp.n += m.qty || 1;
     });
+    Object.values(groups).forEach(x => { const fu = user(x.from); const tu = x.tos.length > 1 ? L(x.tos.length + ' 人', x.tos.length + ' people') : ((user(x.tos[0]) || {}).nickname || ''); for (let i = 0; i < Math.min(5, x.n); i++) enqueueAnim(x.g, `${esc(fu ? fu.nickname : '')} → ${esc(tu)} ×${x.qty}`); }); // 送几个播几次，一次最多 5 次
   }
   App.remoteGift = list => list.forEach(x => { // 其他人送的礼物：在同一个房间才播放动画
     const here = parse().name === 'room' ? parse().arg : null; if (!x.anim || !x.roomId || x.roomId !== here) return;
@@ -738,7 +738,7 @@
     if (ok) {
       const who = n === 1 ? (G0.tos[0] === App.me ? L('自己', 'yourself') : user(G0.tos[0]).nickname) : L(`${n} 人`, `${n} people`);
       toast(L(`已送给${who} ${T(g.name)} ×${q}`, `Sent ${T(g.name)} ×${q} to ${who}`), 'ok');
-      if (ok.anim && G0.rid) enqueueAnim(g, `${esc(meU().nickname)} → ${esc(who)} ×${q}`); else playSound(g);
+      if (ok.anim && G0.rid) { for (let i = 0; i < Math.min(5, q * n); i++) enqueueAnim(g, `${esc(meU().nickname)} → ${esc(who)} ×${q}`); } else playSound(g); // 送几个播几次，一次最多 5 次
       if (G0.cat === 'bag' && !((S().backpack[App.me] || {})[G0.giftId] > 0)) ui.gift.giftId = null; setTimeout(renderGift, 30);
     }
   };
