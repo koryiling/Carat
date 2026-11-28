@@ -1380,3 +1380,11 @@ button:active, [data-a]:active { filter: brightness(.96); }
   .ds-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 }
 @media (max-width: 767px) { .overlay:has(.ds-modal) { align-items: flex-end; padding: 0; } .ds-modal { width: 100vw; max-height: 92dvh; border-radius: 22px 22px 0 0; padding-bottom: env(safe-area-inset-bottom); } .dm-row { grid-template-columns: 52px minmax(0, 1fr); } .dm-img { width: 52px; height: 48px; } .dm-act { grid-column: 1 / -1; display: flex; justify-content: flex-end; } }
+
+/* 合成页：横向滑动的目标列不能把整个区域撑宽（材料的加减按钮要看得到） */
+.yy-fu { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); } .yy-fu > * { min-width: 0; } .yy-fu-l, .yy-fu-r, .yy-mats, .yy-targets { min-width: 0; max-width: 100%; }
+.yy-mat { grid-template-columns: 40px minmax(0, 1fr) auto; } .yy-step { flex: none; }
+@media (max-width: 767px) { .yy-fu { grid-template-columns: minmax(0, 1fr); } }
+/* 手机：合成目标 6 个一次全显示（3×2），不用横滑 */
+@media (max-width: 767px) { .yy2-fu .yy-targets, .yy-targets { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; overflow: visible; } .yy2-fu .yy-tg { flex: none; padding: 4px 2px; min-width: 0; } .yy2-fu .yy-tg b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+@media (max-width: 767px) and (max-height: 700px) { .yy2-fu .yy-tg-img { height: 30px; } }
