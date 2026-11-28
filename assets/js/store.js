@@ -2033,10 +2033,130 @@
       u.lastLoginAt = now(); u.online = true; return u.id;
     });
   }
+
+  /* ===================== 克拉金转账 + DC 代充（2026-11-29） =====================
+     金额一律用整数：克拉金 = 仙（rmCents），币币 = 整数。每个动作都是一次完整交易（tx + once 防重复）。 */
+  const pad2 = n => String(n).padStart(2, '0');
+  const mytDate = t => new Date(t + MYT);
+  const mytYmd = t => { const d = mytDate(t); return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()); };
+  const mytMonth = t => { const d = mytDate(t); return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1); };
+  const nextMonthStart = t => { const d = mytDate(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) - MYT; };
+  const DC_FREE = 1000000, DC_BUY_RATE = 400, DC_RATE = 300, DC_REWARD_PCT = 10, XFER_NOTE_MAX = 30;
+  const superOnly = actor => { if (!isSuper(actor)) fail('NO_PERMISSION'); };
+  function dcAcct(u) { return (S.dc || {})[u] || null; }
+  function dcActive(u) { const d = dcAcct(u); return !!(d && d.status === 'active'); }
+  function dcFreeNow(d, t) { // 每月 1 日 00:00（马来西亚）自动有 1,000,000；上月没用完的作废；后台可暂停发放
+    if (!d || d.status === 'revoked') return 0; const m = mytMonth(t == null ? now() : t);
+    if (d.freeMonth === m) return d.free; return d.grantOn === false ? 0 : DC_FREE;
+  }
+  function dcPaidLeft(d) { return d ? (d.batches || []).reduce((a, b) => a + b.left, 0) : 0; }
+  function dcMaterialize(d) { // 把本月免费额度落实到资料（同一个月只发一次）
+    const m = mytMonth(now()); if (d.freeMonth === m) return;
+    const amt = d.grantOn === false ? 0 : DC_FREE; d.free = amt; d.freeBase = amt; d.freeMonth = m;
+    if (amt) dcRec({ kind: 'grant', dc: d.uid, quota: amt, month: m });
+  }
+  function dcRec(r) { const rec = Object.assign({ id: uid('DR'), at: now() }, r); (S.dcRecs = S.dcRecs || []).push(rec); return rec; }
+  function xferNo() { S.meta.xferSeq = (S.meta.xferSeq || 0) + 1; return 'TR' + mytYmd(now()).replace(/-/g, '') + String(S.meta.xferSeq).padStart(6, '0'); }
+  function dcNo() { S.meta.dcSeq = (S.meta.dcSeq || 0) + 1; return 'DC' + mytYmd(now()).replace(/-/g, '') + String(S.meta.dcSeq).padStart(6, '0'); }
+  function xferRule(u) { return (S.xferRules || {})[u] || {}; }
+  function xferToday(u) { // 今天（马来西亚时间）已转出的金额 / 次数
+    const day = mytYmd(now()); let sum = 0, cnt = 0;
+    for (let i = S.ledger.length - 1; i >= 0; i--) { const e = S.ledger[i]; if (mytYmd(e.at) !== day && e.at < now() - DAY) break; if (e.userId === u && e.cat === 'xfer_out' && mytYmd(e.at) === day) { sum += -e.amount; cnt++; } }
+    return { sum, cnt };
+  }
+  // 玩家之间转克拉金：0 手续费、立即到账、不可撤销；不算充值 / 财富 / 魅力 / VIP
+  function transferRm(from, to, cents, note, reqId) {
+    return tx(() => once(reqId, () => {
+      const a = S.users[from], b = S.users[to]; if (!a || !b) fail('NOT_FOUND'); if (from === to) fail('XFER_SELF');
+      if (a.status === 'banned' || b.status === 'banned') fail('ACCOUNT_LOCKED');
+      cents = +cents; if (!isInt(cents) || cents < 1) fail('XFER_MIN');
+      note = String(note || '').trim(); if ([...note].length > XFER_NOTE_MAX) fail('NOTE_TOO_LONG', XFER_NOTE_MAX);
+      if ((S.blacklist[to] || []).includes(from) || (S.blacklist[from] || []).includes(to)) fail('XFER_BLOCKED');
+      const ra = xferRule(from), rb = xferRule(to);
+      if (ra.noOut) fail('XFER_OUT_OFF'); if (rb.noIn) fail('XFER_IN_OFF');
+      if (ra.maxPer && cents > ra.maxPer) fail('XFER_MAX_PER', ra.maxPer);
+      if (ra.maxDay || ra.maxCount) { const td = xferToday(from); if (ra.maxDay && td.sum + cents > ra.maxDay) fail('XFER_MAX_DAY', ra.maxDay - td.sum); if (ra.maxCount && td.cnt + 1 > ra.maxCount) fail('XFER_MAX_COUNT', ra.maxCount); }
+      if (a.rmCents < cents) fail('INSUFFICIENT_RM');
+      const no = xferNo(), txId = uid('TX');
+      const eo = postEntry(a, 'rm', -cents, 'xfer_out', { to, no, note }, txId);
+      const ei = postEntry(b, 'rm', cents, 'xfer_in', { from, no, note }, txId);
+      pushNotif(to, { type: 'system', kind: 'xfer', no, text: { zh: `你收到了来自【${a.nickname}】的 RM${(cents / 100).toFixed(2)} 克拉金转账。`, en: `You received RM${(cents / 100).toFixed(2)} Carat Gold from ${a.nickname}.` } });
+      return { txId, no, at: eo.at, cents, after: eo.balanceAfter, toAfter: ei.balanceAfter };
+    }));
+  }
+  // DC：用自己的克拉金买自费额度（RM1 = 400）；每一批都记住当时的汇率，撤销时按原汇率退
+  function dcBuy(u, cents, reqId) {
+    return tx(() => once(reqId, () => {
+      const d = dcAcct(u); if (!d || d.status !== 'active') fail('DC_ONLY'); cents = +cents; if (!isInt(cents) || cents < 1) fail('BAD_AMOUNT');
+      const quota = cents * DC_BUY_RATE / 100; if (!isInt(quota)) fail('NOT_INTEGER'); const before = dcPaidLeft(d);
+      const txId = uid('TX'); const no = dcNo();
+      postEntry(S.users[u], 'rm', -cents, 'dc_buy', { quota, rate: DC_BUY_RATE, no }, txId);
+      (d.batches = d.batches || []).push({ id: no, cents, rate: DC_BUY_RATE, quota, left: quota, at: now() });
+      const rec = dcRec({ kind: 'buy', dc: u, no, cents, rate: DC_BUY_RATE, quota, before, after: before + quota });
+      return { txId, no, quota, rec: rec.id };
+    }));
+  }
+  // DC 代充：先扣免费额度、不够再扣自费额度（最早买的那批先扣）；玩家拿完整币币，DC 另外得 10% 奖励（平台发）
+  function dcTopup(u, target, coins, refCents, reqId) {
+    return tx(() => once(reqId, () => {
+      const d = dcAcct(u); if (!d) fail('DC_ONLY'); if (d.status === 'paused') fail('DC_PAUSED'); if (d.status !== 'active') fail('DC_ONLY');
+      const t = S.users[target]; if (!t) fail('NOT_FOUND'); if (target === u) fail('DC_SELF'); if (t.status === 'banned') fail('ACCOUNT_LOCKED');
+      coins = +coins; if (!isInt(coins) || coins < 1) fail('BAD_AMOUNT');
+      dcMaterialize(d); const free = d.free, paid = dcPaidLeft(d); if (free + paid < coins) fail('DC_QUOTA_LOW', free + paid);
+      const useFree = Math.min(free, coins); let usePaid = coins - useFree; d.free -= useFree;
+      const used = []; for (const b of d.batches || []) { if (!usePaid) break; const k = Math.min(b.left, usePaid); if (!k) continue; b.left -= k; usePaid -= k; used.push([b.id, k]); }
+      const reward = Math.floor(coins * DC_REWARD_PCT / 100); // 舍入待确认：目前无条件舍去
+      const no = dcNo(), txId = uid('TX'); const ref = isInt(+refCents) && +refCents > 0 ? +refCents : Math.round(coins * 100 / DC_RATE);
+      const et = postEntry(t, 'coin', coins, 'dc_topup', { dc: u, no, refCents: ref }, txId);
+      let er = null; if (reward) er = postEntry(S.users[u], 'coin', reward, 'dc_reward', { no, target, coins }, txId);
+      const rec = dcRec({ kind: 'topup', dc: u, no, target, coins, refCents: ref, useFree, usePaid: coins - useFree, batches: used, reward, freeAfter: d.free, paidAfter: dcPaidLeft(d) });
+      pushNotif(target, { type: 'system', kind: 'dc', no, text: { zh: `DC【${S.users[u].nickname}】为你代充了 ${coins.toLocaleString('en-US')} 币币，已到账。`, en: `DC ${S.users[u].nickname} topped up ${coins.toLocaleString('en-US')} coins for you.` } });
+      return { txId, no, coins, useFree, usePaid: coins - useFree, reward, left: d.free + dcPaidLeft(d), rec: rec.id, targetAfter: et.balanceAfter, rewardAfter: er ? er.balanceAfter : null };
+    }));
+  }
+  // Super Admin：授予 / 暂停 / 恢复 / 撤销 DC；首次免费额度；暂停或恢复每月发放
+  function adminDcGrant(actor, u, firstFree, reqId) {
+    return tx(() => once(reqId, () => { superOnly(actor); if (!S.users[u]) fail('NOT_FOUND'); S.dc = S.dc || {}; const old = S.dc[u];
+      if (old && old.status !== 'revoked') fail('DC_EXISTS'); firstFree = firstFree === '' || firstFree == null ? DC_FREE : +firstFree; if (!isInt(firstFree) || firstFree < 0) fail('BAD_AMOUNT');
+      const d = S.dc[u] = { uid: u, status: 'active', grantOn: old ? old.grantOn !== false : true, free: firstFree, freeBase: firstFree, freeMonth: mytMonth(now()), batches: old ? old.batches || [] : [], since: now(), by: actor };
+      dcRec({ kind: 'status', dc: u, from: old ? old.status : 'none', to: 'active', admin: actor, firstFree }); if (firstFree) dcRec({ kind: 'grant', dc: u, quota: firstFree, month: d.freeMonth, admin: actor, first: true });
+      alog(actor, 'dc', 'grant', u, 'ok', { before: old ? old.status : 'none', after: 'active', firstFree });
+      pushNotif(u, { type: 'system', kind: 'dc', text: { zh: '恭喜！你已获得克拉岛官方 DC 代充资格，可以在「我 → DC 代充中心」使用。', en: 'You are now an official Carat Isle DC (top-up agent). Open Me → DC Center.' } });
+      return { ok: true }; })); }
+  function adminDcStatus(actor, u, to, reason, reqId) {
+    return tx(() => once(reqId, () => { superOnly(actor); const d = dcAcct(u); if (!d || d.status === 'revoked') fail('NOT_FOUND'); if (!['active', 'paused', 'revoked'].includes(to)) fail('BAD_STATUS'); if (d.status === to) return { ok: true };
+      const from = d.status; const extra = {};
+      if (to === 'revoked') { // 收回免费额度；自费额度按每一批原本的汇率退回克拉金（退款舍入待确认：目前舍去不足 1 仙）
+        dcMaterialize(d); extra.freeTaken = d.free; d.free = 0; let cents = 0; const parts = [];
+        (d.batches || []).forEach(b => { if (!b.left) return; const c = Math.floor(b.left * 100 / b.rate); parts.push({ id: b.id, left: b.left, rate: b.rate, cents: c }); cents += c; b.left = 0; });
+        extra.refundCents = cents; extra.parts = parts; if (cents) postEntry(S.users[u], 'rm', cents, 'dc_refund', { parts }, uid('TX'));
+        dcRec({ kind: 'refund', dc: u, cents, parts, freeTaken: extra.freeTaken, admin: actor });
+      }
+      d.status = to; dcRec({ kind: 'status', dc: u, from, to, admin: actor, reason: String(reason || '').slice(0, 100) });
+      alog(actor, 'dc', 'status', u, 'ok', Object.assign({ before: from, after: to, reason: String(reason || '').slice(0, 100) }, extra));
+      const msg = { active: ['你的 DC 代充资格已恢复。', 'Your DC status has been restored.'], paused: ['你的 DC 代充资格已被暂停，暂时不能代充。', 'Your DC status is paused.'], revoked: ['你的 DC 代充资格已被撤销。剩余自费额度已按原购买汇率退回克拉金。', 'Your DC status was revoked. Remaining paid quota was refunded as Carat Gold.'] }[to];
+      pushNotif(u, { type: 'system', kind: 'dc', text: { zh: msg[0], en: msg[1] } }); return Object.assign({ ok: true }, extra); })); }
+  function adminDcMonthly(actor, u, on, reqId) {
+    return tx(() => once(reqId, () => { superOnly(actor); const d = dcAcct(u); if (!d || d.status === 'revoked') fail('NOT_FOUND'); const before = d.grantOn !== false; d.grantOn = !!on;
+      dcRec({ kind: 'monthly', dc: u, on: !!on, admin: actor }); alog(actor, 'dc', 'monthly', u, 'ok', { before, after: !!on }); return { ok: true }; })); }
+  function adminDcFree(actor, u, amount, reqId) { // 设置本月免费额度（例如月中新增 DC 时）
+    return tx(() => once(reqId, () => { superOnly(actor); const d = dcAcct(u); if (!d || d.status === 'revoked') fail('NOT_FOUND'); amount = +amount; if (!isInt(amount) || amount < 0) fail('BAD_AMOUNT');
+      dcMaterialize(d); const before = d.free; d.free = amount; d.freeBase = Math.max(amount, d.freeBase || 0); dcRec({ kind: 'setfree', dc: u, before, after: amount, admin: actor }); alog(actor, 'dc', 'set_free', u, 'ok', { before, after: amount }); return { ok: true }; })); }
+  // Super Admin：个别玩家的转账限制（默认全部关闭）
+  function adminXferRule(actor, u, rule, reqId) {
+    return tx(() => once(reqId, () => { superOnly(actor); if (!S.users[u]) fail('NOT_FOUND'); S.xferRules = S.xferRules || {}; const before = Object.assign({}, S.xferRules[u] || {});
+      const num = v => { if (v === '' || v == null || +v === 0) return 0; v = +v; if (!isInt(v) || v < 0) fail('BAD_AMOUNT'); return v; };
+      const r = { maxPer: num(rule.maxPer), maxDay: num(rule.maxDay), maxCount: num(rule.maxCount), noOut: !!rule.noOut, noIn: !!rule.noIn };
+      if (!r.maxPer && !r.maxDay && !r.maxCount && !r.noOut && !r.noIn) delete S.xferRules[u]; else S.xferRules[u] = r;
+      alog(actor, 'wallet', 'xfer_rule', u, 'ok', { before, after: r }); return { ok: true }; })); }
+  function dcView(u) { const d = dcAcct(u); if (!d) return null; const t = now(); const free = d.status === 'active' || d.status === 'paused' ? dcFreeNow(d, t) : 0; const paid = dcPaidLeft(d);
+    const base = d.freeMonth === mytMonth(t) ? (d.freeBase != null ? d.freeBase : DC_FREE) : free; return { status: d.status, grantOn: d.grantOn !== false, free, base: Math.max(base, free), paid, total: free + paid, month: mytMonth(t), nextGrant: nextMonthStart(t), since: d.since }; }
+
   G.CaratStore = {
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
+    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,

@@ -432,5 +432,61 @@ console.log('\n[五大游戏：测试币币环境]');
   ok('测试审计：无重复结算、测试余额与流水一致', C.gameAudit().length === 0);
 }
 
+console.log('克拉金转账 + DC 代充');
+{
+  const DAY = 86400000; const mk = n => C.register({ username: 'xf_' + n, password: '123456', nickname: 'XF' + n });
+  const a = mk('a'), b = mk('b'), c = mk('c'), d = mk('d'); const U = id => C.S.users[id];
+  C.walletOp(SUPER, a, 'rm', 'add', 100000, '', 'xf0');
+  const a0 = U(a).rmCents, b0 = U(b).rmCents;
+  const r = C.transferRm(a, b, 12345, '午餐', 'xf1');
+  ok('普通转账：立即到账、0 手续费', U(a).rmCents === a0 - 12345 && U(b).rmCents === b0 + 12345, [U(a).rmCents, U(b).rmCents]);
+  ok('交易编号 + 收款人系统通知', /^TR\d{14}$/.test(r.no) && (C.S.notifications[b] || [])[0].kind === 'xfer');
+  ok('重复提交不重复扣款', C.transferRm(a, b, 12345, '', 'xf1').duplicate === true && U(a).rmCents === a0 - 12345);
+  ok('非好友也能用 UID 转账（不要求关注）', !C.isFriend(a, c) && C.transferRm(a, c, 100, '', 'xf2').no);
+  ok('收款方不用在线', (U(c).online = false, C.transferRm(a, c, 1, '', 'xf3').no));
+  ok('不能转给自己', throws(() => C.transferRm(a, a, 100, '', 'xf4'), 'XFER_SELF') === true);
+  ok('最低 RM0.01', throws(() => C.transferRm(a, b, 0, '', 'xf5'), 'XFER_MIN') === true);
+  ok('余额不足拒绝，不产生负数', throws(() => C.transferRm(a, b, 999999999, '', 'xf6'), 'INSUFFICIENT_RM') === true && U(a).rmCents >= 0);
+  C.toggleBlock(b, a); ok('对方把你拉黑：不能转', throws(() => C.transferRm(a, b, 100, '', 'xf7'), 'XFER_BLOCKED') === true);
+  ok('你把对方拉黑：对方也不能转给你', throws(() => C.transferRm(b, a, 100, '', 'xf8'), 'XFER_BLOCKED') === true); C.toggleBlock(b, a);
+  ok('备注最多 30 字', throws(() => C.transferRm(a, b, 100, 'x'.repeat(31), 'xf9'), 'NOTE_TOO_LONG') === true);
+  const vip0 = C.vipSpend(b), gs0 = U(b).giftSpent; ok('转账不算充值 / VIP / 财富', C.vipSpend(b) === vip0 && U(b).giftSpent === gs0 && !C.S.ledger.some(e => e.userId === b && e.cat === 'recharge'));
+  const sent0 = C.S.ledger.filter(e => e.userId === a && e.cat === 'xfer_out' && C.mytYmd(e.at) === C.mytYmd(C.now())).reduce((x, e) => x - e.amount, 0); C.adminXferRule(SUPER, a, { maxPer: 500, maxDay: sent0 + 800, maxCount: 0 }, 'xr1');
+  ok('后台单笔上限', throws(() => C.transferRm(a, b, 501, '', 'xf10'), 'XFER_MAX_PER') === true);
+  C.transferRm(a, b, 500, '', 'xf11'); ok('后台每日金额上限', throws(() => C.transferRm(a, b, 400, '', 'xf12'), 'XFER_MAX_DAY') === true);
+  C.adminXferRule(SUPER, a, { noOut: true }, 'xr2'); ok('后台禁止转出', throws(() => C.transferRm(a, b, 1, '', 'xf13'), 'XFER_OUT_OFF') === true);
+  C.adminXferRule(SUPER, b, { noIn: true }, 'xr3'); C.adminXferRule(SUPER, a, {}, 'xr4'); ok('后台禁止收款', throws(() => C.transferRm(a, b, 1, '', 'xf14'), 'XFER_IN_OFF') === true);
+  C.adminXferRule(SUPER, b, {}, 'xr5'); ok('恢复权限后可以转', !!C.transferRm(a, b, 1, '', 'xf15').no && !C.S.xferRules[a] && !C.S.xferRules[b]);
+  ok('普通玩家不能改转账限制', throws(() => C.adminXferRule(a, b, { noIn: true }, 'xr6'), 'NO_PERMISSION') === true);
+
+  // DC
+  ok('普通玩家不能代充', throws(() => C.dcTopup(a, b, 100, null, 'zdc1'), 'DC_ONLY') === true);
+  ok('普通玩家不能授予 DC', throws(() => C.adminDcGrant(a, a, null, 'zdg0'), 'NO_PERMISSION') === true);
+  C.adminDcGrant(SUPER, d, null, 'zdg1'); ok('授予 DC：本月免费额度 1,000,000', C.dcView(d).free === 1000000 && C.dcActive(d));
+  ok('不能给自己代充', throws(() => C.dcTopup(d, d, 100, null, 'zdc2'), 'DC_SELF') === true);
+  const t0 = U(b).coins, d0 = U(d).coins; const r1 = C.dcTopup(d, b, 30000, 10000, 'zdc3');
+  ok('代充：玩家拿完整 30,000，DC 得 10% = 3,000，额度扣 30,000', U(b).coins === t0 + 30000 && U(d).coins === d0 + 3000 && C.dcView(d).free === 970000, [U(b).coins - t0, U(d).coins - d0, C.dcView(d).free]);
+  ok('重复提交不重复发币 / 扣额度', C.dcTopup(d, b, 30000, 10000, 'zdc3').duplicate === true && U(b).coins === t0 + 30000 && C.dcView(d).free === 970000);
+  ok('代充不算玩家充值（VIP 另待确认）', !C.S.ledger.some(e => e.userId === b && e.cat === 'recharge'));
+  C.walletOp(SUPER, d, 'rm', 'add', 100000, '', 'zdcw'); const rm0 = U(d).rmCents; C.dcBuy(d, 10000, 'zdb1');
+  ok('自费额度：RM100 = 40,000，扣 DC 克拉金', U(d).rmCents === rm0 - 10000 && C.dcView(d).paid === 40000);
+  C.adminDcFree(SUPER, d, 5000, 'zdf1'); C.dcBuy(d, 5000, 'zdb2'); // 免费 5,000；自费 40,000 + 20,000
+  C.dcTopup(d, c, 10000, null, 'zdc4'); const v = C.dcView(d);
+  ok('混合扣：先扣免费 5,000，再扣自费 5,000（最早一批先扣）', v.free === 0 && v.paid === 55000 && C.S.dc[d].batches[0].left === 35000 && C.S.dc[d].batches[1].left === 20000, [v.free, v.paid]);
+  ok('额度不足禁止代充', throws(() => C.dcTopup(d, c, 55001, null, 'zdc5'), 'DC_QUOTA_LOW') === true);
+  const e0 = C.dcView(d); C.tx(() => { C.S.meta.timeOffset += 32 * DAY; });
+  ok('下个月：免费额度重置为 1,000,000，上月剩余作废；自费额度保留', C.dcView(d).free === 1000000 && C.dcView(d).paid === e0.paid);
+  C.dcTopup(d, c, 1, null, 'zdc6'); ok('同月只发一次', C.S.dcRecs.filter(x => x.kind === 'grant' && x.dc === d && x.month === C.mytMonth(C.now())).length === 1 && C.dcView(d).free === 999999);
+  C.adminDcMonthly(SUPER, d, false, 'zdm1'); C.tx(() => { C.S.meta.timeOffset += 32 * DAY; }); ok('暂停每月发放：下个月免费 0', C.dcView(d).free === 0);
+  C.adminDcStatus(SUPER, d, 'paused', '', 'zds1'); ok('暂停期间不能代充', throws(() => C.dcTopup(d, c, 1, null, 'zdc7'), 'DC_PAUSED') === true);
+  C.adminDcStatus(SUPER, d, 'active', '', 'zds2'); const rmB = U(d).rmCents, paidB = C.dcView(d).paid; const coinsB = U(d).coins;
+  C.adminDcStatus(SUPER, d, 'revoked', '', 'zds3');
+  ok('撤销：自费额度按原汇率退回克拉金（55,000 → RM137.50），奖励不追回', U(d).rmCents === rmB + paidB / 4 && U(d).coins === coinsB && !C.dcActive(d), [U(d).rmCents - rmB, paidB]);
+  ok('重复撤销不重复退款', C.adminDcStatus(SUPER, d, 'revoked', '', 'zds3').duplicate === true && throws(() => C.adminDcStatus(SUPER, d, 'revoked', '', 'zds4'), 'NOT_FOUND') === true && U(d).rmCents === rmB + paidB / 4);
+  ok('撤销后代充记录保留', C.S.dcRecs.filter(x => x.kind === 'topup' && x.dc === d).length === 3);
+  ok('后台操作都有审计记录', C.S.audit.filter(x => x.module === 'dc' && x.target === d).length >= 5);
+  C.tx(() => { C.S.meta.timeOffset = 0; });
+}
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);
