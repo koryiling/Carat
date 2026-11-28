@@ -383,7 +383,7 @@ console.log('\n[五大游戏：测试币币环境]');
   ok('合成显示概率 = 测试公式（参考 caratland：k = 5200/6200）', Math.abs(pr.p - Math.min(1, C.gameCfg().yyj.synth.k * pr.value / 5200)) < 1e-9);
   C.setRng(() => 0); const sy = C.yyjSynth(u, 'g_yyj_F01', { [key]: 1 }, 'g5sy1');
   ok('合成成功：材料消耗、目标进入背包（来源=合成）', sy.success === true && (C.S.games.bag[u]['g_yyj_F01|yyj_synth'] || 0) === 1);
-  ok('合成产物默认不能再次合成（待确认）', !C.yyjMaterials(u).some(m => m.source === 'yyj_synth'));
+  ok('合成获得的礼物可以再当材料（2026-11-28 确认）', C.yyjMaterials(u).some(m => m.source === 'yyj_synth'));
   ok('游戏奖品不能走正式送礼（避免进入真实经济）', throws(() => C.sendGift(u, v, 'g_yyj_F01', 1, null, 'g5gs1', true), 'SIM_GIFT') === true);
   const vc0 = C.S.users[v].coins; C.gameBagSend(u, v, 'g_yyj_F01|yyj_synth', 1, 'g5gb1'); const gr = C.S.ledger.filter(e => e.userId === v && e.cat === 'gift_recv').slice(-1)[0];
   ok('游戏奖品送出与背包礼物相同：对方拿 70% 币币、计入魅力（收礼记录）', C.S.users[v].coins === vc0 + 3640 && gr && gr.meta.giftId === 'g_yyj_F01' && gr.meta.value === 5200 && !(C.S.games.bag[v] || {})['g_yyj_F01|gifted']);
