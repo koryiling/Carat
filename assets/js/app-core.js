@@ -124,6 +124,10 @@
   App.go = go; App.parse = parse;
 
   const TABS = [['home', 'home', '首页', 'Home'], ['chat', 'chat', '聊天与好友', 'Chats'], ['feed', 'feed', '动态', 'Moments'], ['me', 'me', '我', 'Me']];
+  // 金钱诱惑：后台开放后所有人可见；未开放时只有 Super Admin 看得到（测试）
+  const tabsNow = () => (App.me && C.workOpenFor && C.workOpenFor(App.me)) ? [TABS[0], TABS[1], TABS[2], ['money', 'money', '金钱诱惑', 'Money'], TABS[3]] : TABS;
+  const MONEY_IC = '<svg class="ic money-ic" viewBox="0 0 32 32" aria-hidden="true"><path d="M10.5 9.5C9 4.5 10 1.6 11.9 1.9c1.9.3 2.3 3.7 1.6 7.6M21.5 9.5c1.5-5 .5-7.9-1.4-7.6-1.9.3-2.3 3.7-1.6 7.6" fill="#FFF8EC" stroke="currentColor" stroke-width="1.4"/><circle cx="16" cy="18.5" r="11" fill="#F6D77E" stroke="currentColor" stroke-width="1.6"/><circle cx="16" cy="18.5" r="8" fill="none" stroke="#C99A35" stroke-width="1.2" opacity=".8"/><path d="M11.6 17.2l2.1-2.6h4.6l2.1 2.6L16 23.6z" fill="#8FD0A8" stroke="#3E7A52" stroke-width="1.1" stroke-linejoin="round"/><path d="M11.6 17.2h8.8M13.7 14.6l1 2.6 1.3 6.4 1.3-6.4 1-2.6" fill="none" stroke="#E9F7EE" stroke-width=".8"/></svg>';
+  const navIc = ic => ic === 'money' ? MONEY_IC : icon(ic);
   function unreadNotifs() { return (S().notifications[App.me] || []).filter(n => !n.read).length; }
   function unreadChats() {
     return S().dms.filter(d => d.users.includes(App.me)).reduce((s, d) => { const m = C.convMeta(App.me, d.id); return s + d.msgs.filter(x => x.from !== App.me && x.at > Math.max(m.readAt, m.deletedBefore)).length; }, 0);
@@ -131,12 +135,12 @@
   function shell(page, r) {
     const tab = page.tab || r.name; const u = meU(); const inRoom = r.name === 'room';
     const badge = t => { const n = t === 'chat' ? unreadChats() : t === 'feed' ? unreadNotifs() : 0; return n ? `<i class="dot">${n > 99 ? '99+' : n}</i>` : ''; };
-    const nav = TABS.map(([k, ic, zh, en]) => `<a href="#/${k}" class="nav-i ${tab === k ? 'on' : ''}"><span class="nav-ic">${icon(ic)}${badge(k)}</span><span>${L(zh, en)}</span></a>`).join('');
+    const nav = tabsNow().map(([k, ic, zh, en]) => `<a href="#/${k}" class="nav-i ${tab === k ? 'on' : ''}"><span class="nav-ic">${navIc(ic)}${badge(k)}</span><span>${L(zh, en)}</span></a>`).join('');
     const ME_SEC = ['host', 'me', 'wallet', 'gifts', 'guild', 'tasks', 'visitors', 'settings', 'mall', 'vip', 'badges', 'fanmedals', 'roommedals', 'edit', 'features'];
     const inMe = ME_SEC.includes(r.name); const g = C.guildOf(App.me); const nUnread = unreadNotifs();
     const sub = [['me', 'me', '我的主页', 'My profile'], ['wallet', 'wallet', '钱包', 'Wallet'], ['gifts', 'gift', '礼物展馆', 'Gift hall'], ['guild', 'shield', '我的公会', 'My guild'], ...(g ? [['tasks', 'task', '任务中心', 'Tasks']] : []), ['visitors', 'eye', '我的访客', 'Visitors'], ['mall', 'shop', '商城', 'Mall'], ['vip', 'crown', 'VIP 特权', 'VIP'], ['badges', 'badge', '成就勋章', 'Badges'], ['settings', 'settings', '设置', 'Settings']];
     const topbar = `<header class="topbar"><a href="#/home" class="tb-logo">${A.logoDiamond(40)}<div><b>Carat</b><span>${L('克 拉 岛', 'C A R A T')}</span></div></a>
-        <nav class="tb-nav">${TABS.map(([k, ic, zh, en]) => `<a href="#/${k}" class="tb-i ${tab === k ? 'on' : ''}">${icon(ic)}<span>${L(zh, en)}</span>${badge(k)}</a>`).join('')}</nav>
+        <nav class="tb-nav">${tabsNow().map(([k, ic, zh, en]) => `<a href="#/${k}" class="tb-i ${tab === k ? 'on' : ''}">${navIc(ic)}<span>${L(zh, en)}</span>${badge(k)}</a>`).join('')}</nav>
         <div class="tb-search">${icon('search')}<input id="tbQ" placeholder="${L('搜索房间名 / 房间 ID', 'Search rooms / ID')}" data-enter="tbSearch"></div>
         <div class="tb-icons"><button class="icon-btn" data-a="go" data-to="notices" title="${L('通知', 'Notices')}">${icon('bell')}${nUnread ? `<i class="dot">${nUnread}</i>` : ''}</button>
           <div class="lang-seg"><button class="${I.lang === 'zh' ? 'on' : ''}" data-a="setLang" data-l="zh">中</button><button class="${I.lang === 'en' ? 'on' : ''}" data-a="setLang" data-l="en">EN</button></div></div></header>`;
