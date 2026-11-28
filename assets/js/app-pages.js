@@ -92,7 +92,7 @@
     const d = S().dms.find(x => x.id === cid); if (!d) return '';
     const peer = d.users.find(x => x !== App.me) || App.me; const u = user(peer); const m = C.convMeta(App.me, d.id);
     const msgs = d.msgs.filter(x => x.at > m.deletedBefore); const blocked = (S().blacklist[App.me] || []).includes(peer);
-    return `<div class="conv"><header class="conv-h"><button class="icon-btn" data-a="goChat">${icon('back')}</button>${ava(peer, 38, { dot: true })}<div class="grow"><b>${esc(u.nickname)}</b> ${gMark(peer)}<div class="tiny ${isOnline(peer) ? 'on-txt' : 'muted'}">${isOnline(peer) ? 'Online' : 'Offline'}</div></div><button class="icon-btn" data-a="profile" data-id="${peer}">${icon('more')}</button></header>
+    return `<div class="conv"><header class="conv-h"><button class="icon-btn" data-a="goChat">${icon('back')}</button>${ava(peer, 38, { dot: true })}<div class="grow"><b>${esc(u.nickname)}</b> ${App.dcBadge ? App.dcBadge(peer) : ''} ${gMark(peer)}<div class="tiny ${isOnline(peer) ? 'on-txt' : 'muted'}">${isOnline(peer) ? 'Online' : 'Offline'}</div></div><button class="icon-btn" data-a="profile" data-id="${peer}">${icon('more')}</button></header>
       <div class="conv-msgs" id="convMsgs" data-scroll="conv-${d.id}" data-stick="bottom">${msgs.map((x, i) => { const mine = x.from === App.me; const showT = i === 0 || x.at - msgs[i - 1].at > 600000; return `${showT ? `<div class="conv-time">${fullTime(x.at)}</div>` : ''}<div class="bub-row ${mine ? 'mine' : ''}">${mine ? '' : ava(x.from, 32)}${x.sticker ? `<div class="bub stk"><img class="stk-msg" src="${(C.STICKERS.find(s => s.id === x.sticker) || {}).src}" alt=""></div>` : (App.decoBubble && App.decoBubble(x.from, esc(x.text), x.text, 'bub')) || `<div class="bub">${esc(x.text)}${x.auto ? ` <span class="tag-sim">◎ ${L('模拟回复', 'Auto')}</span>` : ''}</div>`}${mine ? ava(x.from, 32) : ''}</div>`; }).join('')}</div>
       ${blocked ? `<div class="conv-blocked">${L('你已将对方加入黑名单', 'You blocked this user')} <button class="btn xs ghost" data-a="toggleBlock" data-id="${peer}">${L('移出黑名单', 'Unblock')}</button></div>` : `<div class="conv-input"><button class="icon-btn" data-a="dmEmoji" title="${L('表情', 'Stickers')}">${icon('smile')}</button><input id="dmText" maxlength="500" placeholder="${L('发消息…', 'Message…')}" data-enter="sendDm" autocomplete="off"><button class="btn sm" data-a="sendDm" data-id="${peer}">${icon('send')}</button></div>`}</div>`;
   }
@@ -385,7 +385,7 @@
     return `<div class="pv ${o.preview ? 'preview' : ''}">
       <header class="pv-bar">${o.preview ? `<span></span>` : `<button class="icon-btn" data-a="back">${icon('back')}</button>`}<b>${o.preview ? L('个人主页 · 他人视角', 'Profile · as others see it') : L('个人资料', 'Profile')}</b>${self ? '<span></span>' : `<button class="icon-btn" data-a="userMore" data-id="${id}">${icon('more')}</button>`}</header>
       <div class="pv-banner">${bannerOf(id, 'sunset')}</div>
-      <div class="pv-head">${framedAva(id, o.preview ? 104 : 120)}<div class="pv-id"><h2>${esc(u.nickname)} ${u.gender ? `<span class="gender ${u.gender}">${u.gender === 'F' ? '♀' : '♂'}</span>` : ''}</h2>
+      <div class="pv-head">${framedAva(id, o.preview ? 104 : 120)}<div class="pv-id"><h2>${esc(u.nickname)} ${App.dcBadge ? App.dcBadge(id) : ''} ${u.gender ? `<span class="gender ${u.gender}">${u.gender === 'F' ? '♀' : '♂'}</span>` : ''}</h2>
         <div class="hero-meta">ID: ${u.displayId} ${lvPill(id)}${A.charmPill(C.charmOf(C.charmValue(id)).level)}${vipPill(id)}${App.hostBadge(id)}${App.collBadge(id)}${titleBadge(id)}</div>
         <div class="hero-meta"><span class="${online ? 'on-dot' : 'off-dot'}">● ${online ? L('在线', 'Online') : L('离线', 'Offline')}</span>${u.region ? `<span>· ${esc(u.region)}</span>` : ''}</div>
         <div class="hero-sign">${esc(u.signature || '')}</div></div></div>
@@ -405,6 +405,8 @@
       const u = meU(); const g = C.guildOf(App.me); const online = isOnline(App.me);
       const quick = [['shop', 'mall', '装饰商城', 'Decor Shop', ''], ['crown', 'vip', 'VIP 特权', 'VIP', ''], ['eye', 'visitors', '访客', 'Visitors', ''], ['shield', 'guild', '我的公会', 'My guild', ''], g ? ['task', 'host', '任务中心', 'Tasks', ''] : ['badge', 'badges', '成就勋章', 'Badges', ''], ['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'q-hide-m']];
       const more = [['shop', 'myDeco', '我的装饰', 'My decorations'], ['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'mg-only-m'], ...(g ? [['badge', 'badges', '成就勋章', 'Badges']] : []), ['room', 'roommedals', '房间勋章', 'Room medals'], ['gift', 'gifts', '礼物与背包', 'Gifts & backpack'], ['settings', 'settings', '设置', 'Settings']];
+      const dcv = C.dcView && C.dcView(App.me); if (dcv && dcv.status !== 'revoked') more.unshift(['diamond', 'dc', 'DC 代充中心', 'DC Center']);
+      more.splice(more.length - 1, 0, ['swap', 'xfer', '克拉金转账', 'Transfer']);
       const adm = C.adminAcct(App.me); if (adm && adm.status === 'active') more.unshift(['shield', 'admin', '管理后台', 'Admin console']); // 仅管理员可见
       return `<div class="page me2">
         <div class="me2-main">
@@ -413,7 +415,7 @@
             ${mTop()}
             <div class="hero2-body">
               <div class="hero2-ava" data-a="go" data-to="edit">${framedAva(App.me, 150)}<span class="on-pill ${online ? '' : 'off'}">● ${online ? L('在线', 'Online') : L('隐身', 'Invisible')}</span></div>
-              <div class="hero2-info"><h2>${esc(u.nickname)} <span class="heart">♡</span><button class="icon-btn sm-ic" data-a="go" data-to="edit">${icon('edit')}</button></h2>
+              <div class="hero2-info"><h2>${esc(u.nickname)} ${App.dcBadge ? App.dcBadge(App.me) : ''} <span class="heart">♡</span><button class="icon-btn sm-ic" data-a="go" data-to="edit">${icon('edit')}</button></h2>
                 <div class="hero-meta"><span class="copy" data-a="copyId" data-v="${u.displayId}">ID: ${u.displayId} ${icon('log')}</span>${gMark(App.me)}${lvPill(App.me)}${A.charmPill(C.charmOf(C.charmValue(App.me)).level)}${vipPill(App.me)}${App.hostBadge(App.me)}${App.collBadge(App.me)}${titleBadge(App.me)}</div>
                 <div class="hero-meta">${icon('globe')}<span>${esc(u.region || '—')}</span><span class="sep">·</span><span class="meta-ic">${icon('calendar')}${bday(u)}</span><span class="sep">·</span><span>${L('加入时间：', 'Joined: ')}${joinDate(u.createdAt)}</span></div>
                 <div class="hero-sign" data-a="go" data-to="edit">${esc(u.signature || L('写一句签名吧', 'Add a signature'))}</div></div>
@@ -503,7 +505,7 @@
   /* =====================================================================
    * 钱包（双钱包，最高优先级）
    * ===================================================================== */
-  const CATS = { all: ['全部', 'All'], deco: ['装饰商城消费', 'Decoration Purchase'], recharge: ['充值', 'Top-up'], gift_recv: ['收礼', 'Gifts received'], gift_send: ['送礼', 'Gifts sent'], withdraw: ['提现', 'Withdraw'], cashback: ['返现', 'Cashback'], redeem: ['兑换码', 'Redeem'], reward: ['奖励', 'Rewards'], mall: ['商城', 'Mall'], game: ['游戏', 'Games'], admin_adjust: ['Admin 调整', 'Admin adj.'], reversal: ['冲正', 'Reversal'], init: ['新人福利', 'Welcome'] };
+  const CATS = { all: ['全部', 'All'], deco: ['装饰商城消费', 'Decoration Purchase'], recharge: ['充值', 'Top-up'], gift_recv: ['收礼', 'Gifts received'], gift_send: ['送礼', 'Gifts sent'], withdraw: ['提现', 'Withdraw'], cashback: ['返现', 'Cashback'], redeem: ['兑换码', 'Redeem'], reward: ['奖励', 'Rewards'], mall: ['商城', 'Mall'], game: ['游戏', 'Games'], admin_adjust: ['Admin 调整', 'Admin adj.'], reversal: ['冲正', 'Reversal'], init: ['新人福利', 'Welcome'], xfer_in: ['转入', 'Transfer in'], xfer_out: ['转出', 'Transfer out'], dc_topup: ['DC 代充', 'DC top-up'], dc_reward: ['代充奖励', 'DC reward'], dc_buy: ['购买代充额度', 'DC quota'], dc_refund: ['额度退款', 'Quota refund'] };
   App.CATS = CATS;
   P.wallet = {
     tab: 'me', title: () => L('钱包', 'Wallet'),
@@ -518,15 +520,12 @@
       const catsHere = Object.keys(CATS).filter(k => k === 'all' || (k === 'game' ? mine.some(e => e.cat === 'game_bet' || e.cat === 'game_reward') : mine.some(e => e.cat === k)) || ['recharge', 'gift_recv', 'gift_send', 'withdraw'].includes(k));
       const packs = S().config.firstPacks;
       return `<div class="page wallet-page">${back(L('我的钱包', 'My wallet'))}
-        <section class="me-wallets">
-          <div class="wcard gold big"><div class="row">${icon('wallet')}<span>${L('克拉金（RM）', 'Carat Gold (RM)')}</span></div><b class="num">${rm(u.rmCents)}</b><div class="row"><button class="btn sm gold" data-a="openRecharge">${L('充值成币币', 'Top up coins')}</button></div></div>
-          <div class="wcard green big"><div class="row">${icon('diamond')}<span>${L('币币（Carat）', 'Coins (Carat)')}</span></div><b class="num">${num(u.coins)}</b><div class="row"><button class="btn sm soft" data-a="openWithdraw">${L('提现到克拉金', 'Withdraw')}</button><button class="btn sm ghost" data-a="openRedeem">${icon('ticket')} ${L('兑换码', 'Code')}</button></div></div>
-        </section>
+        ${App.walletCards ? App.walletCards() : ''}
         <div class="rate-row tiny muted">${L(`汇率：充值 RM1 = ${S().config.coinsPerRm} 币币 · 提现 ${S().config.withdrawCoinsPerRm} 币币 = RM1`, `Rates: top-up RM1 = ${S().config.coinsPerRm} coins · withdraw ${S().config.withdrawCoinsPerRm} coins = RM1`)}</div>
         <section class="card"><div class="row between mb8"><b>${L('首充福利', 'First top-up packs')}</b><span class="tiny muted">${L('每档各限 1 次', 'Each pack once')}</span></div>
           <div class="pack-grid">${packs.map(p => packCard(p, u)).join('')}</div>
 </section>
-        <section class="card"><div class="row between mb8"><div class="seg"><button class="${w === 'coin' ? 'on' : ''}" data-a="walletTab" data-k="coin">${L('币币账单', 'Coin bill')}</button><button class="${w === 'rm' ? 'on' : ''}" data-a="walletTab" data-k="rm">${L('克拉金账单', 'RM bill')}</button></div></div>
+        <section class="card w-bill"><div class="row between mb8"><div class="seg"><button class="${w === 'coin' ? 'on' : ''}" data-a="walletTab" data-k="coin">${L('币币账单', 'Coin bill')}</button><button class="${w === 'rm' ? 'on' : ''}" data-a="walletTab" data-k="rm">${L('克拉金账单', 'RM bill')}</button></div></div>
           <div class="chips mb12">${catsHere.map(k => `<button class="chip ${cat === k ? 'on' : ''}" data-a="ledgerCat" data-k="${k}">${L(...CATS[k])}</button>`).join('')}</div>
           <div class="ledger-sum"><div><span class="tiny muted">${L('合计', 'Total')} · ${L(...CATS[cat])}</span><b class="${sum >= 0 ? 'amt-pos' : 'amt-neg'}">${fmt(sum)}</b></div><div><span class="tiny muted">${L('笔数', 'Count')}</span><b>${list.length}</b></div>${giftVal ? `<div><span class="tiny muted">${L('礼物原价合计', 'Gift face value')}</span><b>${num(giftVal)}</b></div>` : ''}</div>
           <div class="ledger">${list.slice(0, 200).map(e => ledgerRow(e, w)).join('') || `<div class="empty small">${L('暂无记录', 'No records')}</div>`}</div>
@@ -558,6 +557,11 @@
     if (e.cat === 'deco') sub = (m.name ? T(m.name) : m.itemId) + ' · ' + ({ d7: L('7 天', '7 days'), d30: L('30 天', '30 days'), perm: L('永久', 'Permanent') }[m.dur] || m.dur);
     if (e.cat === 'reversal') sub = L('冲正 ', 'Reversal of ') + m.reversalOf + ' · ' + m.reason;
     if (e.cat === 'init') sub = L('新用户赠送', 'New user bonus');
+    if (e.cat === 'xfer_in' || e.cat === 'xfer_out') { const o = user(e.cat === 'xfer_in' ? m.from : m.to); sub = (e.cat === 'xfer_in' ? L('来自 ', 'From ') : L('转给 ', 'To ')) + o.nickname + ' · UID ' + o.displayId + (m.note ? ' · ' + m.note : '') + ' · ' + (m.no || ''); }
+    if (e.cat === 'dc_topup') sub = L('DC ', 'DC ') + user(m.dc).nickname + ' · ' + (m.no || '');
+    if (e.cat === 'dc_reward') sub = L('为 ', 'Top-up for ') + user(m.target).nickname + L(' 代充 ', ' · ') + num(m.coins) + ' · 10%';
+    if (e.cat === 'dc_buy') sub = L('获得代充额度 ', 'Quota ') + num(m.quota) + ' · RM1 = ' + m.rate;
+    if (e.cat === 'dc_refund') sub = L('DC 资格撤销：剩余自费额度按原汇率退回', 'DC revoked: remaining paid quota refunded');
     if (e.cat === 'game_bet' || e.cat === 'game_reward') {
       const GN = { dww: ['童话奇遇记', 'Fairy Tale Adventure'], yyj: ['星月奇遇', 'Star & Moon'], carrot: ['克兔挖萝卜', 'Carrot Dig'], treasure: ['夺宝乐园', 'Treasure'], slot: ['克拉欢乐机', 'Carat Slot'] }[m.game] || ['游戏', 'Game'];
       title = e.cat === 'game_bet' ? L('游戏下注', 'Game bet') : L('游戏中奖', 'Game win');
@@ -565,7 +569,7 @@
       sub = L(GN[0], GN[1]) + (m.round != null ? L(` · 第 ${num(m.round)} 轮`, ` · Round ${num(m.round)}`) : '') + (ch ? ' · ' + T(ch.name) : '') + (many ? ' · ' + many : '') + (m.kind ? ' · ' + ({ star: L('星星', 'Stars'), moon: L('月亮', 'Moons'), chest: L('藏宝箱', 'Chest') }[m.kind] || m.kind) : '') + (m.n ? ' ×' + num(m.n) : '');
     }
     const a = e.amount; const amt = w === 'rm' ? (a >= 0 ? '+' : '−') + rm(Math.abs(a)) : (a >= 0 ? '+' : '−') + num(Math.abs(a));
-    return `<div class="lrow"><span class="l-ic c-${e.cat}">${icon({ game_bet: 'diamond', game_reward: 'crown', recharge: 'plus', gift_recv: 'gift', gift_send: 'gift', withdraw: 'swap', cashback: 'refresh', redeem: 'ticket', reward: 'star', mall: 'shop', admin_adjust: 'shield', reversal: 'refresh', init: 'sparkle' }[e.cat] || 'coin')}</span><div class="grow"><div class="row between"><b>${title}</b><b class="${a >= 0 ? 'amt-pos' : 'amt-neg'} num">${amt}</b></div><div class="tiny muted ellipsis">${esc(sub)}</div><div class="tiny muted">${fullTime(e.at)} · ${L('余额', 'Bal.')} ${w === 'rm' ? rm(e.balanceAfter) : num(e.balanceAfter)} · <span class="mono">${e.txId}</span></div></div></div>`;
+    return `<div class="lrow"><span class="l-ic c-${e.cat}">${icon({ game_bet: 'diamond', game_reward: 'crown', recharge: 'plus', gift_recv: 'gift', gift_send: 'gift', withdraw: 'swap', cashback: 'refresh', redeem: 'ticket', reward: 'star', mall: 'shop', admin_adjust: 'shield', reversal: 'refresh', init: 'sparkle', xfer_in: 'swap', xfer_out: 'swap', dc_topup: 'plus', dc_reward: 'star', dc_buy: 'shop', dc_refund: 'refresh' }[e.cat] || 'coin')}</span><div class="grow"><div class="row between"><b>${title}</b><b class="${a >= 0 ? 'amt-pos' : 'amt-neg'} num">${amt}</b></div><div class="tiny muted ellipsis">${esc(sub)}</div><div class="tiny muted">${fullTime(e.at)} · ${L('余额', 'Bal.')} ${w === 'rm' ? rm(e.balanceAfter) : num(e.balanceAfter)} · <span class="mono">${e.txId}</span></div></div></div>`;
   }
   function packCard(p, u) {
     const used = u.packsUsed.includes(p.id); const g = gift(p.giftId); const got = p.coins + p.bonus;

@@ -66,6 +66,7 @@
     ['rooms', 'room', '房间管理', 'Rooms', () => any('room.review', 'room.create', 'room.close', 'room.admins')],
     ['guilds', 'shield', '公会管理', 'Guilds', () => sup() || !!myGuild()],
     ['finance', 'wallet', '交易与财务', 'Finance', () => any('finance.tx', 'finance.recharge', 'finance.stats')],
+    ['xferdc', 'swap', '转账与 DC', 'Transfers & DC', () => sup()],
     ['shop', 'gift', '礼物与商城', 'Gifts & Mall', () => any('gift.view', 'gift.add', 'gift.edit', 'gift.list', 'shop.manage')],
     ['events', 'ticket', '活动与兑换码', 'Events & Codes', () => any('code.create', 'code.manage', 'code.disable', 'reward.log')],
     ['config', 'crown', '经济与规则', 'Economy & rules', () => can('econ.rules')],
@@ -795,6 +796,99 @@
 
   /* ---------- 游戏管理（Super Admin）：开放 / 暂停、配置（版本日志）、夺宝礼物、记录查询、测试 ---------- */
   const GNAMES = { dww: ['童话奇遇记', 'Fairy Tale Adventure'], yyj: ['星月奇遇', 'Star & Moon Journey'], carrot: ['克兔挖萝卜', 'Carrot Adventure'], treasure: ['夺宝乐园', 'Treasure Hunt'], slot: ['克拉欢乐机', 'Carat Fun'] };
+
+  /* ---------- 转账与 DC（只有 Super Admin） ---------- */
+  const RMs = c => 'RM' + (Math.abs(c) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const byUid = q => { q = String(q || '').trim(); if (!q) return null; return Object.values(S().users).find(u => u.displayId === q || u.username === q.toLowerCase()) || null; };
+  const who = id => { const u = user(id); return u ? `<span class="row" style="gap:6px">${ava(id, 26)}<span><b>${esc(u.nickname)}</b><br><span class="tiny muted">UID ${esc(u.displayId)}</span></span></span>` : esc(id || '—'); };
+  const ymd = t => { const d = new Date(t); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
+  VIEWS.xferdc = () => {
+    const list = [['xfers', '转账记录', 'Transfers'], ['rules', '转账限制', 'Transfer limits'], ['dcs', 'DC 管理', 'DC list'], ['dcrecs', 'DC 记录', 'DC records']];
+    const t = sub('xferdc', list); const head = tabs('xferdc', list);
+    const note = `<div class="notice-bar sim mb12">${icon('info')}<span>${L('转账记录不能修改或删除，也没有强制撤销。所有操作都会记录操作管理员、时间、对象与前后数据。', 'Transfers cannot be edited, deleted or force-reversed. Every admin action is logged with before/after data.')}</span></div>`;
+    if (t === 'xfers') {
+      const q = ui.q.xf = ui.q.xf || {}; const outs = S().ledger.filter(e => e.cat === 'xfer_out');
+      const ins = {}; S().ledger.forEach(e => { if (e.cat === 'xfer_in' && e.meta) ins[e.meta.no] = e; });
+      const U = byUid(q.user), F = byUid(q.from), To = byUid(q.to); const min = q.min ? Math.round(+q.min * 100) : 0, max = q.max ? Math.round(+q.max * 100) : 0;
+      const rows = outs.filter(e => { const m = e.meta || {}; const amt = -e.amount;
+        if (q.user && !(U && (e.userId === U.id || m.to === U.id))) return false; if (q.from && !(F && e.userId === F.id)) return false; if (q.to && !(To && m.to === To.id)) return false;
+        if (q.no && !String(m.no || '').includes(q.no.trim().toUpperCase())) return false; if (q.d1 && ymd(e.at) < q.d1) return false; if (q.d2 && ymd(e.at) > q.d2) return false;
+        if (min && amt < min) return false; if (max && amt > max) return false; return true; }).slice().reverse();
+      const total = rows.reduce((a, e) => a - e.amount, 0);
+      return head + note + `<div class="card mb12"><div class="xf-filter">
+        <input class="input sm" id="xf_user" placeholder="${L('任一方 UID', 'Either UID')}" value="${esc(q.user || '')}"><input class="input sm" id="xf_from" placeholder="${L('转出方 UID', 'From UID')}" value="${esc(q.from || '')}"><input class="input sm" id="xf_to" placeholder="${L('转入方 UID', 'To UID')}" value="${esc(q.to || '')}"><input class="input sm" id="xf_no" placeholder="${L('交易编号', 'Tx no.')}" value="${esc(q.no || '')}">
+        <input class="input sm" type="date" id="xf_d1" value="${esc(q.d1 || '')}"><input class="input sm" type="date" id="xf_d2" value="${esc(q.d2 || '')}"><input class="input sm" id="xf_min" inputmode="decimal" placeholder="${L('最低 RM', 'Min RM')}" value="${esc(q.min || '')}"><input class="input sm" id="xf_max" inputmode="decimal" placeholder="${L('最高 RM', 'Max RM')}" value="${esc(q.max || '')}">
+        <button class="btn sm" data-a="xfFilter">${icon('search')} ${L('筛选', 'Filter')}</button><button class="btn sm ghost" data-a="xfClear">${L('清除', 'Clear')}</button></div>
+        <div class="tiny muted mt8">${L('共', 'Total')} ${num(rows.length)} ${L('笔 · 金额', 'transfers · amount')} <b>${RMs(total)}</b></div></div>` +
+        table('xfers', [[L('编号 / 时间', 'No. / time'), e => `<span class="mono small">${esc(e.meta.no)}</span><br><span class="tiny muted">${ft(e.at)}</span>`], [L('转出方', 'From'), e => who(e.userId)], [L('转入方', 'To'), e => who(e.meta.to)], [L('金额', 'Amount'), e => `<b>${RMs(-e.amount)}</b>`],
+          [L('转出方 前 → 后', 'From before → after'), e => `<span class="tiny">${RMs(e.balanceAfter - e.amount)} → ${RMs(e.balanceAfter)}</span>`], [L('转入方 前 → 后', 'To before → after'), e => { const i = ins[e.meta.no]; return i ? `<span class="tiny">${RMs(i.balanceAfter - i.amount)} → ${RMs(i.balanceAfter)}</span>` : '—'; }],
+          [L('备注', 'Note'), e => esc(e.meta.note || '—')], [L('状态', 'Status'), () => `<span class="tag">${L('成功', 'Done')}</span>`]], rows, 20);
+    }
+    if (t === 'rules') {
+      const q = ui.q.xr = ui.q.xr || {}; const U = q.uid ? user(q.uid) : null; const r = (U && (S().xferRules || {})[U.id]) || {};
+      const listed = Object.keys(S().xferRules || {}).map(id => ({ id, r: S().xferRules[id] }));
+      return head + note + `<div class="card mb12"><div class="row" style="gap:8px;flex-wrap:wrap"><input class="input sm" id="xr_q" placeholder="${L('玩家 UID / 用户名', 'Player UID / username')}" value="${esc(q.q || '')}" style="max-width:240px"><button class="btn sm" data-a="xrFind">${icon('search')} ${L('查找', 'Find')}</button></div>
+        ${U ? `<div class="mt12">${who(U.id)}</div><div class="xf-form mt12">
+          <label>${L('单笔上限 (RM，0 = 不限)', 'Per transfer max (RM, 0 = none)')}<input class="input sm" id="xr_per" inputmode="decimal" value="${r.maxPer ? (r.maxPer / 100).toFixed(2) : ''}"></label>
+          <label>${L('每日金额上限 (RM)', 'Daily amount max (RM)')}<input class="input sm" id="xr_day" inputmode="decimal" value="${r.maxDay ? (r.maxDay / 100).toFixed(2) : ''}"></label>
+          <label>${L('每日次数上限', 'Daily count max')}<input class="input sm" id="xr_cnt" inputmode="numeric" value="${r.maxCount || ''}"></label>
+          <label class="row" style="gap:6px"><input type="checkbox" id="xr_out" ${r.noOut ? 'checked' : ''}> ${L('禁止转出', 'Block outgoing')}</label><label class="row" style="gap:6px"><input type="checkbox" id="xr_in" ${r.noIn ? 'checked' : ''}> ${L('禁止收款', 'Block incoming')}</label>
+          <div class="row" style="gap:8px"><button class="btn sm" data-a="xrSave">${L('保存限制', 'Save limits')}</button><button class="btn sm ghost" data-a="xrReset">${L('恢复转账权限（全部关闭）', 'Restore (clear all)')}</button></div></div>` : q.q ? `<div class="empty small mt8">${L('找不到这个玩家', 'Player not found')}</div>` : `<p class="tiny muted mt8">${L('默认所有玩家都没有限制。', 'By default nobody has limits.')}</p>`}</div>` +
+        table('xrules', [[L('玩家', 'Player'), x => who(x.id)], [L('单笔上限', 'Per'), x => x.r.maxPer ? RMs(x.r.maxPer) : '—'], [L('每日金额', 'Daily'), x => x.r.maxDay ? RMs(x.r.maxDay) : '—'], [L('每日次数', 'Count'), x => x.r.maxCount || '—'], [L('转出', 'Out'), x => x.r.noOut ? `<span class="tag red">${L('禁止', 'Blocked')}</span>` : '✓'], [L('收款', 'In'), x => x.r.noIn ? `<span class="tag red">${L('禁止', 'Blocked')}</span>` : '✓'], ['', x => `<button class="btn xs ghost" data-a="xrPick" data-id="${x.id}">${L('编辑', 'Edit')}</button>`]], listed, 20);
+    }
+    if (t === 'dcs') {
+      const q = ui.q.dcq = ui.q.dcq || {}; const all = Object.values(S().dc || {}).filter(d => S().users[d.uid]);
+      const rows = all.filter(d => (!q.st || d.status === q.st) && (!q.kw || [user(d.uid).nickname, user(d.uid).displayId].join(' ').toLowerCase().includes(q.kw.toLowerCase()))).sort((a, b) => b.since - a.since);
+      const recs = S().dcRecs || []; const mon = C.mytMonth(Date.now());
+      const stTag = s => ({ active: `<span class="tag">${L('在职', 'Active')}</span>`, paused: `<span class="tag gold">${L('暂停', 'Paused')}</span>`, revoked: `<span class="tag gray">${L('已撤销', 'Revoked')}</span>` }[s]);
+      return head + note + `<div class="card mb12"><b>${L('授予 DC 资格', 'Grant DC')}</b><div class="xf-filter mt8"><input class="input sm" id="dg_q" placeholder="${L('玩家 UID / 用户名', 'Player UID / username')}"><input class="input sm" id="dg_free" inputmode="numeric" placeholder="${L('本月首次免费额度（默认 1,000,000）', 'First free quota (default 1,000,000)')}"><button class="btn sm" data-a="dgGrant">${L('授予', 'Grant')}</button></div><p class="tiny muted">${L('DC 只由 Super Admin 手动授予；不设申请、不自动审批。', 'DCs are granted manually by Super Admin only.')}</p></div>
+        <div class="row mb8" style="gap:8px;flex-wrap:wrap"><input class="input sm" id="dq_kw" placeholder="${L('搜索昵称 / UID', 'Search')}" value="${esc(q.kw || '')}" style="max-width:220px"><select class="input sm" id="dq_st" style="max-width:150px"><option value="">${L('全部状态', 'All')}</option>${['active', 'paused', 'revoked'].map(s => `<option value="${s}" ${q.st === s ? 'selected' : ''}>${{ active: L('在职', 'Active'), paused: L('暂停', 'Paused'), revoked: L('已撤销', 'Revoked') }[s]}</option>`).join('')}</select><button class="btn sm" data-a="dqFilter2">${L('筛选', 'Filter')}</button></div>` +
+        table('dcs', [[L('DC', 'DC'), d => who(d.uid)], [L('状态', 'Status'), d => stTag(d.status)], [L('免费额度（剩余 / 本月）', 'Free (left / month)'), d => { const v = C.dcView(d.uid); return v && d.status !== 'revoked' ? `${num(v.free)} / ${num(v.base)}` : '—'; }], [L('自费额度', 'Paid'), d => num((d.batches || []).reduce((a, b) => a + b.left, 0))],
+          [L('本月代充', 'This month'), d => num(recs.filter(r => r.kind === 'topup' && r.dc === d.uid && C.mytMonth(r.at) === mon).reduce((a, r) => a + r.coins, 0))], [L('本月奖励', 'Reward'), d => num(recs.filter(r => r.kind === 'topup' && r.dc === d.uid && C.mytMonth(r.at) === mon).reduce((a, r) => a + r.reward, 0))],
+          [L('每月发放', 'Monthly'), d => d.status === 'revoked' ? '—' : `<button class="btn xs ${d.grantOn === false ? '' : 'ghost'}" data-a="dgMonthly" data-id="${d.uid}" data-on="${d.grantOn === false ? 1 : 0}">${d.grantOn === false ? L('恢复发放', 'Resume') : L('暂停发放', 'Pause grant')}</button>`],
+          [L('操作', 'Actions'), d => d.status === 'revoked' ? `<button class="btn xs" data-a="dgRegrant" data-id="${d.uid}">${L('重新授予', 'Re-grant')}</button>` : `<div class="row" style="gap:4px;flex-wrap:wrap"><button class="btn xs ghost" data-a="dgFree" data-id="${d.uid}">${L('设置本月免费额度', 'Set free')}</button>${d.status === 'active' ? `<button class="btn xs ghost" data-a="dgSt" data-id="${d.uid}" data-to="paused">${L('暂停', 'Pause')}</button>` : `<button class="btn xs" data-a="dgSt" data-id="${d.uid}" data-to="active">${L('恢复', 'Resume')}</button>`}<button class="btn xs danger" data-a="dgSt" data-id="${d.uid}" data-to="revoked">${L('撤销', 'Revoke')}</button><button class="btn xs ghost" data-a="dgRecs" data-id="${d.uid}">${L('记录', 'Records')}</button></div>`]], rows, 20);
+    }
+    // DC 记录
+    const q = ui.q.dr = ui.q.dr || { kind: 'topup' }; const D = byUid(q.dc);
+    const kinds = [['topup', '代充', 'Top-ups'], ['buy', '额度购买', 'Purchases'], ['reward', '奖励', 'Rewards'], ['status', '资格变更', 'Status'], ['refund', '撤销退款', 'Refunds'], ['grant', '免费额度发放', 'Free grants']];
+    const rows = (S().dcRecs || []).filter(r => (q.kind === 'reward' ? r.kind === 'topup' && r.reward > 0 : r.kind === q.kind || (q.kind === 'status' && (r.kind === 'monthly' || r.kind === 'setfree'))) && (!q.dc || (D && (r.dc === D.id || r.target === D.id))) && (!q.d1 || ymd(r.at) >= q.d1) && (!q.d2 || ymd(r.at) <= q.d2)).slice().reverse();
+    const cols = {
+      topup: [[L('编号 / 时间', 'No. / time'), r => `<span class="mono small">${esc(r.no)}</span><br><span class="tiny muted">${ft(r.at)}</span>`], ['DC', r => who(r.dc)], [L('收币玩家', 'Player'), r => who(r.target)], [L('币币', 'Coins'), r => `<b>${num(r.coins)}</b>`], [L('参考 RM', 'Ref RM'), r => RMs(r.refCents || 0)], [L('免费 / 自费', 'Free / paid'), r => num(r.useFree) + ' / ' + num(r.usePaid)], [L('奖励', 'Reward'), r => '+' + num(r.reward)]],
+      buy: [[L('编号 / 时间', 'No. / time'), r => `<span class="mono small">${esc(r.no)}</span><br><span class="tiny muted">${ft(r.at)}</span>`], ['DC', r => who(r.dc)], [L('克拉金', 'RM'), r => RMs(r.cents)], [L('汇率', 'Rate'), r => 'RM1 = ' + num(r.rate)], [L('获得额度', 'Quota'), r => '+' + num(r.quota)], [L('自费额度 前 → 后', 'Before → after'), r => num(r.before) + ' → ' + num(r.after)]],
+      reward: [[L('时间', 'Time'), r => ft(r.at)], ['DC', r => who(r.dc)], [L('对应代充', 'Top-up'), r => `<span class="mono small">${esc(r.no)}</span>`], [L('代充币币', 'Coins'), r => num(r.coins)], [L('奖励', 'Reward'), r => '<b>+' + num(r.reward) + '</b>']],
+      status: [[L('时间', 'Time'), r => ft(r.at)], ['DC', r => who(r.dc)], [L('变更', 'Change'), r => r.kind === 'monthly' ? (r.on ? L('恢复每月发放', 'Monthly grant on') : L('暂停每月发放', 'Monthly grant off')) : r.kind === 'setfree' ? L('本月免费额度 ', 'Free quota ') + num(r.before) + ' → ' + num(r.after) : `${esc(r.from)} → ${esc(r.to)}${r.firstFree != null ? ' · ' + L('首次免费额度 ', 'first free ') + num(r.firstFree) : ''}`], [L('管理员', 'Admin'), r => esc(uname(r.admin))], [L('原因', 'Reason'), r => esc(r.reason || '—')]],
+      refund: [[L('时间', 'Time'), r => ft(r.at)], ['DC', r => who(r.dc)], [L('收回免费额度', 'Free removed'), r => num(r.freeTaken || 0)], [L('退回克拉金', 'Refunded'), r => '<b>' + RMs(r.cents) + '</b>'], [L('明细（批次 · 剩余 · 汇率 · 退款）', 'Batches'), r => (r.parts || []).map(p => `<span class="tiny">${esc(p.id)} · ${num(p.left)} · RM1=${p.rate} · ${RMs(p.cents)}</span>`).join('<br>') || '—'], [L('管理员', 'Admin'), r => esc(uname(r.admin))]],
+      grant: [[L('时间', 'Time'), r => ft(r.at)], ['DC', r => who(r.dc)], [L('月份', 'Month'), r => esc(r.month)], [L('额度', 'Quota'), r => num(r.quota)], [L('来源', 'Source'), r => r.admin ? L('管理员首次设置', 'Admin (first)') : L('每月自动', 'Monthly auto')]]
+    }[q.kind];
+    return head + note + `<div class="card mb12"><div class="seg mb8">${kinds.map(([k, z, e]) => `<button class="${q.kind === k ? 'on' : ''}" data-a="drKind" data-k="${k}">${L(z, e)}</button>`).join('')}</div>
+      <div class="xf-filter"><input class="input sm" id="dr_dc" placeholder="${L('DC / 玩家 UID', 'DC / player UID')}" value="${esc(q.dc || '')}"><input class="input sm" type="date" id="dr_d1" value="${esc(q.d1 || '')}"><input class="input sm" type="date" id="dr_d2" value="${esc(q.d2 || '')}"><button class="btn sm" data-a="drFilter">${L('筛选', 'Filter')}</button></div>
+      <p class="tiny muted">${L('免费额度的「每月自动」发放记录，会在 DC 当月第一次代充时补记（额度本身每月 1 日 00:00 马来西亚时间就生效）。', 'Monthly grants are recorded at the DC’s first top-up of the month (the quota itself is effective from the 1st, 00:00 MYT).')}</p></div>` + table('dcrecs', cols, rows, 20);
+  };
+  const v_ = id => (document.getElementById(id) || {}).value || '';
+  act.xfFilter = () => { ui.q.xf = { user: v_('xf_user'), from: v_('xf_from'), to: v_('xf_to'), no: v_('xf_no'), d1: v_('xf_d1'), d2: v_('xf_d2'), min: v_('xf_min'), max: v_('xf_max') }; ui.page.xfers = 1; render(); };
+  act.xfClear = () => { ui.q.xf = {}; render(); };
+  act.xrFind = () => { const q = v_('xr_q'); const u = byUid(q); ui.q.xr = { q, uid: u ? u.id : null }; render(); };
+  act.xrPick = el => { const u = user(el.dataset.id); ui.q.xr = { q: u.displayId, uid: u.id }; render(); };
+  const cents = v => { v = String(v || '').trim(); if (!v) return 0; const n = Math.round(+v * 100); return Number.isFinite(n) && n >= 0 ? n : NaN; };
+  act.xrSave = () => { const id = ui.q.xr.uid; const r = { maxPer: cents(v_('xr_per')), maxDay: cents(v_('xr_day')), maxCount: +v_('xr_cnt') || 0, noOut: document.getElementById('xr_out').checked, noIn: document.getElementById('xr_in').checked };
+    if ([r.maxPer, r.maxDay].some(Number.isNaN)) return toast(I.errMsg({ code: 'BAD_AMOUNT' }), 'err'); if (guard(() => C.adminXferRule(me, id, r, rid()))) { toast(L('已保存', 'Saved'), 'ok'); render(); } };
+  act.xrReset = () => { const id = ui.q.xr.uid; if (guard(() => C.adminXferRule(me, id, {}, rid()))) { toast(L('已恢复转账权限', 'Restored'), 'ok'); render(); } };
+  act.dqFilter2 = () => { ui.q.dcq = { kw: v_('dq_kw'), st: v_('dq_st') }; ui.page.dcs = 1; render(); };
+  act.dgGrant = () => { const u = byUid(v_('dg_q')); if (!u) return toast(L('找不到这个玩家', 'Player not found'), 'err'); const f = v_('dg_free').replace(/,/g, '');
+    if (!confirm(L(`确定授予「${u.nickname}」(UID ${u.displayId}) DC 资格？`, `Grant DC to ${u.nickname} (UID ${u.displayId})?`))) return;
+    if (guard(() => C.adminDcGrant(me, u.id, f === '' ? null : +f, rid()))) { toast(L('已授予 DC', 'DC granted'), 'ok'); render(); } };
+  act.dgRegrant = el => { const u = user(el.dataset.id); const f = prompt(L('本月首次免费额度（留空 = 1,000,000）', 'First free quota (blank = 1,000,000)'), ''); if (f === null) return; if (guard(() => C.adminDcGrant(me, u.id, f.trim() === '' ? null : +f.replace(/,/g, ''), rid()))) { toast(L('已授予 DC', 'DC granted'), 'ok'); render(); } };
+  act.dgSt = el => { const to = el.dataset.to; const u = user(el.dataset.id); const v = C.dcView(u.id);
+    const msg = to === 'revoked' ? L(`撤销「${u.nickname}」的 DC 资格？\n· 收回剩余免费额度 ${num(v.free)}\n· 剩余自费额度 ${num(v.paid)} 按原购买汇率退回克拉金\n· 已完成的代充记录保留，已得奖励不追回`, `Revoke DC for ${u.nickname}? Free quota is removed and remaining paid quota (${num(v.paid)}) is refunded at its purchase rate.`) : to === 'paused' ? L(`暂停「${u.nickname}」的 DC 资格？暂停期间不能代充。`, `Pause ${u.nickname}? They cannot top up while paused.`) : L(`恢复「${u.nickname}」的 DC 资格？`, `Resume ${u.nickname}?`);
+    if (!confirm(msg)) return; const reason = to === 'active' ? '' : (prompt(L('原因（选填）', 'Reason (optional)'), '') || '');
+    if (guard(() => C.adminDcStatus(me, u.id, to, reason, rid()))) { toast(L('已更新', 'Updated'), 'ok'); render(); } };
+  act.dgMonthly = el => { if (guard(() => C.adminDcMonthly(me, el.dataset.id, el.dataset.on === '1', rid()))) { toast(L('已更新', 'Updated'), 'ok'); render(); } };
+  act.dgFree = el => { const v = C.dcView(el.dataset.id); const f = prompt(L(`设置本月剩余免费额度（目前 ${num(v.free)}）`, `Set this month's free quota (now ${num(v.free)})`), String(v.free)); if (f === null) return;
+    if (guard(() => C.adminDcFree(me, el.dataset.id, +f.replace(/,/g, ''), rid()))) { toast(L('已更新', 'Updated'), 'ok'); render(); } };
+  act.dgRecs = el => { ui.q.dr = { kind: 'topup', dc: user(el.dataset.id).displayId }; ui.sub.xferdc = 'dcrecs'; render(); };
+  act.drKind = el => { ui.q.dr = Object.assign({}, ui.q.dr, { kind: el.dataset.k }); ui.page.dcrecs = 1; render(); };
+  act.drFilter = () => { ui.q.dr = Object.assign({}, ui.q.dr, { dc: v_('dr_dc'), d1: v_('dr_d1'), d2: v_('dr_d2') }); ui.page.dcrecs = 1; render(); };
+
   VIEWS.games = () => {
     const G = C.ensureGames();
     const list = [['ov', '总览', 'Overview'], ['cfg', '配置', 'Config'], ['tr', '夺宝礼物', 'Treasure items'], ['yyj', '星月奇遇', 'Star & Moon'], ['rec', '记录查询', 'Records'], ['test', '测试', 'Testing']];
