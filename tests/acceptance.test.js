@@ -379,14 +379,24 @@ console.log('\n[五大游戏：测试币币环境]');
   C.setRng(() => 0.999); C.yyjUse(u, 'star', 10, 'g5yu1');
   const mats = C.yyjMaterials(u); ok('星星获得礼物进入游戏背包并记录来源', mats.length > 0 && mats.every(m => m.source === 'yyj_star'));
   C.tx(() => { const b = C.S.games.bag[u]; b['g_d09|gifted'] = 3; }); ok('他人赠送来源不能作为合成材料', !C.yyjMaterials(u).some(m => m.source === 'gifted'));
-  const key = mats[0].key; const pr = C.yyjProb('g_yyj_s1', { [key]: 1 });
-  ok('合成显示概率 = 测试公式', Math.abs(pr.p - Math.min(1, 0.9 * pr.value / 5200)) < 1e-9);
-  C.setRng(() => 0); const sy = C.yyjSynth(u, 'g_yyj_s1', { [key]: 1 }, 'g5sy1');
-  ok('合成成功：材料消耗、目标进入背包（来源=合成）', sy.success === true && (C.S.games.bag[u]['g_yyj_s1|yyj_synth'] || 0) === 1);
+  const key = mats[0].key; const pr = C.yyjProb('g_yyj_F01', { [key]: 1 });
+  ok('合成显示概率 = 测试公式（参考 caratland：k = 5200/6200）', Math.abs(pr.p - Math.min(1, C.gameCfg().yyj.synth.k * pr.value / 5200)) < 1e-9);
+  C.setRng(() => 0); const sy = C.yyjSynth(u, 'g_yyj_F01', { [key]: 1 }, 'g5sy1');
+  ok('合成成功：材料消耗、目标进入背包（来源=合成）', sy.success === true && (C.S.games.bag[u]['g_yyj_F01|yyj_synth'] || 0) === 1);
   ok('合成产物默认不能再次合成（待确认）', !C.yyjMaterials(u).some(m => m.source === 'yyj_synth'));
-  ok('游戏奖品不能走正式送礼（避免进入真实经济）', throws(() => C.sendGift(u, v, 'g_yyj_s1', 1, null, 'g5gs1', true), 'SIM_GIFT') === true);
-  const vc0 = C.S.users[v].coins; C.gameBagSend(u, v, 'g_yyj_s1|yyj_synth', 1, 'g5gb1'); const gr = C.S.ledger.filter(e => e.userId === v && e.cat === 'gift_recv').slice(-1)[0];
-  ok('游戏奖品送出与背包礼物相同：对方拿 70% 币币、计入魅力（收礼记录）', C.S.users[v].coins === vc0 + 3640 && gr && gr.meta.giftId === 'g_yyj_s1' && gr.meta.value === 5200 && !(C.S.games.bag[v] || {})['g_yyj_s1|gifted']);
+  ok('游戏奖品不能走正式送礼（避免进入真实经济）', throws(() => C.sendGift(u, v, 'g_yyj_F01', 1, null, 'g5gs1', true), 'SIM_GIFT') === true);
+  const vc0 = C.S.users[v].coins; C.gameBagSend(u, v, 'g_yyj_F01|yyj_synth', 1, 'g5gb1'); const gr = C.S.ledger.filter(e => e.userId === v && e.cat === 'gift_recv').slice(-1)[0];
+  ok('游戏奖品送出与背包礼物相同：对方拿 70% 币币、计入魅力（收礼记录）', C.S.users[v].coins === vc0 + 3640 && gr && gr.meta.giftId === 'g_yyj_F01' && gr.meta.value === 5200 && !(C.S.games.bag[v] || {})['g_yyj_F01|gifted']);
+  { const G = C.S.games, cy = C.gameCfg().yyj; ok('星星 / 月亮奖池各 12 款、各自独立（不混抽）', cy.starPool.length === 12 && cy.moonPool.length === 12 && !cy.starPool.some(([id]) => cy.moonPool.some(([m]) => m === id)));
+    ok('星月合成 6 款专属礼物，不在普通奖池', cy.synth.targets.length === 6 && !cy.synth.targets.some(t => cy.starPool.concat(cy.moonPool).some(([id]) => id === t)));
+    const invBefore = JSON.stringify(G.yyj.inv[u]); C.tx(() => { G.yyjV2 = false; }); C.load(); ok('星月奇遇升级不会清掉玩家已买的星星 / 月亮', JSON.stringify(C.S.games.yyj.inv[u]) === invBefore);
+    C.yyjBuy(u, 'moon', 1, 'g5ymb'); const br = C.S.games.records.filter(r => r.uid === u && r.game === 'yyj' && r.kind === 'buy').slice(-1)[0]; ok('购买记录保存购买后道具余额', br.invAfter === C.S.games.yyj.inv[u].moon);
+    C.yyjUse(u, 'moon', 1, 'g5ymu'); const mk = C.yyjMaterials(u)[0].key; const before = C.yyjMaterials(u).find(m => m.key === mk).qty; C.setRng(() => 0.9999);
+    const sf = C.yyjSynth(u, 'g_yyj_F06', { [mk]: 1 }, 'g5syf'); const after = (C.yyjMaterials(u).find(m => m.key === mk) || { qty: 0 }).qty;
+    ok('合成失败：材料照扣、不给目标礼物', sf.success === false && after === before - 1 && !(C.S.games.bag[u]['g_yyj_F06|yyj_synth'] > 0)); C.setRng(null); }
+  { C.setGameOpen(SUPER, 'yyj', false); C.walletOp(SUPER, SUPER, 'coin', 'add', 1, '', 'g5tb0'); C.yyjBuy(SUPER, 'star', 10, 'g5tb1'); C.yyjUse(SUPER, 'star', 10, 'g5tb2'); const tb = C.S.games.bag[SUPER] || {}; const tk = Object.keys(tb).find(k => k.endsWith('|test_yyj_star'));
+    ok('游戏未开放（管理员测试）：奖品进测试背包，可拿来测试合成', !!tk && C.yyjMaterials(SUPER).some(m => m.key === tk));
+    ok('测试背包的礼物不能送人、不算进正式背包', throws(() => C.gameBagSend(SUPER, v, tk, 1, 'g5tb3'), 'SIM_GIFT') === true && C.gameBagCount(SUPER, tk.split('|')[0]) === 0); C.setGameOpen(SUPER, 'yyj', true); }
   // 夺宝乐园
   C.walletOp(SUPER, v, 'coin', 'add', 10000, '游戏测试', 'g5top1'); C.buyGems(u, 100, 'g5gm1'); C.buyGems(v, 3, 'g5gm2'); ok('100 币币 = 1 颗克拉宝石', C.S.games.treasure.gems[u] === 100);
   const it = C.S.games.treasure.items[0]; C.joinTreasure(v, it.id, 2, 'g5tj1'); ok('夺宝每轮所需 = 向上取整(价值×105%÷100)：5,200 → 55 颗；6 款常驻、不限时', C.trNeed(5200) === 55 && C.trNeed(80000) === 840 && C.S.games.treasure.items.filter(x => x.status === 'on').length === 6 && C.S.games.treasure.items.every(x => x.endAt == null));

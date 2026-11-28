@@ -1414,6 +1414,14 @@
   const DWW_CHARS = [['red', '小红帽', 'Little Red', 'forest', 5, '#E0525A'], ['prince', '小王子', 'Little Prince', 'forest', 5, '#E8B530'], ['snow', '白雪公主', 'Snow White', 'forest', 5, '#5B7FE0'], ['jack', '杰克', 'Jack', 'forest', 5, '#3FAE6A'], ['cinder', '灰姑娘', 'Cinderella', 'dream', 10, '#8FC4F2'], ['rapunzel', '长发公主', 'Rapunzel', 'dream', 15, '#C79BE8'], ['mermaid', '美人鱼', 'Mermaid', 'dream', 25, '#4FC3C8'], ['fairy', '魔法仙子', 'Magic Fairy', 'dream', 45, '#FF9EC3']].map(([id, zh, en, series, mult, color]) => ({ id, name: { zh, en }, series, mult, color }));
   const SLOT_SYMS = [['cara', '克拉', 'Cara', 'assets/stickers/cara_happy.png'], ['carao', '克拉男孩', 'Carao', 'assets/stickers/carao_happy.webp'], ['ketu', '克兔', 'Ketu', 'assets/stickers/ketu_happy.webp']].map(([id, zh, en, img]) => ({ id, name: { zh, en }, img }));
   // 夺宝乐园：6 款常驻专属礼物（沿用原礼物 ID，历史记录不断）；最后两款已下架（素材与记录保留）
+  // 星月奇遇（2026-11-28 规格）：[ID, 中文, English, 价值, 素材, 动画秒数（≥5,000 才有）]
+  const YA = 'assets/games/yyj/gifts/';
+  const YYJ_STAR = [['g_yyj_S01', '星星糖', 'Star Candy', 10], ['g_yyj_S02', '星愿饼干', 'Wish Cookie', 30], ['g_yyj_S03', '星星布丁', 'Star Pudding', 50], ['g_yyj_S04', '星光奶茶', 'Starlight Milk Tea', 100], ['g_yyj_S05', '星愿信封', 'Wish Letter', 200], ['g_yyj_S06', '星星抱枕', 'Star Pillow', 300], ['g_yyj_S07', '星光花束', 'Starlight Bouquet', 520], ['g_yyj_S08', '幸运星瓶', 'Lucky Star Jar', 660], ['g_yyj_S09', '星兔玩偶', 'Star Bunny Plush', 1000], ['g_yyj_S10', '星愿魔法棒', 'Wish Wand', 1314], ['g_yyj_S11', '星光热气球', 'Starlight Balloon', 2500], ['g_yyj_S12', '星星旋转木马', 'Star Carousel', 5200, 5]];
+  const YYJ_MOON = [['g_yyj_M01', '月牙糖', 'Crescent Candy', 30], ['g_yyj_M02', '月光曲奇', 'Moonlight Cookie', 50], ['g_yyj_M03', '月兔蛋糕', 'Moon Bunny Cake', 100], ['g_yyj_M04', '月光香水', 'Moonlight Perfume', 200], ['g_yyj_M05', '月亮抱枕', 'Moon Pillow', 300], ['g_yyj_M06', '月兔花篮', 'Moon Bunny Basket', 500], ['g_yyj_M07', '月光铃铛', 'Moonlight Bell', 1000], ['g_yyj_M08', '月夜情书', 'Moonlit Love Letter', 1314], ['g_yyj_M09', '月光宝盒', 'Moonlight Treasure Box', 1888], ['g_yyj_M10', '月兔摇篮', 'Moon Bunny Cradle', 3344], ['g_yyj_M11', '月光马车', 'Moonlight Carriage', 5200, 5], ['g_yyj_M12', '月夜城堡', 'Moonlit Castle', 10000, 6]];
+  const YYJ_FUSION = [['g_yyj_F01', '星星糖果屋', 'Star Candy House', 5200, 3], ['g_yyj_F02', '星月光精灵', 'Star & Moon Sprite', 10000, 5], ['g_yyj_F03', '星月兔花园', 'Star & Moon Bunny Garden', 16600, 6], ['g_yyj_F04', '星辰八音盒', 'Starry Music Box', 33440, 6], ['g_yyj_F05', '星月之约', 'Star & Moon Promise', 52000, 8], ['g_yyj_F06', '永恒星月', 'Eternal Star & Moon', 99990, 10]];
+  // 测试奖池权重（参考 caratland：星星回报率 ≈ 52%、月亮 ≈ 50%）—— 正式概率待你确认
+  const YYJ_STAR_W = [35459, 20000, 16000, 14000, 9000, 5000, 3000, 1500, 800, 400, 150, 50];
+  const YYJ_MOON_W = [14666, 22000, 18000, 12000, 9000, 6000, 3500, 1800, 1000, 500, 150, 50];
   const TREASURE_GIFTS = [['g_tr_flower', '樱花幻境', 'Sakura Wonderland', 5200, 'sakura.png'], ['g_tr_ocean', '深海王国', 'Deep Sea Kingdom', 10000, 'ocean.png'], ['g_tr_forest', '翡翠森林', 'Emerald Forest', 20000, 'forest.jpg'], ['g_tr_dream', '云上天国', 'Heaven Above the Clouds', 30000, 'cloud.png'], ['g_tr_star', '极光仙境', 'Aurora Wonderland', 50000, 'aurora.png'], ['g_tr_moon', '银河彼岸', 'Beyond the Galaxy', 80000, 'galaxy.png'], ['g_tr_phoenix', '日曜神域', 'Solar Sanctuary', 100000, null, 'off'], ['g_tr_isle', '永恒之岛', 'Eternal Isle', 200000, null, 'off']];
   const YYJ_SYNTH = [['g_yyj_s1', '星星糖果屋', 'Star Candy House', 5200], ['g_yyj_s2', '月光精灵', 'Moonlight Sprite', 10000], ['g_yyj_s3', '星愿信笺', 'Star Wish Letter', 13140], ['g_yyj_s4', '月兔花园', 'Moon Bunny Garden', 16600], ['g_yyj_s5', '星辰八音盒', 'Star Music Box', 18800], ['g_yyj_s6', '星月之约', 'Star & Moon Promise', 33440], ['g_yyj_s7', '银河恋曲', 'Galaxy Love Song', 52000], ['g_yyj_s8', '永恒星月', 'Eternal Star & Moon', 99990]]; // 名称暂定，价值已确认
   const trThreshold = v => Math.ceil(v * 1.05 / 100) * 100;
@@ -1461,7 +1469,8 @@
   function gameRecord(r) { const G = ensureGames(); const rec = Object.assign({ id: uid('GR'), at: now(), status: 'settled' }, r, gTest ? { test: true } : {}); G.records.push(rec); if (G.records.length > 50000) G.records.splice(0, G.records.length - 50000); return rec; }
   function gameNotice(n) { if (gTest) return; const G = ensureGames(); G.notices.push(Object.assign({ id: uid('GN'), at: now() }, n)); if (G.notices.length > 300) G.notices.shift(); }
   function gameBroadcast(u, game, label, value) { if (gTest) return; if (value < gameCfg().broadcastMin) return; S.broadcasts.push({ id: uid('BC'), scope: 'global', kind: 'game', game, from: u, label, total: value, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); }
-  function bagAdd(u, giftId, source, n) { if (gTest) return; const G = ensureGames(); const b = G.bag[u] = G.bag[u] || {}; const k = giftId + '|' + source; b[k] = (b[k] || 0) + n; }
+  // 测试模式（游戏未开放、管理员测试）：奖品放进「测试背包」（来源前缀 test_），只能拿来测试合成，不能送人、不进正式经济
+  function bagAdd(u, giftId, source, n) { if (gTest) source = 'test_' + source; const G = ensureGames(); const b = G.bag[u] = G.bag[u] || {}; const k = giftId + '|' + source; b[k] = (b[k] || 0) + n; }
   function bagTake(u, key, n) { const b = (ensureGames().bag[u] || {}); if ((b[key] || 0) < n) fail('NO_BACKPACK'); b[key] -= n; if (!b[key]) delete b[key]; }
   function pickW(w, r) { const ks = Object.keys(w); const sum = ks.reduce((s, k) => s + w[k], 0); let x = (r || rng)() * sum; for (const k of ks) { x -= w[k]; if (x < 0) return k; } return ks[ks.length - 1]; }
   function seeded(n) { let a = (n * 2654435761 + 0x9E3779B9) >>> 0; return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -1559,35 +1568,37 @@
     return tx(() => once(reqId, () => { gameOpen('yyj', u); const G = ensureGames(), c = G.cfg.yyj; if (!['star', 'moon'].includes(kind) || !c.qtys.includes(+n)) fail('BAD_QTY'); n = +n;
       const cost = n * (kind === 'star' ? c.starPrice : c.moonPrice); const p = pay(u, -cost, 'game_bet', { game: 'yyj', kind, n });
       const inv = G.yyj.inv[u] = G.yyj.inv[u] || { star: 0, moon: 0 }; inv[kind] += n;
-      gameRecord({ uid: u, game: 'yyj', kind: 'buy', cost, used: { [kind]: n }, rewardType: 'none', reward: 0, before: p.before, after: p.after }); return inv; }));
+      gameRecord({ uid: u, game: 'yyj', kind: 'buy', cost, used: { [kind]: n }, invAfter: inv[kind], rewardType: 'none', reward: 0, before: p.before, after: p.after }); return inv; }));
   }
   function yyjUse(u, kind, n, reqId) {
     return tx(() => once(reqId, () => { gameOpen('yyj', u); const G = ensureGames(), c = G.cfg.yyj; n = +n; if (!['star', 'moon'].includes(kind) || !isInt(n) || n < 1 || n > 30) fail('BAD_QTY');
       const inv = G.yyj.inv[u] = G.yyj.inv[u] || { star: 0, moon: 0 }; if (inv[kind] < n) fail('NO_ITEM'); inv[kind] -= n;
       const pool = {}; (kind === 'star' ? c.starPool : c.moonPool).forEach(([id, w]) => { pool[id] = w; }); const got = {};
-      for (let i = 0; i < n; i++) { const gid = pickW(pool); got[gid] = (got[gid] || 0) + 1; bagAdd(u, gid, 'yyj_' + kind, 1); const g = S.gifts.find(x => x.id === gid); gameBroadcast(u, 'yyj', g.name, g.price); }
-      G.yyj.jackpot.progress += n;
+      for (let i = 0; i < n; i++) { const gid = pickW(pool); got[gid] = (got[gid] || 0) + 1; bagAdd(u, gid, 'yyj_' + kind, 1); const g = S.gifts.find(x => x.id === gid); gameBroadcast(u, 'yyj', g.name, g.price); yyjLucky(u, gid, kind); }
+      G.yyj.jackpot.progress += n; const pr = G.yyj.progress = G.yyj.progress || { star: 0, moon: 0 }; pr[kind] = (pr[kind] || 0) + n; // 全服累计（分池；释放规则待定）
       const value = Object.keys(got).reduce((s, k) => s + S.gifts.find(x => x.id === k).price * got[k], 0);
       return gameRecord({ uid: u, game: 'yyj', kind: 'use', used: { [kind]: n }, gifts: got, rewardType: 'gift', reward: value, cost: 0 }); }));
   }
+  // 全服幸运记录：单件 ≥ 5,000 的礼物（奇遇 / 合成），永久保存在平台资料（最多 500 笔）
+  function yyjLucky(u, gid, via) { if (gTest) return; const g = S.gifts.find(x => x.id === gid); if (!g || g.price < 5000) return; const G = ensureGames(); const l = G.yyj.lucky = G.yyj.lucky || []; l.push({ uid: u, giftId: gid, value: g.price, via, at: now() }); if (l.length > 500) l.splice(0, l.length - 500); }
   const yyjSource = key => key.split('|')[1];
-  function yyjMaterials(u) { const c = gameCfg().yyj; const b = ensureGames().bag[u] || {}; return Object.keys(b).filter(k => ['yyj_star', 'yyj_moon'].concat(c.synth.reuseProducts ? ['yyj_synth'] : []).includes(yyjSource(k)) && b[k] > 0).map(k => ({ key: k, giftId: k.split('|')[0], source: yyjSource(k), qty: b[k], price: S.gifts.find(g => g.id === k.split('|')[0]).price })); }
+  function yyjMaterials(u) { const c = gameCfg().yyj; const b = ensureGames().bag[u] || {}; const ok = ['yyj_star', 'yyj_moon'].concat(c.synth.reuseProducts ? ['yyj_synth'] : []); const srcs = gameLive('yyj') ? ok : ok.map(x => 'test_' + x); return Object.keys(b).filter(k => srcs.includes(yyjSource(k)) && b[k] > 0).map(k => ({ key: k, giftId: k.split('|')[0], source: yyjSource(k), qty: b[k], price: S.gifts.find(g => g.id === k.split('|')[0]).price })); }
   function yyjProb(targetId, mats) { const c = gameCfg().yyj.synth; const t = S.gifts.find(g => g.id === targetId); const v = Object.keys(mats || {}).reduce((s, k) => s + S.gifts.find(g => g.id === k.split('|')[0]).price * mats[k], 0); return { value: v, p: t ? Math.min(1, c.k * v / t.price) : 0 }; }
   function yyjSynth(u, targetId, mats, reqId) {
     return tx(() => once(reqId, () => { gameOpen('yyj', u); const c = gameCfg().yyj.synth; if (!c.targets.includes(targetId)) fail('NOT_FOUND');
       const allowed = yyjMaterials(u).map(m => m.key); const ks = Object.keys(mats || {}).filter(k => mats[k] > 0); if (!ks.length) fail('NO_MATERIAL');
       ks.forEach(k => { if (!allowed.includes(k) || !isInt(+mats[k])) fail('BAD_MATERIAL'); }); const { value, p } = yyjProb(targetId, mats);
       ks.forEach(k => bagTake(u, k, +mats[k])); const ok = rng() < p; const t = S.gifts.find(g => g.id === targetId);
-      if (ok) { bagAdd(u, targetId, 'yyj_synth', 1); gameBroadcast(u, 'yyj', t.name, t.price); }
+      if (ok) { bagAdd(u, targetId, 'yyj_synth', 1); gameBroadcast(u, 'yyj', t.name, t.price); yyjLucky(u, targetId, 'fusion'); }
       return gameRecord({ uid: u, game: 'yyj', kind: 'synth', target: targetId, used: Object.assign({}, mats), matValue: value, prob: p, success: ok, rewardType: ok ? 'gift' : 'none', reward: ok ? t.price : 0, gifts: ok ? { [targetId]: 1 } : {}, cost: 0 }); }));
   }
   // 送礼面板送出游戏奖品：可以多人、可以在房间里（与背包礼物相同：收礼方 70% 币币 + 魅力；房间加热度、公屏显示）
-  function gameBagCount(u, gid) { const b = (ensureGames().bag[u] || {}); return Object.keys(b).filter(k => k.split('|')[0] === gid).reduce((a, k) => a + (b[k] || 0), 0); }
+  function gameBagCount(u, gid) { const b = (ensureGames().bag[u] || {}); return Object.keys(b).filter(k => k.split('|')[0] === gid && !String(k.split('|')[1] || '').startsWith('test_')).reduce((a, k) => a + (b[k] || 0), 0); }
   function gameBagGive(u, tos, gid, qty, roomId, reqId) {
     return tx(() => once(reqId, () => { const list = [...new Set(Array.isArray(tos) ? tos : [tos])].filter(Boolean); if (!list.length) fail('NO_RECIPIENT'); qty = +qty; if (!isInt(qty) || qty < 1 || qty > 9999) fail('BAD_QTY');
       if (list.some(t => !S.users[t])) fail('NOT_FOUND'); const blocked = list.filter(t => t !== u && (S.blacklist[t] || []).includes(u)); if (blocked.length) fail('BLOCKED', blocked);
       const g = S.gifts.find(x => x.id === gid); if (!g) fail('NOT_FOUND'); if (gameBagCount(u, gid) < qty * list.length) fail('NO_BACKPACK');
-      const b = ensureGames().bag[u]; let need = qty * list.length; Object.keys(b).filter(k => k.split('|')[0] === gid).sort((x, y) => (x.endsWith('|treasure') ? 0 : 1) - (y.endsWith('|treasure') ? 0 : 1)).forEach(k => { const t = Math.min(need, b[k] || 0); if (t) { b[k] -= t; need -= t; if (!b[k]) delete b[k]; } });
+      const b = ensureGames().bag[u]; let need = qty * list.length; Object.keys(b).filter(k => k.split('|')[0] === gid && !String(k.split('|')[1] || '').startsWith('test_')).sort((x, y) => (x.endsWith('|treasure') ? 0 : 1) - (y.endsWith('|treasure') ? 0 : 1)).forEach(k => { const t = Math.min(need, b[k] || 0); if (t) { b[k] -= t; need -= t; if (!b[k]) delete b[k]; } });
       const value = g.price * qty; const { recv } = splitGift(value); const txId = uid('TX');
       list.forEach(to => { postEntry(S.users[to], 'coin', recv, 'gift_recv', { from: u, giftId: gid, qty, value, backpack: true, gameBag: true, roomId, self: to === u }, txId); collect(to, gid);
         if (roomId) addHeart(roomId, to, value); if (roomId && S.roomMsgs[roomId]) S.roomMsgs[roomId].push({ id: uid('RM'), uid: u, kind: 'gift', to, giftId: gid, qty, at: now() }); });
@@ -1600,7 +1611,7 @@
     (list || []).forEach(x => { const g = S.gifts.find(y => y.id === x.giftId); if (!g || !S.users[x.uid] || !(x.n > 0)) return; bagAdd(x.uid, g.id, 'treasure', x.n); G.treasure.comp.push({ uid: x.uid, giftId: g.id, n: x.n, at: now() }); });
     return G.treasure.comp.length; }); }
   function gameBagSend(u, to, key, n, reqId) { // 2026-11-28 已确认：游戏奖品送出与背包礼物相同 —— 收礼方获得礼物价值 70% 币币（平台承担）并增加魅力
-    return tx(() => once(reqId, () => { n = +n; if (!isInt(n) || n < 1) fail('BAD_QTY'); const toU = S.users[to]; if (!toU) fail('NOT_FOUND'); if (to !== u && (S.blacklist[to] || []).includes(u)) fail('BLOCKED', [to]);
+    return tx(() => once(reqId, () => { n = +n; if (!isInt(n) || n < 1) fail('BAD_QTY'); if (String(key.split('|')[1] || '').startsWith('test_')) fail('SIM_GIFT'); const toU = S.users[to]; if (!toU) fail('NOT_FOUND'); if (to !== u && (S.blacklist[to] || []).includes(u)) fail('BLOCKED', [to]);
       const gid = key.split('|')[0]; const g = S.gifts.find(x => x.id === gid); if (!g) fail('NOT_FOUND'); bagTake(u, key, n);
       const value = g.price * n; const { recv } = splitGift(value); const txId = uid('TX');
       postEntry(toU, 'coin', recv, 'gift_recv', { from: u, giftId: gid, qty: n, value, backpack: true, gameBag: true, self: to === u }, txId); collect(to, gid);
@@ -1663,6 +1674,19 @@
   function migrateGameFx2() { if (S.meta.gameFxV2) return false; S.meta.gameFxV2 = true; const T = 'assets/games/treasure/'; const BG = { g_tr_flower: T + 'scenes/sakura.webp', g_tr_ocean: T + 'scenes/ocean.webp', g_tr_forest: T + 'gifts/forest.jpg', g_tr_dream: T + 'scenes/cloud.webp', g_tr_star: T + 'scenes/aurora.webp', g_tr_moon: T + 'scenes/galaxy.webp' };
     S.gifts.filter(g => g.anim && g.anim.kind === 'static').forEach(g => { g.anim.bg = BG[g.id] || T + 'bg/palace.webp'; if (g.id === 'g_tr_forest') g.anim.blurBg = true; g.anim.dur = 5; }); return true; }
   function migrateTrArt() { if (S.meta.trArtV1) return false; S.meta.trArtV1 = true; ['g_tr_phoenix', 'g_tr_isle'].forEach(id => { const g = S.gifts.find(x => x.id === id); if (g && String(g.art || '').includes('treasure/g_tr_')) g.art = 'asset:assets/games/treasure/ui/gem.png'; }); return true; } // 下架的两款没有素材：先用宝石图标
+  function migrateYyjV2() { const G = ensureGames(); if (G.yyjV2) return false; G.yyjV2 = true; const t0 = now(); // 只加礼物、换奖池；不动任何人的星星 / 月亮余额与背包
+    const add = (list, grp, src) => list.forEach(([id, zh, en, v, dur]) => { let g = S.gifts.find(x => x.id === id); const big = v >= 5000;
+      const art = 'asset:' + YA + grp + '/' + (big ? id.slice(-3) + '/subject.png' : id.slice(-3) + '.png');
+      if (!g) { g = { id, name: { zh, en }, price: v, cat: 'game', kind: big ? 'anim' : 'static', listed: false, gameOnly: true, simOnly: true, series: 'yyj', yyjGroup: src, createdAt: t0 }; S.gifts.push(g); }
+      g.name = { zh, en }; g.price = v; g.art = art; if (big) g.anim = { kind: 'static', bg: YA + grp + '/' + id.slice(-3) + '/background.webp', dur: dur || 5 }; });
+    add(YYJ_STAR, 'star', 'star'); add(YYJ_MOON, 'moon', 'moon'); add(YYJ_FUSION, 'fusion', 'fusion');
+    YYJ_SYNTH.forEach(([id]) => { const g = S.gifts.find(x => x.id === id); if (g) g.retired = true; }); // 旧 8 款合成礼物：停用（已在背包里的保留、照样可以送）
+    const c = G.cfg.yyj; c.starPrice = 200; c.moonPrice = 500; c.qtys = [1, 10, 30];
+    c.starPool = YYJ_STAR.map(([id], i) => [id, YYJ_STAR_W[i]]); c.moonPool = YYJ_MOON.map(([id], i) => [id, YYJ_MOON_W[i]]); c.starNewSlots = 0; c.moonNewSlots = 0;
+    c.synth = Object.assign({}, c.synth, { targets: YYJ_FUSION.map(x => x[0]), k: +(5200 / 6200).toFixed(4), reuseProducts: false, formula: 'min(1, k × 材料总值 ÷ 目标价值)' });
+    c.test = { note: '测试参数：奖池权重参考 caratland（星星≈52% / 月亮≈50%）；合成 k = 5200/6200（参考 caratland 许愿池）；正式概率待确认' };
+    c.jackpotPools = { star: { enabled: false, threshold: null, rewardId: null, count: 0, note: '规则待定' }, moon: { enabled: false, threshold: null, rewardId: null, count: 0, note: '规则待定' } };
+    G.yyj.progress = G.yyj.progress || { star: 0, moon: 0 }; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; }
   function migrateTreasureV2() { const G = ensureGames(); if (G.trV2) return false; G.trV2 = true;
     TREASURE_GIFTS.forEach(([id, zh, en, v, img, st]) => { const g = S.gifts.find(x => x.id === id); if (g) { g.name = { zh, en }; if (img) g.art = 'asset:assets/games/treasure/gifts/' + img; }
       const it = G.treasure.items.find(x => x.giftId === id); if (!it) return; it.endAt = null; it.value = v; if (st === 'off') { if (it.status !== 'off') trRefundOpen(it, 'off'); it.status = 'off'; } else it.status = 'on'; });
@@ -1748,7 +1772,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -1968,7 +1992,7 @@
     walletOp, takedownMoment, dismissReport, reviewRoomApp, createOfficialRoom, setRoomStatus, canAdminRoom, adminSetRoomAdmin, assignRoomToGuild, dissolveGuild, updateGuildProfile,
     saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
     heartOf, clearHeart, roomStep, setFanMedalName,
-    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, adminGrantGift, trCompensate, gameBagCount, gameBagGive, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
+    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, YYJ_STAR, YYJ_MOON, YYJ_FUSION, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, adminGrantGift, trCompensate, gameBagCount, gameBagGive, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
     gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwBets, dwwSettleRound, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
     CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,

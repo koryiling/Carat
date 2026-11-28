@@ -791,7 +791,7 @@
   act.giftQ = el => { ui.gift.qty = +el.dataset.q; ui.gift.qtyIn = ''; renderGift(); };
   act.giftQtyIn = el => { ui.gift.qtyIn = el.value.trim(); renderGift(); const i = document.getElementById('giftQtyIn'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
   act.giftSound = () => { try { localStorage.setItem('carat_gift_sound', soundOn() ? 'off' : 'on'); } catch (e) { /* ignore */ } renderGift(); };
-  function bagAll() { const o = Object.assign({}, S().backpack[App.me] || {}); const gb = (C.ensureGames().bag || {})[App.me] || {}; Object.keys(gb).forEach(k => { const id = k.split('|')[0]; if (gb[k] > 0) o[id] = (o[id] || 0) + gb[k]; }); return o; } // 背包 = 首充 / 盲盒 + 游戏奖品
+  function bagAll() { const o = Object.assign({}, S().backpack[App.me] || {}); const gb = (C.ensureGames().bag || {})[App.me] || {}; Object.keys(gb).forEach(k => { const id = k.split('|')[0]; if (gb[k] > 0 && !String(k.split('|')[1] || '').startsWith('test_')) o[id] = (o[id] || 0) + gb[k]; }); return o; } // 背包 = 首充 / 盲盒 + 游戏奖品
   act.sendGift = () => {
     const G0 = ui.gift; const g = gift(G0.giftId); const n = G0.tos.length; const q = qtyValid(G0);
     if (!q) return toast(I.errMsg({ code: 'BAD_QTY' }), 'err');
