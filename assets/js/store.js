@@ -1828,7 +1828,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDecoV1(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDecoV1() | migrateDcRound(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -2105,7 +2105,7 @@
       dcMaterialize(d); const free = d.free, paid = dcPaidLeft(d); if (free + paid < coins) fail('DC_QUOTA_LOW', free + paid);
       const useFree = Math.min(free, coins); let usePaid = coins - useFree; d.free -= useFree;
       const used = []; for (const b of d.batches || []) { if (!usePaid) break; const k = Math.min(b.left, usePaid); if (!k) continue; b.left -= k; usePaid -= k; used.push([b.id, k]); }
-      const reward = Math.floor(coins * DC_REWARD_PCT / 100); // 舍入待确认：目前无条件舍去
+      const reward = dcReward(coins); // 2026-11-29 确认：四舍五入（开关之前的代充维持当时的舍去结果）
       const no = dcNo(), txId = uid('TX'); const ref = isInt(+refCents) && +refCents > 0 ? +refCents : Math.round(coins * 100 / DC_RATE);
       const et = postEntry(t, 'coin', coins, 'dc_topup', { dc: u, no, refCents: ref }, txId);
       let er = null; if (reward) er = postEntry(S.users[u], 'coin', reward, 'dc_reward', { no, target, coins }, txId);
@@ -2149,6 +2149,8 @@
       const r = { maxPer: num(rule.maxPer), maxDay: num(rule.maxDay), maxCount: num(rule.maxCount), noOut: !!rule.noOut, noIn: !!rule.noIn };
       if (!r.maxPer && !r.maxDay && !r.maxCount && !r.noOut && !r.noIn) delete S.xferRules[u]; else S.xferRules[u] = r;
       alog(actor, 'wallet', 'xfer_rule', u, 'ok', { before, after: r }); return { ok: true }; })); }
+  function dcReward(coins) { const x = coins * DC_REWARD_PCT / 100; return S.meta.dcRound ? Math.round(x) : Math.floor(x); }
+  function migrateDcRound() { if (S.meta.dcRound) return false; S.meta.dcRound = 1; return true; } // 之后的代充奖励改为四舍五入
   function dcView(u) { const d = dcAcct(u); if (!d) return null; const t = now(); const free = d.status === 'active' || d.status === 'paused' ? dcFreeNow(d, t) : 0; const paid = dcPaidLeft(d);
     const base = d.freeMonth === mytMonth(t) ? (d.freeBase != null ? d.freeBase : DC_FREE) : free; return { status: d.status, grantOn: d.grantOn !== false, free, base: Math.max(base, free), paid, total: free + paid, month: mytMonth(t), nextGrant: nextMonthStart(t), since: d.since }; }
 
@@ -2156,7 +2158,7 @@
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
-    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
+    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,

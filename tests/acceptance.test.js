@@ -466,6 +466,7 @@ console.log('克拉金转账 + DC 代充');
   ok('不能给自己代充', throws(() => C.dcTopup(d, d, 100, null, 'zdc2'), 'DC_SELF') === true);
   const t0 = U(b).coins, d0 = U(d).coins; const r1 = C.dcTopup(d, b, 30000, 10000, 'zdc3');
   ok('代充：玩家拿完整 30,000，DC 得 10% = 3,000，额度扣 30,000', U(b).coins === t0 + 30000 && U(d).coins === d0 + 3000 && C.dcView(d).free === 970000, [U(b).coins - t0, U(d).coins - d0, C.dcView(d).free]);
+  ok('10% 奖励四舍五入：15,005 → 1,501；15,004 → 1,500', C.dcReward(15005) === 1501 && C.dcReward(15004) === 1500, [C.dcReward(15005), C.dcReward(15004)]);
   ok('重复提交不重复发币 / 扣额度', C.dcTopup(d, b, 30000, 10000, 'zdc3').duplicate === true && U(b).coins === t0 + 30000 && C.dcView(d).free === 970000);
   ok('代充不算玩家充值（VIP 另待确认）', !C.S.ledger.some(e => e.userId === b && e.cat === 'recharge'));
   C.walletOp(SUPER, d, 'rm', 'add', 100000, '', 'zdcw'); const rm0 = U(d).rmCents; C.dcBuy(d, 10000, 'zdb1');

@@ -221,7 +221,7 @@
     }
   };
   function dctCalc() { const t = ui.dct || {}; const n = +String(t.coins || '').replace(/,/g, ''); const v = C.dcView(App.me) || { free: 0, paid: 0, total: 0 };
-    if (!Number.isInteger(n) || n < 1) return null; const useFree = Math.min(v.free, n), usePaid = n - useFree; return { n, useFree, usePaid, reward: Math.floor(n * C.DC_REWARD_PCT / 100), left: v.total - n, low: n > v.total }; }
+    if (!Number.isInteger(n) || n < 1) return null; const useFree = Math.min(v.free, n), usePaid = n - useFree; return { n, useFree, usePaid, reward: C.dcReward(n), left: v.total - n, low: n > v.total }; }
   function dctSum() { const k = dctCalc(); if (!k) return `<div><span>${L('可用额度', 'Quota')}</span><b class="num">${num((C.dcView(App.me) || {}).total || 0)}</b></div>`;
     return `<div><span>${L('玩家获得', 'Player receives')}</span><b class="num">${num(k.n)} ${L('币币', 'coins')}</b></div><div><span>${L('本次使用免费额度', 'Free quota used')}</span><b class="num">${num(k.useFree)}</b></div><div><span>${L('本次使用自费额度', 'Paid quota used')}</span><b class="num">${num(k.usePaid)}</b></div><div><span>${L('预计 10% 奖励', '10% reward')}</span><b class="num amt-pos">+${num(k.reward)}</b></div><div><span>${L('代充后剩余总额度', 'Quota after')}</span><b class="num ${k.low ? 'amt-neg' : ''}">${k.low ? L('额度不足', 'Not enough quota') : num(k.left)}</b></div>`; }
   act.dctFind = () => { const t = ui.dct; t.q = ((document.getElementById('dctUid') || {}).value || '').trim(); const u = Object.values(S().users).find(x => x.displayId === t.q);
