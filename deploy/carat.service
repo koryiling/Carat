@@ -1,0 +1,18 @@
+[Unit]
+Description=Carat Island server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=carat
+WorkingDirectory=/opt/carat
+EnvironmentFile=/etc/carat.env
+ExecStart=/usr/bin/node server/prod.js
+Restart=always
+RestartSec=2
+# 小服务器（1 GB 内存）也不会被撑爆
+Environment=NODE_OPTIONS=--max-old-space-size=700
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

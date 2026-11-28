@@ -1,0 +1,6 @@
+[Unit]
+Description=Carat Island auto update from GitHub
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/carat-update
