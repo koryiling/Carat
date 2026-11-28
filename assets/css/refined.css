@@ -1063,3 +1063,35 @@ button:active, [data-a]:active { filter: brightness(.96); }
 .gst-rays { opacity: .38; }
 .gst-cap { animation: gstPop .6s ease-out both; z-index: 3; }
 .gst-art, .gst-spark, .gst-glow, .gst-rays { z-index: 2; }
+
+/* ===== 游戏窗口一屏看完（2026-11-28）：按屏幕「高度」缩放，不用上下滑 ===== */
+/* 夺宝乐园：一律 3 × 2；礼物图高度随屏幕高度 */
+.g-treasure.game-modal { max-height: 98dvh; }
+.tr2 { display: flex; flex-direction: column; }
+.tr2-top { grid-template-columns: 76px 1fr 84px; }
+.tr2-logo { width: auto; max-width: min(330px, 56vw); height: clamp(44px, 11dvh, 120px); object-fit: contain; }
+.tr2-bar { margin: 4px 0 8px; }
+.tr2-grid, .tr2-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(6px, 1.2vmin, 12px); }
+.tr2-card { padding: clamp(6px, 1vmin, 10px); gap: 2px; }
+.tr2-art { aspect-ratio: auto; height: clamp(56px, calc(46dvh - 270px), 230px); }
+.tr2-pct, .tr2-my { display: inline; }
+.tr2-stat { font-size: 12px; color: #6E5A86; } .tr2-stat b { font-weight: 800; }
+.tr2-join { padding: clamp(5px, .9vmin, 8px) 0; }
+.tr2-foot { margin-top: 8px; }
+@media (max-width: 640px) {
+  .tr2-top { grid-template-columns: 40px 1fr 80px; } .tr2-ic { width: 32px; height: 32px; }
+  .tr2-bal { padding: 4px 10px 4px 6px; } .tr2-bal span { display: none; } .tr-gem-ic { width: 28px; height: 28px; }
+  .tr2-btn { padding: 6px 9px; font-size: 12px; } .tr2-acts { gap: 6px; }
+  .tr2-name { font-size: 12px; padding: 1px 6px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tr2-val { font-size: 12px; } .tr2-val svg { width: 12px; height: 12px; }
+  .tr2-stat { font-size: 10.5px; } .tr2-join { width: 94%; font-size: 13px; } .tr2-prog { height: 7px; }
+  .tr2-art { height: clamp(52px, calc(40dvh - 230px), 150px); }
+}
+/* 挖萝卜：农场画面高度 = 屏幕高度扣掉其他部分（按钮永远在画面内） */
+.g-carrot.game-modal { max-height: 98dvh; }
+.ca-logo { width: auto; max-width: min(260px, 60vw); height: clamp(40px, 9dvh, 96px); object-fit: contain; }
+.ca-scene { aspect-ratio: 16 / 9.4; max-height: max(130px, calc(96dvh - 440px)); width: 100%; }
+@supports not (height: 1dvh) { .ca-scene { max-height: max(130px, calc(96vh - 440px)); } .tr2-art { height: clamp(56px, calc(46vh - 270px), 230px); } }
+
+/* 挖萝卜按钮底图：直接用 background-image（变量里的相对路径会被当成样式档的位置） */
+.ca-dig { background: center / 100% 100% no-repeat; }
+.ca-price { display: flex; align-items: center; justify-content: center; gap: 4px; }

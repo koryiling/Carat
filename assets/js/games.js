@@ -205,7 +205,7 @@
       <div class="ca-price">${icon('diamond')} ${L('每次挖掘', 'Per dig')} <b>${num(c.prices[1])}</b> ${L('币币', 'coins')}</div>
       <div class="ca-harvest"><img class="ca-hic" src="${CA}props/icon_carrot.png" alt=""><div class="grow"><b>${L('丰收值', 'Harvest')} ${Math.floor(h.pct)}%</b><div class="ca-bar"><i style="width:${Math.min(100, h.pct)}%"></i></div></div>
         <button class="ca-chest ${chests ? 'has' : ''}" data-a="crtChest" ${chests ? '' : 'disabled'} title="${L('克兔藏宝箱', 'Chest')}"><img src="${CA}props/${ui.game.chestOpen ? 'chest_open' : 'chest_closed'}.png" alt="">${chests ? `<em>×${chests}</em>` : ''}</button></div>
-      <div class="ca-btns">${[1, 10, 100].map(n => `<button class="ca-dig" data-a="crtDig" data-n="${n}" ${canDig && !ui.game.busy ? '' : 'disabled'} style="--btn:url('${CA}buttons/${gold ? 'btn_gold' : 'btn_green'}.png')"><b>${L('挖 ' + n + ' 次', 'Dig ×' + n)}</b><span>${icon('diamond')}${num(c.prices[n])}</span></button>`).join('')}</div>
+      <div class="ca-btns">${[1, 10, 100].map(n => `<button class="ca-dig" data-a="crtDig" data-n="${n}" ${canDig && !ui.game.busy ? '' : 'disabled'} style="background-image:url('${CA}buttons/${gold ? 'btn_gold' : 'btn_green'}.png')"><b>${L('挖 ' + n + ' 次', 'Dig ×' + n)}</b><span>${icon('diamond')}${num(c.prices[n])}</span></button>`).join('')}</div>
       <div class="ca-foot"><div class="ca-recent"><span>${L('最近挖掘结果', 'Recent')}</span>${recentIds.length ? recentIds.map(id => carrotIc(id)).join('') : `<i class="tiny muted">${L('还没有结果', 'No results yet')}</i>`}</div><button class="ca-rec" data-a="gRecords">${icon('list')}${L('我的记录', 'My records')}</button></div>
     </div>`;
   };
@@ -277,8 +277,8 @@
       '<div class="tr2-acts"><button class="tr2-btn soft" data-a="trBuy">' + icon('plus') + ' ' + L('兑换宝石', 'Get gems') + '</button><button class="tr2-btn soft" data-a="trBoard">' + icon('crown') + ' ' + L('夺宝荣耀榜', 'Hall of Glory') + '</button></div></div>' +
       '<div class="tr2-grid">' + trItems().map((it, i) => { const g = gift(it.giftId); const r = C.trRound(it, false); const pct = r ? Math.floor(r.filled / r.need * 100) : 0; const mine = trMine(r);
         return '<div class="tr2-card t-' + TR_THEME[i % 6] + '"><div class="tr2-art">' + trImg(g, 'tr2-img') + '</div><div class="tr2-name">' + esc(T(g.name)) + '</div>' +
-          '<div class="tr2-val">' + icon('diamond') + num(it.value) + '</div><div class="tr2-prog"><i style="width:' + pct + '%"></i></div><div class="tr2-pct">' + pct + '%</div>' +
-          '<div class="tr2-my">' + L('我的投入', 'Mine') + ' ' + num(mine) + '</div><button class="tr2-join" data-a="trJoin" data-id="' + it.id + '">' + L('参与', 'Join') + '</button></div>'; }).join('') + '</div>' +
+          '<div class="tr2-val">' + icon('diamond') + num(it.value) + '</div><div class="tr2-prog"><i style="width:' + pct + '%"></i></div><div class="tr2-stat"><b>' + pct + '%</b> · ' + L('我的投入', 'Mine') + ' ' + num(mine) + '</div>' +
+          '<button class="tr2-join" data-a="trJoin" data-id="' + it.id + '">' + L('参与', 'Join') + '</button></div>'; }).join('') + '</div>' +
       '<div class="tr2-foot"><button class="tr2-btn" data-a="trRec" data-k="mine">' + icon('list') + ' ' + L('我的夺宝记录', 'My records') + '</button><button class="tr2-btn" data-a="trRec" data-k="all">' + icon('gift') + ' ' + L('全服开奖', 'All draws') + '</button><button class="tr2-btn" data-a="trRec" data-k="gems">' + gemIc('tr-gem-sm') + ' ' + L('兑换记录', 'Gem log') + '</button></div></div>';
   };
   // 兑换宝石：自定义数量，先显示需要多少币币
