@@ -287,6 +287,8 @@
   // 萝卜图鉴：全部萝卜的图、名称、价值（读后台设定，改了这里自动跟着变）
   const carrotGuide = () => { const c = C.gameCfg().carrot; return `<h4 class="mt12 mb8">${L('萝卜图鉴', 'Carrot guide')}（${C.CARROTS.length} ${L('种', 'types')}）</h4><div class="ca-guide">${C.CARROTS.map(k => `<div class="ca-gi ${RARE.includes(k.id) ? 'rare' : ''}">${carrotIc(k.id, 'ca-gi-img')}<b>${esc(T(k.name))}</b><span>${icon('diamond')}${num(c.rewards[k.id] || 0)}</span></div>`).join('')}</div>`; };
   act.gRules = () => modal({ id: 'gSub', title: gname(ui.game.k) + ' · ' + L('玩法说明', 'Rules'), body: `${ui.game.k === 'carrot' ? carrotGuide() : ''}<p class="small" style="margin-top:${ui.game.k === 'carrot' ? '12px' : '0'}">${RULES[ui.game.k]()}</p>` });
+  const olderBtn = () => window.CaratCloud && window.CaratCloud.live ? `<div class="center mt8"><button class="chip" data-a="gOlder">${icon('clock')} ${L('查看 3 天前的记录', 'Records older than 3 days')} ›</button></div>` : '';
+  act.gOlder = () => App.olderGame && App.olderGame(ui.game.k === 'bag' ? 'yyj' : ui.game.k, gname(ui.game.k) + ' · ' + L('更早的记录', 'Older records'));
   act.gRecords = () => {
     if (ui.game.k === 'dww') return dwwMyRecords();
     const k = ui.game.k; const G = C.ensureGames(); const mine = G.records.filter(r => r.uid === App.me && (r.game === k || (k === 'yyj' && r.game === 'bag'))).slice(-200).reverse();
@@ -299,7 +301,7 @@
     const rows = mine.map(r => `<tr><td class="tiny">${new Date(r.at).toLocaleString(I.lang === 'en' ? 'en-GB' : 'zh-CN', { hour12: false })}</td><td class="small">${sum(r)}</td><td class="num">${r.cost ? num(r.cost) : '—'}</td><td class="num">${r.rewardType === 'gift' ? L('礼物 ', 'Gift ') + num(r.reward) : num(r.reward || 0)}</td>${k === 'dww' || k === 'carrot' || k === 'slot' ? `<td class="num ${r.reward - r.cost >= 0 ? 'amt-pos' : 'amt-neg'}">${r.reward - r.cost >= 0 ? '+' : ''}${num(r.reward - r.cost)}</td>` : ''}</tr>`).join('');
     const extra = k === 'dww' ? `<h4 class="mb8 mt12">${L('全服最近 100 轮', 'Last 100 rounds')}</h4><div class="dww-hist">${Array.from({ length: 100 }, (_, i) => C.dwwRound().no - 1 - i).filter(n => n >= 0 && G.dww.results[n]).map(n => { const rr = G.dww.results[n]; return `<span title="#${n}">${rr.win.length > 1 ? '★' : esc(T(C.DWW_CHARS.find(x => x.id === rr.win[0]).name)).slice(0, 2)}</span>`; }).join('')}</div>`
       : k === 'treasure' ? `<h4 class="mb8 mt12">${L('全服开奖记录', 'All draws')}</h4><div class="list">${G.treasure.rounds.filter(r => r.status === 'drawn').slice(-50).reverse().map(r => { const it = G.treasure.items.find(x => x.id === r.itemId); return `<div class="li">${ava(r.winner, 28, { link: false })}<b class="small">${esc(user(r.winner).nickname)}</b><span class="grow small">${esc(T(gift(it.giftId).name))} ${coin(it.value)}</span><span class="tiny muted">${new Date(r.drawnAt).toLocaleString(I.lang === 'en' ? 'en-GB' : 'zh-CN', { hour12: false })}</span></div>`; }).join('') || `<div class="small muted">—</div>`}</div>` : '';
-    modal({ id: 'gSub', cls: 'wide', title: gname(k) + ' · ' + L('我的记录', 'My records'), body: `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${L('时间', 'Time')}</th><th>${L('内容', 'Detail')}</th><th>${L('消耗', 'Cost')}</th><th>${L('获得', 'Won')}</th>${k === 'dww' || k === 'carrot' || k === 'slot' ? `<th>${L('盈亏', 'Net')}</th>` : ''}</tr></thead><tbody>${rows || `<tr><td colspan="5" class="small muted center">${L('暂无记录', 'No records yet')}</td></tr>`}</tbody></table></div>${extra}` });
+    modal({ id: 'gSub', cls: 'wide', title: gname(k) + ' · ' + L('我的记录', 'My records'), body: `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>${L('时间', 'Time')}</th><th>${L('内容', 'Detail')}</th><th>${L('消耗', 'Cost')}</th><th>${L('获得', 'Won')}</th>${k === 'dww' || k === 'carrot' || k === 'slot' ? `<th>${L('盈亏', 'Net')}</th>` : ''}</tr></thead><tbody>${rows || `<tr><td colspan="5" class="small muted center">${L('暂无记录', 'No records yet')}</td></tr>`}</tbody></table></div>${extra}${olderBtn()}` });
   };
   /* 童话奇遇记：我的记录（只看自己；日期时间；下注与开奖都用人物小图） */
   function dwwMyRecords() {
@@ -318,7 +320,7 @@
       </div>`;
     };
     const tot = mine.reduce((s, r) => s + (r.reward || 0) - (r.cost || 0), 0);
-    modal({ id: 'gSub', cls: 'dw-rec-modal', title: L('我的记录', 'My records'), body: mine.length ? `<div class="mr-tot">${L('最近 ' + mine.length + ' 轮合计', 'Last ' + mine.length + ' rounds')} <b class="${tot >= 0 ? 'up' : 'down'}">${tot >= 0 ? '+' : ''}${num(tot)}</b></div><div class="mr-list">${mine.map(row).join('')}</div>` : `<div class="empty">${L('你还没有玩过，选好面额点人物就能下注', 'No records yet')}</div>` });
+    modal({ id: 'gSub', cls: 'dw-rec-modal', title: L('我的记录', 'My records'), body: (mine.length ? `<div class="mr-tot">${L('最近 ' + mine.length + ' 轮合计', 'Last ' + mine.length + ' rounds')} <b class="${tot >= 0 ? 'up' : 'down'}">${tot >= 0 ? '+' : ''}${num(tot)}</b></div><div class="mr-list">${mine.map(row).join('')}</div>` : `<div class="empty">${L('你还没有玩过，选好面额点人物就能下注', 'No records yet')}</div>`) + olderBtn() });
   }
   /* 游戏背包（测试）：在「礼物与背包」中显示 */
   App.gameBagView = () => {

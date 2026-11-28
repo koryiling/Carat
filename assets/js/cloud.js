@@ -250,5 +250,6 @@
   }
   if (sb) setTimeout(boot, 50);
 
-  G.CaratCloud = { on: !off, required, changePassword, signIn, signUp, signOut, pull, remote, dwwInfo, dwwBet, get live() { return live; }, get me() { return meId; } };
+  const arch = (kind, before, game, uid) => api('arch', null, '&kind=' + kind + (before ? '&before=' + before : '') + (game ? '&game=' + game : '') + (uid ? '&uid=' + encodeURIComponent(uid) : ''));
+  G.CaratCloud = { on: !off, required, arch, changePassword, signIn, signUp, signOut, pull, remote, dwwInfo, dwwBet, get live() { return live; }, get me() { return meId; } };
 })(typeof window !== 'undefined' ? window : globalThis);

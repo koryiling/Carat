@@ -63,8 +63,10 @@ function init() {
     await db()`create index if not exists dww_bets_round on dww_bets (round, uid)`;
     await db()`create table if not exists carat_events (seq bigserial primary key, ev text not null, at timestamptz not null default now())`;
     // 行级安全：只在还没开的表上开（ALTER TABLE 会锁整张表，每次冷启动都跑会把所有请求卡住）；最多等 2 秒，拿不到锁就下次再说
-    const noRls = await db()`select relname from pg_class where relname in ('carat_state', 'carat_meta', 'carat_img', 'carat_seen', 'dww_bets', 'carat_events') and relkind = 'r' and not relrowsecurity`;
+    const noRls = await db()`select relname from pg_class where relname in ('carat_state', 'carat_meta', 'carat_img', 'carat_seen', 'dww_bets', 'carat_events', 'carat_archive') and relkind = 'r' and not relrowsecurity`;
     for (const { relname } of noRls) { try { await db().begin(async t => { await t`set local lock_timeout = '2s'`; await t.unsafe('alter table ' + relname + ' enable row level security'); }); } catch (e) { console.error('rls', relname, e.message); } }
+    await db()`create table if not exists carat_archive (id text primary key, uid text not null, kind text not null, at bigint not null, data text not null)`; // 搬出去的旧游戏账单 / 游戏记录
+    await db()`create index if not exists carat_archive_uid on carat_archive (uid, kind, at desc)`;
     const [cnt] = await db()`select count(*)::int as n from carat_events`; // 第一次：事件编号接着快照的版本号
     if (!cnt.n) { const [st] = await db()`select version from carat_state where id = 1`; if (st) await db()`select setval(pg_get_serial_sequence('carat_events', 'seq'), ${Math.max(1, +st.version)})`; }
     // 一次性全部清空（2026-11-27 应要求：删除所有账号与记录，重新开始）。只执行一次，执行过就记在 carat_meta
@@ -101,7 +103,22 @@ async function loadSnapshot() {
   if (await externState()) await db()`update carat_state set data = ${cur}, updated_at = now() where id = 1 and version = ${curV}`; // 旧快照里的媒体搬出去后马上存回
 }
 const SNAP_EVERY = 50; // 每 50 个事件存一次快照（冷启动最多只需补 50 个）
-async function saveSnap(runner) { flushNow(); await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
+const ARCH_DAYS = 3; // 3 天前的游戏账单 / 游戏记录搬出去
+async function compactState() {
+  const S = C.S, G = S.games, cut = Date.now() - ARCH_DAYS * 86400000; const rows = [];
+  const isGame = e => (e.cat === 'game_bet' || e.cat === 'game_reward') && e.at < cut;
+  for (const e of S.ledger) { if (isGame(e)) { rows.push({ id: 'L' + e.id, uid: e.userId, kind: 'ledger', at: e.at, data: JSON.stringify(e) }); if (rows.length >= 5000) break; } }
+  const nL = rows.length;
+  if (G && G.records) for (const r of G.records) { if (r.at < cut) { rows.push({ id: 'R' + r.id, uid: r.uid, kind: 'grec', at: r.at, data: JSON.stringify(r) }); if (rows.length >= 8000) break; } }
+  C.prune(); // 顺便清理：防重复请求记录、过长的房间消息、旧通知（跟网页本来的清理规则一样）
+  if (!rows.length) return 0;
+  for (let i = 0; i < rows.length; i += 1000) await db()`insert into carat_archive ${db()(rows.slice(i, i + 1000))} on conflict (id) do nothing`; // 先存好，再从资料里拿掉
+  const gone = new Set(rows.map(r => r.id));
+  S.ledger = S.ledger.filter(e => !gone.has('L' + e.id)); if (G && G.records) G.records = G.records.filter(r => !gone.has('R' + r.id));
+  C.setStateQuiet(S); console.log('[archive] moved', nL, 'ledger +', rows.length - nL, 'records, state bytes', cur.length);
+  return rows.length;
+}
+async function saveSnap(runner) { flushNow(); await compactState(); await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
 async function catchUp(runner) { // 套用快照之后的新事件
   for (;;) {
     const rows = await runner`select seq, ev from carat_events where seq > ${curV} order by seq limit 1000`;
@@ -308,6 +325,14 @@ module.exports = async (req, res) => {
       await db()`update carat_seen set at = now() - interval '1 hour' where uid = ${me}`;
       await readState(); const u = C.S.users[me]; if (u) { const rids = new Set([u.roomId, ...C.S.rooms.filter(r => r.seats.some(x => x.uid === me)).map(r => r.id)].filter(Boolean)); for (const rid of rids) await commit('leaveRoom', [me, rid], Date.now()); }
       return send(res, 200, { ok: true });
+    }
+    if (op === 'arch') { // 更早的游戏账单 / 游戏记录（已搬出平台资料）
+      const kind = url.searchParams.get('kind') === 'grec' ? 'grec' : 'ledger'; const before = +url.searchParams.get('before') || Date.now() + 1;
+      let who = me; const q = String(url.searchParams.get('uid') || ''); if (q && q !== me) { await readState(); const am = C.adminAcct(me); if (!(am && am.status === 'active')) return send(res, 403, { ok: false, code: 'NO_PERMISSION' }); who = q; }
+      const game = String(url.searchParams.get('game') || '').replace(/[^a-z]/g, '');
+      const rows = await db()`select data from carat_archive where uid = ${who} and kind = ${kind} and at < ${before} order by at desc limit 100`;
+      let list = rows.map(r => JSON.parse(r.data)); if (game) list = list.filter(x => (kind === 'ledger' ? (x.meta || {}).game : x.game) === game);
+      return send(res, 200, { ok: true, list, more: rows.length === 100, next: rows.length ? JSON.parse(rows[rows.length - 1].data).at : null });
     }
     if (op === 'dwwbet' && req.method === 'POST') { // 下注：只在下注表加一行
       await readState(); const G = C.S.games; const c = G.cfg.dww; const a = C.adminAcct(me);

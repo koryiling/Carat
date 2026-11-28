@@ -529,10 +529,21 @@
         <section class="card"><div class="row between mb8"><div class="seg"><button class="${w === 'coin' ? 'on' : ''}" data-a="walletTab" data-k="coin">${L('币币账单', 'Coin bill')}</button><button class="${w === 'rm' ? 'on' : ''}" data-a="walletTab" data-k="rm">${L('克拉金账单', 'RM bill')}</button></div></div>
           <div class="chips mb12">${catsHere.map(k => `<button class="chip ${cat === k ? 'on' : ''}" data-a="ledgerCat" data-k="${k}">${L(...CATS[k])}</button>`).join('')}</div>
           <div class="ledger-sum"><div><span class="tiny muted">${L('合计', 'Total')} · ${L(...CATS[cat])}</span><b class="${sum >= 0 ? 'amt-pos' : 'amt-neg'}">${fmt(sum)}</b></div><div><span class="tiny muted">${L('笔数', 'Count')}</span><b>${list.length}</b></div>${giftVal ? `<div><span class="tiny muted">${L('礼物原价合计', 'Gift face value')}</span><b>${num(giftVal)}</b></div>` : ''}</div>
-          <div class="ledger">${list.slice(0, 200).map(e => ledgerRow(e, w)).join('') || `<div class="empty small">${L('暂无记录', 'No records')}</div>`}</div></section>
+          <div class="ledger">${list.slice(0, 200).map(e => ledgerRow(e, w)).join('') || `<div class="empty small">${L('暂无记录', 'No records')}</div>`}</div>
+          ${w === 'coin' && (cat === 'all' || cat === 'game') && window.CaratCloud && window.CaratCloud.live ? `<button class="chip mt8" data-a="olderGame">${icon('clock')} ${L('查看 3 天前的游戏账单', 'Game bills older than 3 days')} ›</button>` : ''}</section>
       </div>`;
     }
   };
+  // 3 天前的游戏账单已搬出平台资料（省流量、手机更顺），按需向服务器拿
+  App.olderGame = async (game, title) => {
+    const CL = window.CaratCloud; if (!CL || !CL.live) return; let all = [], next = null, more = false;
+    const ov = modal({ id: 'olderG', cls: 'wide', title: title || L('更早的游戏账单', 'Older game bills'), body: `<div id="ogBody" class="ledger"><div class="empty small">${L('载入中…', 'Loading…')}</div></div><div class="center mt8"><button class="btn sm ghost" id="ogMore" hidden>${L('再看更早', 'Load more')}</button></div>` });
+    const load = async () => { try { const r = await CL.arch('ledger', next, game); all = all.concat(r.list); next = r.next; more = r.more;
+      const b = ov.querySelector('#ogBody'); if (b) b.innerHTML = all.map(e => ledgerRow(e, 'coin')).join('') || `<div class="empty small">${L('没有更早的记录', 'No older records')}</div>`;
+      const m = ov.querySelector('#ogMore'); if (m) m.hidden = !more; } catch (e) { toast(I.errMsg(e), 'err'); } };
+    ov.querySelector('#ogMore').addEventListener('click', load); load();
+  };
+  act.olderGame = () => App.olderGame();
   function ledgerRow(e, w) {
     const m = e.meta || {}; let title = L(...(CATS[e.cat] || [e.cat, e.cat])); let sub = '';
     if (e.cat === 'gift_send') { sub = L(`送给 ${user(m.to).nickname} · ${T(gift(m.giftId).name)} ×${m.qty}`, `To ${user(m.to).nickname} · ${T(gift(m.giftId).name)} ×${m.qty}`); }
