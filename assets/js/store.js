@@ -333,8 +333,9 @@
   // 懒存档（只在服务器打开）：动作只改内存，标记「有改动」；要用文字版时再 flush()
   let lazy = false, dirty = false, mut = 0;
   function setLazy(on) { lazy = !!on; }
+  function useState(obj) { S = obj; dirty = true; } // 直接换成这份资料（不转文字、不存浏览器）
   function flush() { if (!dirty) return false; const js = JSON.stringify(S); LS.setItem(KEY, js); lastRaw = js; dirty = false; return true; }
-  function save() { mut++; if (lazy) { dirty = true; return; } scheduleExternalize(); try { let js = JSON.stringify(S); if (js.length > 3500000) { prune(); js = JSON.stringify(S); } LS.setItem(KEY, js); lastRaw = js; } catch (e) { if (e && (e.name === 'QuotaExceededError' || e.code === 22)) { prune(); lastRaw = JSON.stringify(S); LS.setItem(KEY, lastRaw); } else throw e; } listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
+  function save() { mut++; if (lazy) { dirty = true; listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); return; } scheduleExternalize(); try { let js = JSON.stringify(S); if (js.length > 3500000) { prune(); js = JSON.stringify(S); } LS.setItem(KEY, js); lastRaw = js; } catch (e) { if (e && (e.name === 'QuotaExceededError' || e.code === 22)) { prune(); lastRaw = JSON.stringify(S); LS.setItem(KEY, lastRaw); } else throw e; } listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
   function reset() { LS.removeItem(KEY); if (G.ImgStore) G.ImgStore.clear().catch(() => {}); seed(); return S; }
   /* 图片 / 动效 / 音效转存 IndexedDB（ImgStore）：localStorage 只保留 "idb:key" 引用，避免本地存储已满 */
   let extTimer = null; const DATA_RE = /^(img:)?(data:(?:image|video|audio)\/[\s\S]*)$/;
@@ -1897,7 +1898,7 @@
     });
   }
   G.CaratStore = {
-    get S() { return S; }, setStateQuiet, setLazy, flush, prune, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
+    get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,

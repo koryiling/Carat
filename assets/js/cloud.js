@@ -60,20 +60,22 @@
   /* ---------- 同步：确认过的数据（canon）+ 自己还没被确认的动作（pend） ----------
      服务器给每个动作一个编号（事件）。每台设备按编号顺序套用同样的事件 → 大家看到的一样。
      自己的动作先显示（不用等），服务器的事件回来后，以服务器为准。 */
-  let canon = null; let cseq = 0; const pend = []; let cidN = 0;
+  let canon = null; let cseq = 0; const pend = []; let cidN = 0; // canon：确认过的资料（内存里的对象，不再是文字）
+  const copyOf = o => (typeof structuredClone === 'function' ? structuredClone(o) : JSON.parse(JSON.stringify(o)));
+  const localPend = () => pend.some(p => !p.remote);
+  function ownCopy() { if (C.S === canon) C.useState(copyOf(canon)); } // 自己要先改画面时：先复制一份，确认过的资料不动
   const newCid = () => 'c' + Date.now().toString(36) + (cidN++).toString(36) + Math.random().toString(36).slice(2, 5);
   function show() { // 显示的数据 = 确认过的 + 自己还没确认的动作
     if (canon == null) return;
-    C.setStateQuiet(JSON.parse(canon));
+    C.useState(localPend() ? copyOf(canon) : canon); // 没有待确认的动作（大部分时间）：直接用，不复制
     for (let i = 0; i < pend.length; i++) { const p = pend[i]; if (p.remote) continue; try { C.applyEvent(p.ev); } catch (e) { pend.splice(i--, 1); } }
     overlayPresence(C.S); C.replaceState(C.S); // 通知页面重画一次
   }
-  function loadState(j) { if (!j || !j.state) return; canon = JSON.stringify(j.state); cseq = j.v; meId = j.me; show(); }
+  function loadState(j) { if (!j || !j.state) return; canon = j.state; cseq = j.v; meId = j.me; show(); }
   function applyEvents(evs, dg) {
     if (!evs.length && dg == null) return;
-    C.setStateQuiet(JSON.parse(canon)); let bad = false;
+    C.useState(canon); let bad = false; // 新事件直接加在确认过的资料上
     evs.forEach(e => { try { C.applyEvent(e); } catch (x) { bad = true; console.warn('[sync] replay', e.seq, x.code || x.message); } cseq = e.seq; if (e.cid) { const i = pend.findIndex(p => p.cid === e.cid); if (i >= 0) pend.splice(i, 1); } });
-    canon = C.rawState();
     if (bad || (dg != null && C.digest() !== dg)) { console.warn('[sync] 校对码不一致，重新同步'); return resync(); }
     show();
   }
@@ -123,17 +125,19 @@
         if (!live || canon == null) return orig(...args);
         const p = { cid: newCid(), ev: { fn, args: JSON.parse(JSON.stringify(args === undefined ? [] : args)), t: syncedNow(), seed: 1 + Math.floor(Math.random() * 2e9), me: meId } };
         p.ev.cid = p.cid;
-        const r = C.applyEvent(p.ev); // 规则不通过会直接提示，不会送出
+        ownCopy(); let r; try { r = C.applyEvent(p.ev); } catch (e) { show(); throw e; } // 规则不通过：画面改回来、直接提示，不会送出
         pend.push(p); enqueue(p);
         return r;
       };
     });
+    // 页面程序直接改资料（记录登入时间、本地整理等）：改在副本上，确认过的资料只由服务器事件改
+    const otx = C.tx; C.tx = fn => { if (live && canon != null) ownCopy(); return otx(fn); };
     // 后台批量修改（adminTx 里是一段程序，不能直接送出）：比较前后差异，送出改动
     const atx = C.adminTx;
     C.adminTx = (actor, perm, fn) => {
       if (!live || canon == null) return atx(actor, perm, fn);
-      const before = JSON.parse(C.rawState() || '{}');
-      const r = atx(actor, perm, fn);
+      ownCopy(); const before = copyOf(C.S);
+      let r; try { r = atx(actor, perm, fn); } catch (e) { show(); throw e; }
       const after = C.S; const patch = { top: {}, users: {}, items: {} };
       Object.keys(after).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed' || k === 'audit') return; if (JSON.stringify(after[k]) === JSON.stringify(before[k])) return;
         const a = after[k], b = before[k];
@@ -169,7 +173,7 @@
 
   /* ---------- 账号 ---------- */
   async function connect() { // 登录后：从服务器拿数据，返回我在数据里的 id
-    live = true; canon = null; cseq = 0; pend.length = 0; C.setDwwRemote(true); // 游戏开奖结果只用服务器的
+    live = true; canon = null; cseq = 0; pend.length = 0; C.setDwwRemote(true); C.setLazy(true); // 游戏开奖结果只用服务器的
     try { const j = await api('state', null, '&v=0'); loadState(j); startRealtime(); for (let i = 0; i < 3; i++) await api('ping').catch(() => {}); return j.me; }
     catch (e) { live = false; throw e; }
   }
@@ -190,7 +194,7 @@
     return connect();
   }
   async function changePassword(pw) { const r = await sb.auth.updateUser({ password: pw }); if (r.error) throw wrap(r.error); return true; }
-  async function signOut() { live = false; canon = null; pend.length = 0; C.setDwwRemote(false); stopRealtime(); if (sb) await sb.auth.signOut(); }
+  async function signOut() { live = false; canon = null; pend.length = 0; C.setDwwRemote(false); C.setLazy(false); stopRealtime(); if (sb) await sb.auth.signOut(); }
 
   /* ---------- 实时：有人动了数据 → 通知大家；在线名单 ---------- */
   let chan = null, pres = null, myCloud = null; let presMap = {};
