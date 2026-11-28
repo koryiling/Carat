@@ -1025,3 +1025,21 @@ button:active, [data-a]:active { filter: brightness(.96); }
 .gr-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; background: #FBF8EE; border: 1.5px solid #EFE3C4; font-size: 12px; text-align: center; }
 .gr-cell.on { border-color: #2E5440; box-shadow: 0 0 0 2px rgba(46,84,64,.25); background: #EEF6EE; }
 .gr-cell b { font-size: 12px; } .gr-cell span { color: #8A7A63; font-size: 11px; }
+
+/* 游戏奖品暂时特效：静态礼物图 + 旋转光芒 + 闪光（正式动画做好后自动取代） */
+.ganim.gstatic { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 60; animation: gstIn .45s ease-out; }
+.ganim.gstatic.out { animation: gstOut .5s ease-in forwards; }
+@keyframes gstIn { from { opacity: 0; } to { opacity: 1; } } @keyframes gstOut { to { opacity: 0; transform: scale(1.06); } }
+.gst-rays { position: absolute; width: min(150vw, 1100px); aspect-ratio: 1; background: repeating-conic-gradient(from 0deg, rgba(255,236,170,.30) 0 8deg, transparent 8deg 20deg); border-radius: 50%; -webkit-mask: radial-gradient(circle, #000 18%, transparent 62%); mask: radial-gradient(circle, #000 18%, transparent 62%); animation: gstSpin 9s linear infinite; }
+.gst-glow { position: absolute; width: min(80vw, 520px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, rgba(255,246,214,.95) 0%, rgba(255,214,240,.55) 35%, rgba(190,160,255,.25) 58%, transparent 72%); animation: gstPulse 1.6s ease-in-out infinite alternate; }
+@keyframes gstSpin { to { transform: rotate(360deg); } } @keyframes gstPulse { from { transform: scale(.92); opacity: .85; } to { transform: scale(1.06); opacity: 1; } }
+.gst-art { position: relative; width: min(78vw, 440px); animation: gstPop .7s cubic-bezier(.2,1.4,.4,1), gstFloat 2.4s ease-in-out .7s infinite alternate; filter: drop-shadow(0 10px 24px rgba(80,40,120,.45)); }
+.gst-art img { width: 100%; height: auto; display: block; border-radius: 18px; }
+@keyframes gstPop { from { transform: scale(.2) rotate(-8deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } } @keyframes gstFloat { from { translate: 0 -6px; } to { translate: 0 6px; } }
+.gst-spark { position: absolute; width: min(90vw, 560px); aspect-ratio: 1; }
+.gst-spark i { position: absolute; width: 14px; height: 14px; background: radial-gradient(circle, #fff 0 20%, #FFE08A 40%, transparent 70%); border-radius: 50%; animation: gstTw 1.4s ease-in-out infinite; }
+.gst-spark i:nth-child(1) { left: 12%; top: 22%; } .gst-spark i:nth-child(2) { left: 84%; top: 18%; animation-delay: .3s; } .gst-spark i:nth-child(3) { left: 8%; top: 70%; animation-delay: .6s; }
+.gst-spark i:nth-child(4) { left: 88%; top: 66%; animation-delay: .9s; } .gst-spark i:nth-child(5) { left: 48%; top: 4%; animation-delay: .45s; } .gst-spark i:nth-child(6) { left: 52%; top: 90%; animation-delay: .75s; }
+@keyframes gstTw { 0%, 100% { transform: scale(.3); opacity: .2; } 50% { transform: scale(1.4); opacity: 1; } }
+.gst-cap { position: absolute; bottom: max(14vh, 90px); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 20px; border-radius: 20px; background: linear-gradient(180deg, rgba(90,60,140,.82), rgba(60,40,100,.82)); border: 1.5px solid rgba(255,226,150,.8); color: #FFF3D6; text-align: center; animation: gstPop .6s .2s both; }
+.gst-cap b { font-size: 20px; letter-spacing: 1px; } .gst-cap span { font-size: 13px; opacity: .9; }
