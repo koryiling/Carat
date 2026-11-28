@@ -103,7 +103,7 @@ async function loadSnapshot() {
   if (await externState()) await db()`update carat_state set data = ${cur}, updated_at = now() where id = 1 and version = ${curV}`; // 旧快照里的媒体搬出去后马上存回
 }
 const SNAP_EVERY = 50; // 每 50 个事件存一次快照（冷启动最多只需补 50 个）
-const ARCH_MS = 12 * 3600000; // 超过 12 小时的游戏账单 / 游戏记录搬出去（2026-11-28：一天就累积好几 MB）
+const ARCH_MS = 3 * 3600000; // 超过 3 小时的游戏账单 / 游戏记录搬出去（2026-11-29 用户要求能省就省；更早的按「更早记录」从封存读）
 async function compactState() {
   const S = C.S, G = S.games, cut = Date.now() - ARCH_MS; const rows = [];
   const isGame = e => (e.cat === 'game_bet' || e.cat === 'game_reward') && e.at < cut;

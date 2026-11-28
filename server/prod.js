@@ -55,10 +55,36 @@ function readBody(req, limit) {
     req.on('end', () => resolve(Buffer.concat(parts))); req.on('error', reject); });
 }
 
+// 图片 / 影片（资料库里的 carat_img）存到服务器硬碟：同一个档案只向 Supabase 拿一次（省 Supabase 流量）
+const IMGDIR = path.join(require('os').homedir(), 'img-cache'); try { fs.mkdirSync(IMGDIR, { recursive: true }); } catch (e) { /* 没有就不缓存 */ }
+const imgWait = new Map();
+function fetchImg(id) { // 叫原本的 /api 拿完整档案（不带 Range），成功就存起来
+  if (imgWait.has(id)) return imgWait.get(id);
+  const pr = new Promise(resolve => { const chunks = []; const h = {};
+    const fakeReq = { method: 'GET', url: '/api/index?op=img&id=' + id, headers: {} };
+    const fakeRes = { statusCode: 200, headersSent: false, setHeader(k, v) { h[k.toLowerCase()] = v; }, getHeader(k) { return h[k.toLowerCase()]; }, write(c) { if (c) chunks.push(Buffer.from(c)); }, end(c) { if (c) chunks.push(Buffer.from(c)); const body = Buffer.concat(chunks);
+      if (fakeRes.statusCode === 200 && body.length) { try { fs.writeFileSync(path.join(IMGDIR, id + '.bin'), body); fs.writeFileSync(path.join(IMGDIR, id + '.type'), String(h['content-type'] || 'application/octet-stream')); } catch (e) { /* 硬碟满了就只回传 */ } resolve({ data: body, type: h['content-type'] || 'application/octet-stream' }); } else resolve(null); } };
+    Promise.resolve(api(fakeReq, fakeRes)).catch(() => resolve(null)); }).finally(() => imgWait.delete(id));
+  imgWait.set(id, pr); return pr;
+}
+async function serveImg(req, res, id) {
+  let e = null; const f = path.join(IMGDIR, id + '.bin');
+  try { e = { data: fs.readFileSync(f), type: fs.readFileSync(path.join(IMGDIR, id + '.type'), 'utf8') }; } catch (x) { e = await fetchImg(id); }
+  if (!e) { res.statusCode = 404; return res.end(''); }
+  res.setHeader('Content-Type', e.type); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); res.setHeader('Accept-Ranges', 'bytes'); res.setHeader('ETag', '"' + id + '"');
+  if (req.headers['if-none-match'] === '"' + id + '"') { res.statusCode = 304; return res.end(); }
+  const n = e.data.length; const rg = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (rg) { let a = rg[1] === '' ? n - (+rg[2] || 0) : +rg[1]; let b = rg[2] === '' || rg[1] === '' ? n - 1 : Math.min(+rg[2], n - 1); if (a < 0) a = 0;
+    if (a > b || a >= n) { res.statusCode = 416; res.setHeader('Content-Range', 'bytes */' + n); return res.end(); }
+    res.statusCode = 206; res.setHeader('Content-Range', 'bytes ' + a + '-' + b + '/' + n); res.setHeader('Content-Length', b - a + 1); return res.end(e.data.subarray(a, b + 1)); }
+  res.statusCode = 200; res.setHeader('Content-Length', n); res.end(req.method === 'HEAD' ? undefined : e.data);
+}
+
 const server = http.createServer(async (req, res) => {
   const pathname = decodeURIComponent((req.url || '/').split('?')[0]);
   try {
     if (pathname === '/api' || pathname.startsWith('/api/')) {
+      const q = new URLSearchParams((req.url || '').split('?')[1] || ''); if (q.get('op') === 'img') { const id = String(q.get('id') || '').replace(/[^a-f0-9]/g, '').slice(0, 40); if (id) return await serveImg(req, res, id); }
       if (req.method === 'POST' || req.method === 'PUT') {
         const raw = await readBody(req, 12 * 1024 * 1024); const ct = String(req.headers['content-type'] || '');
         req.body = raw.length && ct.includes('json') ? JSON.parse(raw.toString('utf8')) : (raw.length ? raw.toString('utf8') : undefined);
