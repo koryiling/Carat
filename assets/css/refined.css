@@ -1419,3 +1419,9 @@ button:active, [data-a]:active { filter: brightness(.96); }
 .gic-slot .m { inset: 10% 24% 6% 2%; width: 74%; height: 84%; } .gic-slot .a { width: 50%; height: 50%; right: 2%; bottom: 4%; transform: none; }
 .ghub-card .gic { margin: 0 auto; } .ghub-card { gap: 8px; } .ghub-card > b { font-size: 16px; }
 @media (max-width: 767px) { .ghub { grid-template-columns: repeat(2, minmax(0, 1fr)); } .gic { max-width: 120px; } }
+/* 星月奇遇：自选购买数量 */
+.yy-bq { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.yy-bq button { min-height: 42px; border-radius: 14px; border: 2px solid #E3C9F2; background: linear-gradient(180deg, #FFFFFF, #F6ECFF); font-weight: 800; color: #5B3B7A; font-size: 15px; }
+.yy-bq button.on { border-color: #B05FBF; background: linear-gradient(180deg, #F7E6FF, #EBD2FA); box-shadow: 0 0 0 3px rgba(176,95,191,.18); } .yy-bq button.max { color: #8A5A10; border-color: #F2D08A; background: #FFF6DE; } .yy-bq button:disabled { opacity: .45; }
+.yy-buym .yy-pqty button { min-width: 44px; font-size: 15px; } .yy-buym .yy-pqty input { width: 90px; }
+.yy-btot { text-align: center; margin: 10px 0 2px; font-size: 15px; color: #5B3B7A; } .yy-btot b { display: inline-flex; align-items: center; gap: 2px; color: #8A5A10; } .yy-btot b svg { width: 14px; height: 14px; } .yy-btot em { font-style: normal; color: #C0392B; font-size: 12.5px; margin-left: 4px; }

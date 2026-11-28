@@ -165,15 +165,14 @@
       '<div class="yy2-stage">' + big.map((id, i) => '<div class="yy2-hero h' + i + '">' + yImg(id, 'yy2-hero-img') + '<span>' + esc(T(gift(id).name)) + ' · ' + num(gift(id).price) + '</span></div>').join('') +
         '<span class="yy2-have">' + yIcon(t) + ' ' + L('我的' + (t === 'star' ? '星星' : '月亮'), 'My ' + yName(t)) + ' <b>' + num(inv[t]) + '</b></span></div>' +
       '<div class="yy2-ctrl"><div class="yy2-cnt-t">' + L('选择开启次数', 'How many') + '</div><div class="yy2-cnt">' + c.qtys.map(q => '<button class="' + (q === cnt ? 'on' : '') + '" data-a="yyCnt" data-n="' + q + '">' + L(q + ' 次', '×' + q) + '</button>').join('') + '</div>' +
-        '<div class="yy2-acts"><button class="yy2-buy" data-a="yyBuyN"><b>' + L('购买' + (t === 'star' ? '星星' : '月亮'), 'Buy ' + yName(t)) + ' ×' + cnt + '</b><span>' + icon('diamond') + num(price * cnt) + '</span></button>' +
+        '<div class="yy2-acts"><button class="yy2-buy" data-a="yyBuyN"><b>' + L('购买' + (t === 'star' ? '星星' : '月亮'), 'Buy ' + yName(t)) + '</b><span>' + icon('diamond') + num(price) + L(' / 个 · 自选数量', ' each · any amount') + '</span></button>' +
         '<button class="yy2-go" data-a="yyUse" data-n="' + cnt + '"><b>' + L('开启奇遇', 'Start') + '</b><span>' + L('消耗 ', 'uses ') + yIcon(t) + '×' + cnt + '</span></button></div></div></div>' +
       '<div class="yy2-right"><div class="yy2-pool-t">' + L('奇遇礼物奖池（共 ' + pool.length + ' 款）', 'Prize pool (' + pool.length + ')') + '</div><div class="yy2-pool">' +
         pool.map(([id, w]) => '<div class="yy2-pc ' + (gift(id).price >= 5000 ? 'big' : '') + '" title="' + esc(T(gift(id).name)) + ' · ' + (w / tot * 100).toFixed(3) + '%">' + yImg(id, 'yy2-pc-img') + '<b>' + esc(T(gift(id).name)) + '</b><i>' + icon('diamond') + num(gift(id).price) + '</i></div>').join('') + '</div>' + icons + '</div></div>';
   }
   act.yyCnt = el => { ui.game.cnt = +el.dataset.n; renderGame(); };
   act.yyBag = () => App.openBackpack && App.openBackpack('all');
-  act.yyBuyN = () => { const k = ui.game.tab; if (k === 'fusion') return; const c = C.gameCfg().yyj; const n = c.qtys.includes(ui.game.cnt) ? ui.game.cnt : c.qtys[0]; if (ui.game.buying) return; ui.game.buying = true; setTimeout(() => { if (ui.game) ui.game.buying = false; }, 800);
-    const r = once(() => C.yyjBuy(App.me, k, n, rid())); if (r && !r.duplicate) { toast(L('已购买 ', 'Bought ') + yIcon(k) + '×' + n, 'ok'); renderGame(); } };
+  act.yyBuyN = () => { if (ui.game.tab === 'fusion') return; ui.game.buyN = ui.game.cnt || 10; act.yyBuyOpen(); }; // 打开购买窗口，自选数量
   function yFusion() {
     const c = C.gameCfg().yyj.synth; const tg = ui.game.target; const mats = ui.game.mats || (ui.game.mats = {}); const list = C.yyjMaterials(App.me).sort((a, b) => b.price - a.price);
     const pr = tg ? C.yyjProb(tg, mats) : { value: 0, p: 0 }; const cnt = Object.values(mats).reduce((a, b) => a + b, 0);
@@ -203,9 +202,19 @@
     draw(); };
   function showHeld() { const k = ui.game.k; const b = gBal(k); document.querySelectorAll('.g-bal b, .yy2-coin b, .ca-pill b').forEach(e => { e.textContent = num(b); }); if (k === 'yyj' || k === 'treasure') renderGame(); }
   // 购买道具
-  act.yyBuyOpen = () => { const k = ui.game.tab; const c = C.gameCfg().yyj; const price = k === 'star' ? c.starPrice : c.moonPrice; const bal = gBal('yyj');
-    const ov = modal({ id: 'gSub', cls: 'yy-modal', title: L('购买', 'Buy') + yName(k), body: '<p class="small center" style="margin-top:0">' + yIcon(k) + ' ' + L('1 个 = ', '1 = ') + num(price) + L(' 币币 · 永久保存，不会清零', ' coins · kept forever') + '</p><div class="yy-packs">' + c.qtys.map(q => '<button class="yy-pack" data-q="' + q + '" ' + (q * price > bal ? 'disabled' : '') + '><b>' + yIcon(k) + ' ×' + q + '</b><span>' + icon('diamond') + num(q * price) + '</span></button>').join('') + '</div><p class="tiny muted center">' + L('币币余额 ', 'Balance ') + num(bal) + '</p>' });
-    ov.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => { if (ui.game.buying) return; ui.game.buying = true; setTimeout(() => { if (ui.game) ui.game.buying = false; }, 800); const r = once(() => C.yyjBuy(App.me, k, +b.dataset.q, rid())); if (r && !r.duplicate) { ov._close(); toast(L('已购买 ', 'Bought ') + yIcon(k) + '×' + b.dataset.q, 'ok'); renderGame(); } })); };
+  act.yyBuyOpen = () => { const k = ui.game.tab; const c = C.gameCfg().yyj; const price = k === 'star' ? c.starPrice : c.moonPrice; const bal = gBal('yyj'); const maxN = Math.max(0, Math.min(9999, Math.floor(bal / price)));
+    let n = Math.min(Math.max(1, ui.game.buyN || 10), Math.max(1, maxN)); const quick = [1, 10, 30, 50, 100];
+    const ov = modal({ id: 'gSub', cls: 'yy-modal yy-buym', title: L('购买', 'Buy') + yName(k), body: '<p class="small center" style="margin-top:0">' + yIcon(k) + ' ' + L('1 个 = ', '1 = ') + num(price) + L(' 币币 · 永久保存，不会清零', ' coins · kept forever') + '</p>' +
+      '<div class="yy-bq">' + quick.map(q => '<button data-q="' + q + '" ' + (q > maxN ? 'disabled' : '') + '>×' + q + '</button>').join('') + '<button data-q="' + maxN + '" class="max" ' + (maxN ? '' : 'disabled') + '>' + L('最多', 'Max') + '</button></div>' +
+      '<div class="yy-pqty"><button data-d="-10">−10</button><button data-d="-1">−</button><input type="number" inputmode="numeric" min="1" max="9999"><button data-d="1">＋</button><button data-d="10">+10</button></div>' +
+      '<div class="yy-btot"></div><p class="tiny muted center">' + L('币币余额 ', 'Balance ') + num(bal) + L('（最多可买 ', ' (up to ') + num(maxN) + L(' 个）', ')') + '</p>',
+      foot: '<button class="btn block yy-pok" id="yyBuyGo">' + L('确认购买', 'Buy') + '</button>' });
+    const inp = ov.querySelector('.yy-pqty input'), go = ov.querySelector('#yyBuyGo');
+    const draw = () => { n = Math.max(1, Math.min(9999, n | 0)); inp.value = n; const cost = n * price; const ok = cost <= bal; ov.querySelector('.yy-btot').innerHTML = yIcon(k) + ' ×' + num(n) + ' = <b>' + icon('diamond') + num(cost) + '</b>' + (ok ? '' : ' <em>' + L('币币不够', 'Not enough coins') + '</em>'); go.disabled = !ok; ov.querySelectorAll('.yy-bq button').forEach(b => b.classList.toggle('on', +b.dataset.q === n)); };
+    ov.querySelectorAll('.yy-bq button').forEach(b => b.addEventListener('click', () => { n = +b.dataset.q; draw(); }));
+    ov.querySelectorAll('.yy-pqty button').forEach(b => b.addEventListener('click', () => { n += +b.dataset.d; draw(); }));
+    inp.addEventListener('input', () => { n = +inp.value || 1; draw(); }); draw();
+    go.addEventListener('click', () => { if (ui.game.buying) return; draw(); if (n * price > bal) return; ui.game.buying = true; setTimeout(() => { if (ui.game) ui.game.buying = false; }, 800); ui.game.buyN = n; const r = once(() => C.yyjBuy(App.me, k, n, rid())); if (r && !r.duplicate) { ov._close(); toast(L('已购买 ', 'Bought ') + yIcon(k) + '×' + num(n), 'ok'); renderGame(); } }); };
   // 奇遇：结果以服务器为准；高价值礼物先播揭晓（可跳过，跳过不影响奖励）
   act.yyUse = el => { const k = ui.game.tab, n = +el.dataset.n; if (yInv()[k] < n) { toast(L(yName(k) + '不够，先购买', 'Not enough ' + yName(k) + ' — buy first'), 'err'); return act.yyBuyOpen(); }
     srv('yyjUse', [App.me, k, n, rid()], r => { renderGame(); yResult(r, k); }, { [k]: n }); };
@@ -240,7 +249,7 @@
   // 有随机结果的游戏：线上一律等服务器开出的结果再显示（画面和余额一定对得上）
   function srv(fn, args, onOk, cost) { cost = cost || ui.game.nextCost; ui.game.nextCost = null; const CL = window.CaratCloud; if (CL && CL.live) { if (ui.game.busy) return; ui.game.busy = true;
     if (cost) { const v = yInvRaw(); ui.game.hold = Object.assign({ base: { coins: rawBal(ui.game.k), star: v.star || 0, moon: v.moon || 0, gems: gemsRaw() }, until: Date.now() + 20000 }, cost); const g = ui.game; showHeld(); var drop = () => { if (g.hold && g.hold.base) { g.hold = null; if (ui.game === g) renderGame(); } }; }
-    CL.remote(fn, ...args).then(r => { ui.game.busy = false; if (cost && ui.game && ui.game.hold) ui.game.hold.until = Math.min(ui.game.hold.until, Date.now() + 4000), setTimeout(drop, 4100); if (ui.game && r && !r.duplicate) onOk(r); }).catch(e => { if (ui.game) ui.game.busy = false; if (cost) drop(); toast(I.errMsg(e), 'err'); }); return; } const r = once(() => C[fn](...args)); if (r && !r.duplicate) onOk(r); }
+    CL.remote(fn, ...args).then(r => { ui.game.busy = false; if (cost && ui.game) ui.game.hold = null; if (ui.game && r && !r.duplicate) onOk(r); }).catch(e => { if (ui.game) ui.game.busy = false; if (cost) drop(); toast(I.errMsg(e), 'err'); }); return; } const r = once(() => C[fn](...args)); if (r && !r.duplicate) onOk(r); }
   act.yyjSynth = () => srv('yyjSynth', [App.me, ui.game.target, ui.game.mats, rid()], r => { ui.game.last = r; ui.game.mats = {}; renderGame(); });
 
   /* ---------- 03 克兔挖萝卜 ---------- */

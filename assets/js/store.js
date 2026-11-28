@@ -1611,7 +1611,7 @@
 
   /* ---------- 02 星月奇遇：星星 / 月亮（购买与使用分开）+ 心愿合成 ---------- */
   function yyjBuy(u, kind, n, reqId) {
-    return tx(() => once(reqId, () => { gameOpen('yyj', u); const G = ensureGames(), c = G.cfg.yyj; if (!['star', 'moon'].includes(kind) || !c.qtys.includes(+n)) fail('BAD_QTY'); n = +n;
+    return tx(() => once(reqId, () => { gameOpen('yyj', u); const G = ensureGames(), c = G.cfg.yyj; if (!['star', 'moon'].includes(kind) || !(Number.isInteger(+n) && +n >= 1 && +n <= 9999)) fail('BAD_QTY'); n = +n; // 可自选数量 1–9999
       const cost = n * (kind === 'star' ? c.starPrice : c.moonPrice); const p = pay(u, -cost, 'game_bet', { game: 'yyj', kind, n });
       const inv = G.yyj.inv[u] = G.yyj.inv[u] || { star: 0, moon: 0 }; inv[kind] += n;
       gameRecord({ uid: u, game: 'yyj', kind: 'buy', cost, used: { [kind]: n }, invAfter: inv[kind], rewardType: 'none', reward: 0, before: p.before, after: p.after }); return inv; }));

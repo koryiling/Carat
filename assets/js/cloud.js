@@ -71,13 +71,13 @@
     for (let i = 0; i < pend.length; i++) { const p = pend[i]; if (p.remote) continue; try { C.applyEvent(p.ev); } catch (e) { pend.splice(i--, 1); } }
     overlayPresence(C.S); C.replaceState(C.S); // 通知页面重画一次
   }
-  function loadState(j) { if (!j || !j.state) return; canon = j.state; cseq = j.v; meId = j.me; show(); }
+  function loadState(j) { if (!j || !j.state) return; canon = j.state; cseq = j.v; meId = j.me; show(); apAll(); }
   function applyEvents(evs, dg) {
     if (!evs.length && dg == null) return;
-    C.useState(canon); let bad = false; // 新事件直接加在确认过的资料上
-    evs.forEach(e => { try { C.applyEvent(e); } catch (x) { bad = true; console.warn('[sync] replay', e.seq, x.code || x.message); } cseq = e.seq; if (e.cid) { const i = pend.findIndex(p => p.cid === e.cid); if (i >= 0) pend.splice(i, 1); } });
+    C.useState(canon); let bad = false; const got = []; // 新事件直接加在确认过的资料上
+    evs.forEach(e => { try { C.applyEvent(e); } catch (x) { bad = true; console.warn('[sync] replay', e.seq, x.code || x.message); } cseq = e.seq; if (e.cid) got.push(e.cid); if (e.cid) { const i = pend.findIndex(p => p.cid === e.cid); if (i >= 0) pend.splice(i, 1); } });
     if (bad || (dg != null && C.digest() !== dg)) { console.warn('[sync] 校对码不一致，重新同步'); return resync(); }
-    show();
+    show(); apDone(got);
   }
   let pulling = false, again = false, pullTm = 0;
   function pullSoon() { if (pullTm) return; pullTm = setTimeout(() => { pullTm = 0; pull(); }, 250); } // 多人同时操作时合并成一次
@@ -154,9 +154,13 @@
   }
 
   // 随机结果（盲盒、抽奖、老虎机）：不在本机先开，直接用服务器开出的结果 → 自己和别人看到的一样
+  // 服务器结果要等这一笔事件同步进本机资料后才交给画面（不然余额 / 道具数字会先跳回去再跳下来）
+  const apWait = new Map(), apSeen = new Set(); function waitAp(cid, fn) { if (apSeen.delete(cid)) return fn(); const t = setTimeout(() => { if (apWait.delete(cid)) fn(); }, 6000); apWait.set(cid, () => { clearTimeout(t); fn(); }); }
+  function apDone(cids) { cids.forEach(c => { const f = apWait.get(c); if (f) { apWait.delete(c); f(); } else { apSeen.add(c); if (apSeen.size > 200) apSeen.delete(apSeen.values().next().value); } }); }
+  function apAll() { const fs = [...apWait.values()]; apWait.clear(); fs.forEach(f => f()); }
   function remote(fn, ...args) {
     if (!live || canon == null) { try { return Promise.resolve(C[fn](...args)); } catch (e) { return Promise.reject(e); } }
-    return new Promise((resolve, reject) => { const p = { cid: newCid(), remote: true, ev: { fn, args: JSON.parse(JSON.stringify(args)), t: syncedNow(), me: meId } }; p.ev.cid = p.cid; p.resolve = r => { pull(); resolve(r); }; p.reject = reject; enqueue(p); });
+    return new Promise((resolve, reject) => { const p = { cid: newCid(), remote: true, ev: { fn, args: JSON.parse(JSON.stringify(args)), t: syncedNow(), me: meId } }; p.ev.cid = p.cid; p.resolve = r => { waitAp(p.cid, () => resolve(r)); pull(); }; p.reject = reject; enqueue(p); });
   }
 
   /* ---------- 童话奇遇记快速通道 ---------- */
