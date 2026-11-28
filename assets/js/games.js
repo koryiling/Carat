@@ -25,7 +25,9 @@
     modal({ id: 'gameM', cls: 'game-modal g-' + k, title: '', body: '<div id="gameBody"></div>', onClose: () => { clearInterval(timer); ui.game = null; } });
     renderGame(); clearInterval(timer); if (k === 'dww' || k === 'carrot' || k === 'treasure') timer = setInterval(tickGame, 500); };
   const gStatusName = () => L('未开放', 'Not open'); // 只有管理员看得到未开放的游戏
-  const gLive = k => C.gameLive(k); const gBal = k => gLive(k) ? ((user(App.me) || {}).coins || 0) : C.simBal(App.me); // 开放用真币币，未开放（测试）用测试币币
+  const gLive = k => C.gameLive(k); const rawBal = k => gLive(k) ? ((user(App.me) || {}).coins || 0) : C.simBal(App.me); const gBal = k => Math.max(0, rawBal(k) - held('coins', rawBal(k)));
+  // 按下去就先扣：hold 记录扣了多少和当时的真实值；真实值一改变（服务器结果同步回来）就不再额外扣，失败则还原
+  function held(f, raw) { const h = ui.game && ui.game.hold; if (!h || !h[f]) return 0; if (Date.now() > h.until || h.base[f] !== raw) return 0; return h[f]; } // 开放用真币币，未开放（测试）用测试币币
   function head(k) { return `<div class="g-head">${ph('assets/games/' + k + '/logo.webp', gname(k), GAMES.find(x => x[0] === k)[3], 'logo sm')}<b class="grow">${gname(k)} ${gLive(k) ? '' : testTag()}</b><span class="g-bal">${icon('diamond')}<b>${num(gBal(k))}</b></span>
     <button class="icon-btn" data-a="gRules" title="${L('规则', 'Rules')}">${icon('info')}</button><button class="icon-btn" data-a="gRecords" title="${L('记录', 'Records')}">${icon('list')}</button><button class="icon-btn" data-a="closeModal">${icon('x')}</button></div>`; }
   function renderGame() { const b = document.getElementById('gameBody'); if (!b || !ui.game) return; const k = ui.game.k; b.innerHTML = k === 'dww' || k === 'carrot' || k === 'treasure' || k === 'yyj' ? VIEW[k]() : head(k) + `<div class="g-main">${VIEW[k]()}</div>`; }
@@ -138,7 +140,8 @@
   /* ---------- 02 星月奇遇 ---------- */
   /* ===================== 星月奇遇 Star & Moon Adventure ===================== */
   const yImg = (id, cls) => { const g = gift(id); return g && g.art && g.art.startsWith('asset:') ? '<img class="' + (cls || 'yy-ic') + '" src="' + g.art.slice(6) + '" alt="" loading="lazy">' : A.giftArt(g ? g.art : '', 44); };
-  const yInv = () => (C.ensureGames().yyj.inv[App.me] || { star: 0, moon: 0 });
+  const yInvRaw = () => (C.ensureGames().yyj.inv[App.me] || { star: 0, moon: 0 }); const yInv = () => { const v = yInvRaw(); return { star: Math.max(0, (v.star || 0) - held('star', v.star || 0)), moon: Math.max(0, (v.moon || 0) - held('moon', v.moon || 0)) }; };
+  const gemsRaw = () => C.ensureGames().treasure.gems[App.me] || 0; const gemsNow = () => Math.max(0, gemsRaw() - held('gems', gemsRaw()));
   const yName = k => k === 'star' ? L('星星', 'Stars') : L('月亮', 'Moons');
   const yIcon = k => k === 'star' ? '⭐' : '🌙';
   const YBG = { star: YA2('star/S12'), moon: YA2('moon/M12'), fusion: YA2('fusion/F06') };
@@ -196,13 +199,14 @@
     inp.addEventListener('input', () => { n = +inp.value || 0; draw(); });
     ov.querySelector('.yy-pok').addEventListener('click', () => { draw(); if (n) mats[sel] = n; else delete mats[sel]; ov._close(); renderGame(); });
     draw(); };
+  function showHeld() { const k = ui.game.k; const b = gBal(k); document.querySelectorAll('.g-bal b, .yy2-coin b, .ca-pill b').forEach(e => { e.textContent = num(b); }); if (k === 'yyj' || k === 'treasure') renderGame(); }
   // 购买道具
   act.yyBuyOpen = () => { const k = ui.game.tab; const c = C.gameCfg().yyj; const price = k === 'star' ? c.starPrice : c.moonPrice; const bal = gBal('yyj');
     const ov = modal({ id: 'gSub', cls: 'yy-modal', title: L('购买', 'Buy') + yName(k), body: '<p class="small center" style="margin-top:0">' + yIcon(k) + ' ' + L('1 个 = ', '1 = ') + num(price) + L(' 币币 · 永久保存，不会清零', ' coins · kept forever') + '</p><div class="yy-packs">' + c.qtys.map(q => '<button class="yy-pack" data-q="' + q + '" ' + (q * price > bal ? 'disabled' : '') + '><b>' + yIcon(k) + ' ×' + q + '</b><span>' + icon('diamond') + num(q * price) + '</span></button>').join('') + '</div><p class="tiny muted center">' + L('币币余额 ', 'Balance ') + num(bal) + '</p>' });
     ov.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => { if (ui.game.buying) return; ui.game.buying = true; setTimeout(() => { if (ui.game) ui.game.buying = false; }, 800); const r = once(() => C.yyjBuy(App.me, k, +b.dataset.q, rid())); if (r && !r.duplicate) { ov._close(); toast(L('已购买 ', 'Bought ') + yIcon(k) + '×' + b.dataset.q, 'ok'); renderGame(); } })); };
   // 奇遇：结果以服务器为准；高价值礼物先播揭晓（可跳过，跳过不影响奖励）
   act.yyUse = el => { const k = ui.game.tab, n = +el.dataset.n; if (yInv()[k] < n) { toast(L(yName(k) + '不够，先购买', 'Not enough ' + yName(k) + ' — buy first'), 'err'); return act.yyBuyOpen(); }
-    srv('yyjUse', [App.me, k, n, rid()], r => { renderGame(); yResult(r, k); }); };
+    srv('yyjUse', [App.me, k, n, rid()], r => { renderGame(); yResult(r, k); }, { [k]: n }); };
   function yResult(r, k) { const ids = Object.keys(r.gifts || {}).sort((a, b) => gift(b).price - gift(a).price); const tot = ids.reduce((a, id) => a + gift(id).price * r.gifts[id], 0); const top = ids.find(id => gift(id).price >= 5000);
     const ov = modal({ id: 'yyRes', cls: 'yy-modal', title: (k === 'star' ? '⭐ ' : '🌙 ') + L('奇遇结果 ×', 'Results ×') + num(Object.values(r.gifts || {}).reduce((a, b) => a + b, 0)), body:
       (top ? '<div class="yy-reveal" id="yyRev"><div class="yy-rev-bg" style="background-image:url(\'' + ((gift(top).anim || {}).bg || '') + '\')"></div>' + yImg(top, 'yy-rev-img') + '<b>' + esc(T(gift(top).name)) + '</b><span>' + icon('diamond') + num(gift(top).price) + '</span><button class="btn sm ghost" id="yySkip">' + L('跳过', 'Skip') + '</button></div>' : '') +
@@ -232,7 +236,9 @@
     const ob = ov.querySelector('#yyOlder'); if (ob) ob.addEventListener('click', () => App.olderGame && App.olderGame('yyj', L('星月奇遇 · 更早的账单', 'Star & Moon · older bills'))); }
 
   // 有随机结果的游戏：线上一律等服务器开出的结果再显示（画面和余额一定对得上）
-  function srv(fn, args, onOk) { const CL = window.CaratCloud; if (CL && CL.live) { if (ui.game.busy) return; ui.game.busy = true; CL.remote(fn, ...args).then(r => { ui.game.busy = false; if (ui.game && r && !r.duplicate) onOk(r); }).catch(e => { if (ui.game) ui.game.busy = false; toast(I.errMsg(e), 'err'); }); return; } const r = once(() => C[fn](...args)); if (r && !r.duplicate) onOk(r); }
+  function srv(fn, args, onOk, cost) { cost = cost || ui.game.nextCost; ui.game.nextCost = null; const CL = window.CaratCloud; if (CL && CL.live) { if (ui.game.busy) return; ui.game.busy = true;
+    if (cost) { const v = yInvRaw(); ui.game.hold = Object.assign({ base: { coins: rawBal(ui.game.k), star: v.star || 0, moon: v.moon || 0, gems: gemsRaw() }, until: Date.now() + 20000 }, cost); const g = ui.game; showHeld(); var drop = () => { if (g.hold && g.hold.base) { g.hold = null; if (ui.game === g) renderGame(); } }; }
+    CL.remote(fn, ...args).then(r => { ui.game.busy = false; if (cost && ui.game && ui.game.hold) ui.game.hold.until = Math.min(ui.game.hold.until, Date.now() + 4000), setTimeout(drop, 4100); if (ui.game && r && !r.duplicate) onOk(r); }).catch(e => { if (ui.game) ui.game.busy = false; if (cost) drop(); toast(I.errMsg(e), 'err'); }); return; } const r = once(() => C[fn](...args)); if (r && !r.duplicate) onOk(r); }
   act.yyjSynth = () => srv('yyjSynth', [App.me, ui.game.target, ui.game.mats, rid()], r => { ui.game.last = r; ui.game.mats = {}; renderGame(); });
 
   /* ---------- 03 克兔挖萝卜 ---------- */
@@ -282,7 +288,7 @@
     const c = C.gameCfg().carrot; if (gBal('carrot') < c.prices[n]) return toast(I.errMsg({ code: gLive('carrot') ? 'INSUFFICIENT_COINS' : 'SIM_INSUFFICIENT' }), 'err');
     ui.game.pop = null; ui.game.rabbit = 'ready'; renderGame(); const t0 = Date.now();
     setTimeout(() => { if (ui.game && ui.game.rabbit === 'ready') { ui.game.rabbit = 'dig'; renderGame(); } }, 300);
-    srv('digCarrot', [App.me, n, rid(), mode], r => {
+    ui.game.nextCost = { coins: c.prices[n] }; srv('digCarrot', [App.me, n, rid(), mode], r => {
       const wait = Math.max(0, 1100 - (Date.now() - t0));
       setTimeout(() => {
         if (!ui.game) return; ui.game.rabbit = 'pull'; renderGame();
@@ -333,7 +339,7 @@
   const trItems = () => C.ensureGames().treasure.items.filter(it => it.status === 'on');
   const gemIc = cls => '<img class="' + (cls || 'tr-gem-ic') + '" src="' + TRA + 'ui/gem.png" alt="">';
   VIEW.treasure = () => {
-    const G = C.ensureGames(); const gems = G.treasure.gems[App.me] || 0;
+    const G = C.ensureGames(); const gems = gemsNow();
     return '<div class="tr2">' +
       '<div class="tr2-top"><button class="tr2-ic" data-a="trBoard" title="' + L('夺宝荣耀榜', 'Hall of Glory') + '">' + icon('crown') + '</button>' +
       '<img class="tr2-logo" src="' + TRA + 'ui/logo.png" alt="' + L('夺宝乐园', 'Carat Treasure') + '">' +
@@ -361,7 +367,7 @@
   // 参与：显示本轮所需、已投入、剩余、我的投入及真实中奖概率
   act.trJoin = el => {
     const G = C.ensureGames(); const it = G.treasure.items.find(x => x.id === el.dataset.id); const g = gift(it.giftId); const r = C.trRound(it, false);
-    const need = r ? r.need : C.trNeed(it.value), filled = r ? r.filled : 0, left = need - filled, mine = trMine(r), have = G.treasure.gems[App.me] || 0;
+    const need = r ? r.need : C.trNeed(it.value), filled = r ? r.filled : 0, left = need - filled, mine = trMine(r), have = gemsNow();
     const ov = modal({ id: 'gSub', cls: 'tr-modal', title: L('参与「' + T(g.name) + '」', 'Join "' + T(g.name) + '"'), body: '<div class="tr-join-top">' + trImg(g, 'tr-join-img') + '<div><b>' + esc(T(g.name)) + '</b><div class="tr2-val">' + icon('diamond') + num(it.value) + '</div><div class="tiny muted">' + L('第 ' + (r ? r.no : '—') + ' 轮', 'Round ' + (r ? r.no : '—')) + '</div></div></div>' +
       '<div class="tr-stats"><span>' + L('本轮所需', 'Round needs') + '<b>' + num(need) + '</b></span><span>' + L('已投入', 'Filled') + '<b>' + num(filled) + '</b></span><span>' + L('剩余', 'Left') + '<b>' + num(left) + '</b></span><span>' + L('我的投入', 'Mine') + '<b>' + num(mine) + '</b></span></div>' +
       '<div class="chips mt12">' + [1, 5, 10, 50, 100].map(n => '<button class="chip" data-n="' + n + '" ' + (n > left ? 'disabled' : '') + '>' + n + '</button>').join('') + '<button class="chip" data-n="' + left + '">' + L('剩余全部', 'All left') + '</button></div>' +
@@ -371,7 +377,7 @@
     const inp = ov.querySelector('#trN'); const sum = () => { const v = +inp.value || 0; const bad = v > left || v > have; ov.querySelector('#trSum').innerHTML = '<span>' + L('投入后你的中奖概率', 'Your chance after this') + ' <b>' + ((mine + Math.max(0, v)) / need * 100).toFixed(2) + '%</b></span>' + (v > left ? '<span class="amt-neg">' + L('超过本轮剩余 ' + left + ' 颗', 'Only ' + left + ' left') + '</span>' : v > have ? '<span class="amt-neg">' + L('克拉宝石不足', 'Not enough gems') + '</span>' : ''); ov.querySelector('#trGo').disabled = bad || v < 1; };
     ov.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { inp.value = b.dataset.n; sum(); })); inp.addEventListener('input', sum); sum();
     ov.querySelector('#trGo').addEventListener('click', () => { const v = inp.value.trim(); if (!/^[1-9]\d*$/.test(v)) return toast(I.errMsg({ code: 'BAD_QTY' }), 'err'); ov.querySelector('#trGo').disabled = true; // 等服务器开奖的真实结果再提示（不用手机自己算的结果）
-      srv('joinTreasure', [App.me, it.id, +v, rid()], res => { ov._close(); const test = !gLive('treasure');
+      ui.game.nextCost = { gems: +v }; srv('joinTreasure', [App.me, it.id, +v, rid()], res => { ov._close(); const test = !gLive('treasure');
         if (res.draw) { if (res.draw.winner === App.me) (test ? toast(L('测试模式中奖（游戏未开放）：测试模式不发礼物', 'Test-mode win (game closed): no prize in test mode'), 'ok') : modal({ id: 'gSub', cls: 'tr-modal', title: L('🎉 夺宝成功', '🎉 You won!'), body: '<div class="center">' + trImg(g, 'tr-join-img') + '<h3>' + esc(T(g.name)) + '</h3><p class="small">' + L('礼物已放入你的游戏背包，可以送给自己或其他人。', 'The gift is in your game backpack — send it to yourself or anyone.') + '</p></div>', foot: '<button class="btn block" data-a="openBackpack">' + L('去背包看看', 'Open backpack') + '</button>' })); else toast(L('本轮已开奖，得主是「' + user(res.draw.winner).nickname + '」，下一轮已开始', 'Round drawn — winner: ' + user(res.draw.winner).nickname), 'ok'); }
         else toast(L('已投入 ' + v + ' 颗', 'Put in ' + v), 'ok'); renderGame(); });
       setTimeout(() => { const b = ov.querySelector('#trGo'); if (b) b.disabled = false; }, 3000); });
@@ -402,7 +408,7 @@
       ${last && last.game === 'slot' && !ui.game.spinning ? `<div class="g-res">${last.reward ? `${L('获得', 'Won')} ${coin(last.reward)}` : L('没有中奖', 'No win')} · ${L('盈亏', 'Net')} <b class="${last.reward - last.cost >= 0 ? 'amt-pos' : 'amt-neg'}">${last.reward - last.cost >= 0 ? '+' : ''}${num(last.reward - last.cost)}</b></div>` : ''}`;
   };
   act.slotSpin = () => { if (ui.game.spinning) return; const c = C.gameCfg().slot; ui.game.spinning = true; ui.game.last = null; renderGame(); const t0 = Date.now(); // 转轮先转，服务器的结果回来后停在那个结果
-    srv('slotSpin', [App.me, ui.game.chip || c.bets[0], rid()], r => { setTimeout(() => { if (!ui.game) return; ui.game.spinning = false; ui.game.last = r; renderGame(); }, Math.max(0, 1200 - (Date.now() - t0))); });
+    ui.game.nextCost = { coins: ui.game.chip || c.bets[0] }; srv('slotSpin', [App.me, ui.game.chip || c.bets[0], rid()], r => { setTimeout(() => { if (!ui.game) return; ui.game.spinning = false; ui.game.last = r; renderGame(); }, Math.max(0, 1200 - (Date.now() - t0))); });
     setTimeout(() => { if (ui.game && ui.game.spinning && !ui.game.busy && !ui.game.last) { ui.game.spinning = false; renderGame(); } }, 5000); };
 
   /* ---------- 规则 / 记录 ---------- */
