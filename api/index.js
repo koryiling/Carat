@@ -34,6 +34,7 @@ const ACT = {
   createOfficialRoom: 0, setRoomStatus: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
   saveGift: 0, setGiftListed: 0, saveMallItem: 0, setMallListed: 0, setCodeActive: 0, createCode: 0, setUserStatus: 0,
   resetUserPw: 0, deleteUserPw: 0, reviewGuildApp: 0, guildRemoveMember: 0, privacyLog: 0, openBox: 0, dwwBet: 0, yyjBuy: 0,
+  workStart: 0, workSubmit: 0, workSettle: 0, workSave: 0, workResume: 0, idleStart: 0, idleStop: 0, idleClaim: 0, adminWorkCfg: 0,
   adminSetNewUserRm: 0, transferRm: 0, dcBuy: 0, dcTopup: 0, adminDcGrant: 0, adminDcStatus: 0, adminDcMonthly: 0, adminDcFree: 0, adminXferRule: 0,
   yyjUse: 0, yyjSynth: 0, gameBagGive: 0, adminGrantGift: 0, buyDeco: 0, adminGrantDeco: 0, saveDecoItem: 0, digCarrot: 0, openCarrotChest: 0, buyGems: 0, joinTreasure: 0, slotSpin: 0, setGameOpen: 0,
   saveTreasureItem: 0, setSim: 0, setGameConfig: 0, setGameStatus: 0, dwwBets: 0, updateRoomSettings: 0, claimHostTask: 0, setCollThresholds: 0, gameBagSend: 0, logMomentView: 0, logProfileVisit: 0, sweepExpired: 0,
@@ -107,15 +108,16 @@ const SNAP_EVERY = 50; // 每 50 个事件存一次快照（冷启动最多只�
 const ARCH_MS = 3 * 3600000; // 超过 3 小时的游戏账单 / 游戏记录搬出去（2026-11-29 用户要求能省就省；更早的按「更早记录」从封存读）
 async function compactState() {
   const S = C.S, G = S.games, cut = Date.now() - ARCH_MS; const rows = [];
-  const isGame = e => (e.cat === 'game_bet' || e.cat === 'game_reward') && e.at < cut;
+  const isGame = e => (e.cat === 'game_bet' || e.cat === 'game_reward' || e.cat === 'work') && e.at < cut;
   for (const e of S.ledger) { if (isGame(e)) { rows.push({ id: 'L' + e.id, uid: e.userId, kind: 'ledger', at: Math.floor(+e.at || 0), data: JSON.stringify(e) }); if (rows.length >= 5000) break; } }
   const nL = rows.length;
+  for (const r of S.workRecs || []) { if (r.at < cut) { rows.push({ id: 'W' + r.id, uid: r.uid, kind: 'work', at: Math.floor(+r.at || 0), data: JSON.stringify(r) }); if (rows.length >= 9000) break; } }
   if (G && G.records) for (const r of G.records) { if (r.at < cut) { rows.push({ id: 'R' + r.id, uid: r.uid, kind: 'grec', at: Math.floor(+r.at || 0), data: JSON.stringify(r) }); if (rows.length >= 8000) break; } }
   C.prune(); // 顺便清理：防重复请求记录、过长的房间消息、旧通知（跟网页本来的清理规则一样）
   if (!rows.length) return 0;
   for (let i = 0; i < rows.length; i += 1000) await db()`insert into carat_archive ${db()(rows.slice(i, i + 1000))} on conflict (id) do nothing`; // 先存好，再从资料里拿掉
   const gone = new Set(rows.map(r => r.id));
-  S.ledger = S.ledger.filter(e => !gone.has('L' + e.id)); if (G && G.records) G.records = G.records.filter(r => !gone.has('R' + r.id));
+  S.ledger = S.ledger.filter(e => !gone.has('L' + e.id)); if (G && G.records) G.records = G.records.filter(r => !gone.has('R' + r.id)); if (S.workRecs) S.workRecs = S.workRecs.filter(r => !gone.has('W' + r.id));
   C.setStateQuiet(S); console.log('[archive] moved', nL, 'ledger +', rows.length - nL, 'records, state bytes', cur.length);
   return rows.length;
 }
@@ -246,6 +248,7 @@ function viewFor(me) {
     const since = Date.now() - 35 * 86400000; // 排行榜最多看一个月：别人的送礼记录只给最近 35 天
     o.ledger = (S.ledger || []).filter(e => e.userId === me || ((e.cat === 'gift_recv' || e.cat === 'gift_send') && e.at >= since));
     o.dcRecs = (S.dcRecs || []).filter(r => r.dc === me || r.target === me); // DC 记录：只看自己的
+    o.workRecs = (S.workRecs || []).filter(r => r.uid === me); o.workFlags = []; o.workCfgLog = []; // 工作记录：只看自己的
     o.xferRules = S.xferRules && S.xferRules[me] ? { [me]: S.xferRules[me] } : {}; // 转账限制：只看自己的
     if (S.games) { const recent = Date.now() - 2 * 86400000; o.games = Object.assign({}, S.games, { records: (S.games.records || []).filter(r => r.uid === me || r.at >= recent).slice(-3000), simLog: [] }); }
     o.notifications = { [me]: (S.notifications || {})[me] || [] };
@@ -366,7 +369,7 @@ module.exports = async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (op === 'arch') { // 更早的游戏账单 / 游戏记录（已搬出平台资料）
-      const kind = url.searchParams.get('kind') === 'grec' ? 'grec' : 'ledger'; const before = +url.searchParams.get('before') || Date.now() + 1;
+      const kind = ['grec', 'work'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : 'ledger'; const before = +url.searchParams.get('before') || Date.now() + 1;
       let who = me; const q = String(url.searchParams.get('uid') || ''); if (q && q !== me) { await readState(); const am = C.adminAcct(me); if (!(am && am.status === 'active')) return send(res, 403, { ok: false, code: 'NO_PERMISSION' }); who = q; }
       const game = String(url.searchParams.get('game') || '').replace(/[^a-z]/g, '');
       const rows = await db()`select data from carat_archive where uid = ${who} and kind = ${kind} and at < ${before} order by at desc limit 100`;

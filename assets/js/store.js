@@ -2156,11 +2156,147 @@
   function dcView(u) { const d = dcAcct(u); if (!d) return null; const t = now(); const free = d.status === 'active' || d.status === 'paused' ? dcFreeNow(d, t) : 0; const paid = dcPaidLeft(d);
     const base = d.freeMonth === mytMonth(t) ? (d.freeBase != null ? d.freeBase : DC_FREE) : free; return { status: d.status, grantOn: d.grantOn !== false, free, base: Math.max(base, free), paid, total: free + paid, month: mytMonth(t), nextGrant: nextMonthStart(t), since: d.since }; }
 
+
+  /* ===================== 金钱诱惑 · 工作系统（2026-11-29 第一阶段） =====================
+     工资一律克拉金（仙，整数）；经验可有小数。订单由服务器产生（事件随机种子），交付由服务器核对配方与时间。
+     开关：S.workCfg.open = false 时只有 Super Admin 可以使用（测试）。 */
+  const WORK_JOBS = [['boba', '克兔奶茶屋', 'Carat Boba Shop'], ['dessert', '奶油甜品屋', 'Carat Dessert Shop'], ['farm', '克拉欢乐农场', 'Carat Happy Farm'], ['delivery', '星星快递站', 'Star Delivery Station'], ['florist', '四季花坊', 'Four Seasons Florist'], ['store', '克拉便利店', 'Carat Convenience Store'], ['packing', '心意打包屋', 'Heartfelt Packing Shop'], ['cashier', '克拉收银台', 'Carat Cashier']];
+  function workCfgDefault() {
+    return { v: 1, open: false,
+      jobs: Object.fromEntries(WORK_JOBS.map(([k]) => [k, { enabled: true, play: k === 'boba' || k === 'dessert' }])),
+      expTable: [0, 100, 200, 350, 500, 700, 950, 1250, 1600, 2000, 2500, 3000, 3600, 4300, 5000, 6000, 7000, 8000, 9000, 10000],
+      tiers: [[1, '实习', 'Intern', 1.0], [6, '正式', 'Staff', 1.2], [11, '资深', 'Senior', 1.5], [16, '金牌', 'Gold', 1.8], [20, '大师', 'Master', 2.0]],
+      rewards: { 5: 1000, 10: 2500, 15: 5000, 20: 10000 },
+      expIdleHour: 10, expOrder: [5, 7.5, 10],
+      idle: { hourCents: 500, dailyCapCents: 10000, hours: [1, 3, 6, 12], slots: 2 },
+      games: {
+        boba: { diff: [{ n: 5, sec: 60, base: 50, streak: 20, perfect: 100 }, { n: 8, sec: 45, base: 75, streak: 30, perfect: 200 }, { n: 10, sec: 30, base: 100, streak: 50, perfect: 300 }], minSec: 5, efficiency: null },
+        dessert: { diff: [{ n: 3, sec: 90, base: 100, streak: 50, perfect: 100 }, { n: 5, sec: 75, base: 150, streak: 75, perfect: 200 }, { n: 8, sec: 60, base: 200, streak: 100, perfect: 300 }], minSec: 15, efficiency: null }
+      },
+      graceSec: 5 };
+  }
+  function workCfg() { if (!S.workCfg) S.workCfg = workCfgDefault(); return S.workCfg; }
+  function workOpenFor(u) { const c = workCfg(); return c.open || isSuper(u); }
+  function needWork(u) { if (!S.users[u]) fail('NOT_FOUND'); if (!workOpenFor(u)) fail('WORK_CLOSED'); }
+  function workOf(u) { S.work = S.work || {}; return S.work[u] = S.work[u] || { exp: {}, rewards: {}, idle: [], sess: {}, cap: {}, stats: { total: 0, job: {}, day: {} } }; }
+  function jobLevel(exp) { const t = workCfg().expTable; let lv = 1; for (let i = 0; i < t.length; i++) if (exp >= t[i]) lv = i + 1; return Math.min(lv, t.length); }
+  function jobTier(lv) { const ts = workCfg().tiers; let t = ts[0]; ts.forEach(x => { if (lv >= x[0]) t = x; }); return { zh: t[1], en: t[2], mult: t[3] }; }
+  function jobInfo(u, job) { const w = (S.work || {})[u]; const exp = (w && w.exp[job]) || 0; const lv = jobLevel(exp); const t = workCfg().expTable; const tier = jobTier(lv);
+    return { exp, lv, max: lv >= t.length, cur: t[lv - 1] || 0, next: t[lv] == null ? null : t[lv], tier, mult: tier.mult, idleHourCents: Math.round(workCfg().idle.hourCents * tier.mult) }; }
+  function addWorkExp(u, job, x, rec) { // 加经验；跨过的奖励等级全部补发（每个节点终身一次）
+    const w = workOf(u); const before = jobLevel(w.exp[job] || 0); w.exp[job] = Math.round(((w.exp[job] || 0) + x) * 100) / 100; const after = jobLevel(w.exp[job]);
+    const got = (w.rewards[job] = w.rewards[job] || []); const rw = workCfg().rewards; let paid = 0;
+    Object.keys(rw).map(Number).sort((a, b) => a - b).forEach(lv => { if (after >= lv && !got.includes(lv) && rw[lv] > 0) { got.push(lv); paid += rw[lv]; postEntry(S.users[u], 'rm', rw[lv], 'work_reward', { job, lv, rec: rec || null }); } });
+    if (after > before) pushNotif(u, { type: 'system', kind: 'work', text: { zh: `${WORK_JOBS.find(j => j[0] === job)[1]} 升到 Lv.${after}！${paid ? `获得升级奖励 RM${(paid / 100).toFixed(2)}` : ''}`, en: `${WORK_JOBS.find(j => j[0] === job)[2]} reached Lv.${after}!${paid ? ` Level reward RM${(paid / 100).toFixed(2)}` : ''}` } });
+    return { before, after, rewardCents: paid };
+  }
+  function workStat(u, job, cents, mode) { const st = workOf(u).stats; const day = mytYmd(now()); st.total += cents; st.job[job] = (st.job[job] || 0) + cents; st.day[day] = (st.day[day] || 0) + cents;
+    const keys = Object.keys(st.day).sort(); while (keys.length > 62) delete st.day[keys.shift()]; }
+  function workRec(r) { const rec = Object.assign({ id: 'WK' + mytYmd(now()).replace(/-/g, '') + String((S.meta.workSeq = (S.meta.workSeq || 0) + 1)).padStart(6, '0'), at: now() }, r); (S.workRecs = S.workRecs || []).push(rec); return rec; }
+  // ---------- 订单（服务器产生） ----------
+  const BOBA_N = { tea: ['红茶', '绿茶', '乌龙茶', '黑茶'], teaEn: ['Black tea', 'Green tea', 'Oolong', 'Dark tea'], milk: ['鲜牛奶', '燕麦奶', '草莓奶', '巧克力奶'], milkEn: ['Fresh milk', 'Oat milk', 'Strawberry milk', 'Chocolate milk'], sugar: ['黑糖', '蜂蜜', '草莓糖浆'], sugarEn: ['Brown sugar', 'Honey', 'Strawberry syrup'], top: ['珍珠', '椰果', '芒果布丁', '红豆'], topEn: ['Pearls', 'Coconut jelly', 'Mango pudding', 'Red bean'] };
+  const rnd = n => Math.floor(rng() * n);
+  function makeOrder(job, d) {
+    if (job === 'boba') { const cap = rnd(2) ? 700 : 500; return { cap, tea: rnd(d + 2), milk: rnd(d + 2), sugar: rnd(d + 1), s: 1 + rnd(3), ice: rnd(3), top: rnd(d + 2), q: 1 + rnd(d + 1), tv: cap === 500 ? 250 : 350, mv: cap === 500 ? 150 : 200 }; }
+    const f = ['strawberry', 'blueberry', 'raspberry'][rnd(3)];
+    return { f, flour: 100 + 25 * rnd(d + 2), sugar: 30 + 10 * rnd(2), butter: 20, egg: 2, milk: 50 + 25 * rnd(d + 1), temp: 170 + (d ? 10 * (rnd(3) - 1) : 0), secs: 5 + d * 2, fruit: 4 + d, pipe: 300 + d * 150, coat: 90 };
+  }
+  function checkBuild(job, o, b) { // 核对交付：全部符合才算正确
+    b = b || {}; const sum = a => (Array.isArray(a) ? a : []).reduce((x, y) => x + (+y || 0), 0); const ex = (arr, i, v) => Array.isArray(arr) && (+arr[i] || 0) === v && sum(arr) === v;
+    if (job === 'boba') { const c = [b.cap === o.cap, ex(b.tea, o.tea, o.tv), ex(b.milk, o.milk, o.mv), ex(b.sugar, o.sugar, o.s), +b.ice === o.ice, ex(b.top, o.top, o.q), !!b.mixed, !!b.sealed, !!b.straw]; return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; }
+    const a = b.a || {}; const fr = b.fruits || {}; const fk = Object.keys(fr).filter(k => fr[k] > 0);
+    const c = [['flour', 'sugar', 'butter', 'egg', 'milk'].every(k => +a[k] === o[k]), +b.mix >= 100, !!b.baked && +b.temp === o.temp && +b.secs === o.secs, +b.coat >= o.coat, +b.pipe >= o.pipe, fk.length === 1 && fk[0] === o.f && +fr[o.f] === o.fruit, !!b.packed];
+    return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length };
+  }
+  // ---------- 亲自工作 ----------
+  function workStart(u, job, d, reqId) {
+    return tx(() => once(reqId, () => { needWork(u); const c = workCfg(); const g = c.games[job]; if (!g || !c.jobs[job] || !c.jobs[job].enabled || !c.jobs[job].play) fail('WORK_JOB_CLOSED');
+      d = +d; if (![0, 1, 2].includes(d)) fail('BAD_DIFF'); const w = workOf(u); if (w.sess[job]) fail('WORK_HAS_SAVE');
+      const df = g.diff[d]; const s = w.sess[job] = { id: uid('WS'), job, d, n: df.n, startAt: now(), orders: [makeOrder(job, d)], idx: 0, orderAt: now(), paused: null, results: [], streak: 0, base: 0, bonus: 0, exp: 0, snap: null };
+      return { ok: true, sess: s.id, order: s.orders[0], sec: df.sec };
+    }));
+  }
+  function liveSess(u, job, sid) { const w = workOf(u); const s = w.sess[job]; if (!s || s.id !== sid) fail('WORK_NO_SESSION'); return s; }
+  function workSubmit(u, job, sid, build, reqId) {
+    return tx(() => once(reqId, () => { needWork(u); const s = liveSess(u, job, sid); if (s.paused) fail('WORK_PAUSED'); const c = workCfg(), g = c.games[job], df = g.diff[s.d];
+      const used = (now() - s.orderAt) / 1000; const o = s.orders[s.idx]; const timeout = build === 'timeout' || used > df.sec + c.graceSec;
+      const chk = timeout ? { ok: false, score: 0, of: 0 } : checkBuild(job, o, build); let ok = chk.ok;
+      const fast = !timeout && ok && used < g.minSec; if (fast) { ok = false; (S.workFlags = S.workFlags || []).push({ uid: u, job, sid, at: now(), sec: Math.round(used * 10) / 10, kind: 'too_fast' }); if (S.workFlags.length > 500) S.workFlags.shift(); }
+      s.results.push(ok); if (ok) { s.streak++; s.base += df.base; s.exp += c.expOrder[s.d]; if (s.streak % 3 === 0) s.bonus += df.streak; } else s.streak = 0;
+      s.idx++; const done = s.idx >= s.n; if (!done) { s.orders.push(makeOrder(job, s.d)); s.orderAt = now(); }
+      return { ok: true, correct: ok, timeout, fast, score: chk.score, of: chk.of, done, idx: s.idx, order: done ? null : s.orders[s.idx], base: s.base, bonus: s.bonus, exp: s.exp, streak: s.streak };
+    }));
+  }
+  function workSettle(u, job, sid, reqId) { // 整轮完成或提前结算：一次发放（提前结算不发满分奖励）
+    return tx(() => once(reqId, () => { needWork(u); const s = liveSess(u, job, sid); const c = workCfg(), df = c.games[job].diff[s.d]; const w = workOf(u);
+      const correct = s.results.filter(Boolean).length, done = s.results.length; const full = done >= s.n; const perfect = full && correct === s.n ? df.perfect : 0;
+      const info = jobInfo(u, job); const gross = s.base + s.bonus + perfect; const cents = Math.round(gross * info.mult);
+      const rec = workRec({ uid: u, job, mode: 'play', d: s.d, start: s.startAt, end: now(), orders: done, correct, wrong: done - correct, baseCents: s.base, bonusCents: s.bonus, perfectCents: perfect, mult: info.mult, cents, exp: s.exp, early: !full, status: 'paid', paidAt: now() });
+      if (cents) postEntry(S.users[u], 'rm', cents, 'work', { job, mode: 'play', rec: rec.id }); workStat(u, job, cents);
+      const lvr = addWorkExp(u, job, s.exp, rec.id); rec.lvBefore = lvr.before; rec.lvAfter = lvr.after; rec.rewardCents = lvr.rewardCents; delete w.sess[job];
+      return { ok: true, rec: rec.id, cents, correct, done, perfect, base: s.base, bonus: s.bonus, mult: info.mult, exp: s.exp, lv: lvr.after, lvUp: lvr.after > lvr.before, rewardCents: lvr.rewardCents };
+    }));
+  }
+  function workSave(u, job, sid, snap, reqId) { // 保存并退出：暂停计时；不发工资
+    return tx(() => once(reqId, () => { needWork(u); const s = liveSess(u, job, sid); const raw = JSON.stringify(snap == null ? null : snap); if (raw.length > 20000) fail('TOO_LARGE');
+      if (!s.paused) s.paused = now(); s.snap = snap == null ? null : JSON.parse(raw); return { ok: true }; })); }
+  function workResume(u, job, sid, reqId) {
+    return tx(() => once(reqId, () => { needWork(u); const s = liveSess(u, job, sid); if (s.paused) { s.orderAt += now() - s.paused; s.paused = null; }
+      return { ok: true, order: s.orders[s.idx], idx: s.idx, sec: workCfg().games[job].diff[s.d].sec, left: Math.max(0, workCfg().games[job].diff[s.d].sec - (now() - s.orderAt) / 1000), snap: s.snap }; })); }
+  // ---------- 挂机 ----------
+  function idleStart(u, job, hours, reqId) {
+    return tx(() => once(reqId, () => { needWork(u); const c = workCfg(); if (!c.jobs[job] || !c.jobs[job].enabled) fail('WORK_JOB_CLOSED'); hours = +hours; if (!c.idle.hours.includes(hours)) fail('BAD_HOURS');
+      const w = workOf(u); const run = w.idle.filter(x => !x.stopAt && now() < x.end); if (run.some(x => x.job === job)) fail('IDLE_SAME_JOB'); if (run.length >= c.idle.slots) fail('IDLE_FULL');
+      const info = jobInfo(u, job); const it = { id: uid('IW'), job, h: hours, start: now(), end: now() + hours * 3600000, stopAt: null, mult: info.mult, rateCents: Math.round(c.idle.hourCents * info.mult), claimed: false };
+      w.idle.push(it); return { ok: true, id: it.id, end: it.end }; })); }
+  function idleStop(u, id, reqId) {
+    return tx(() => once(reqId, () => { needWork(u); const it = workOf(u).idle.find(x => x.id === id); if (!it) fail('NOT_FOUND'); if (it.stopAt || now() >= it.end) return { ok: true }; it.stopAt = now(); return { ok: true }; })); }
+  function idleSplit(it) { // 按马来西亚日期切开实际工作时间 → { day: 毫秒 }
+    const end = Math.min(it.end, it.stopAt || it.end); const out = {}; let t = it.start;
+    while (t < end) { const dayEnd = (Math.floor((t + MYT) / DAY) + 1) * DAY - MYT; const e = Math.min(end, dayEnd); const k = mytYmd(t); out[k] = (out[k] || 0) + (e - t); t = e; }
+    return out; }
+  function idleClaimOne(u, it) { const c = workCfg(); const w = workOf(u); let cents = 0, ms = 0; const days = {};
+    const split = idleSplit(it); Object.keys(split).sort().forEach(day => { const raw = Math.floor(split[day] / 3600000 * it.rateCents); const used = w.cap[day] || 0; const give = Math.max(0, Math.min(raw, c.idle.dailyCapCents - used)); w.cap[day] = used + give; days[day] = { raw, paid: give }; cents += give; ms += split[day]; });
+    const capKeys = Object.keys(w.cap).sort(); while (capKeys.length > 40) delete w.cap[capKeys.shift()];
+    const exp = Math.round(ms / 3600000 * c.expIdleHour * 100) / 100;
+    const rec = workRec({ uid: u, job: it.job, mode: 'idle', start: it.start, end: Math.min(it.end, it.stopAt || it.end), ms, h: it.h, early: !!it.stopAt, mult: it.mult, rateCents: it.rateCents, cents, exp, days, status: 'paid', paidAt: now() });
+    if (cents) postEntry(S.users[u], 'rm', cents, 'work', { job: it.job, mode: 'idle', rec: rec.id }); workStat(u, it.job, cents);
+    const lvr = addWorkExp(u, it.job, exp, rec.id); rec.lvAfter = lvr.after; rec.rewardCents = lvr.rewardCents; it.claimed = true; it.claimAt = now(); it.rec = rec.id; it.cents = cents; it.exp = exp;
+    return { id: it.id, cents, exp, capped: Object.values(days).some(x => x.paid < x.raw), rewardCents: lvr.rewardCents }; }
+  function idleClaim(u, id, reqId) { // id = 'all' 一键领取全部已完成
+    return tx(() => once(reqId, () => { needWork(u); const w = workOf(u); const done = x => !x.claimed && (x.stopAt || now() >= x.end);
+      const list = id === 'all' ? w.idle.filter(done) : w.idle.filter(x => x.id === id && done(x)); if (!list.length) fail('IDLE_NOTHING');
+      const res = list.map(it => idleClaimOne(u, it)); w.idle = w.idle.filter(x => !x.claimed || now() - x.claimAt < 7 * DAY); // 已领取的保留一星期显示，记录永久在工作记录
+      return { ok: true, items: res, cents: res.reduce((a, r) => a + r.cents, 0), exp: res.reduce((a, r) => a + r.exp, 0) }; })); }
+  function idleView(u) { const w = (S.work || {})[u]; if (!w) return []; const c = workCfg(); const t = now();
+    return w.idle.filter(x => !x.claimed).map(it => { const end = Math.min(it.end, it.stopAt || it.end); const worked = Math.max(0, Math.min(t, end) - it.start);
+      return Object.assign({}, it, { worked, left: Math.max(0, end - t), done: !!it.stopAt || t >= it.end, estCents: Math.floor(worked / 3600000 * it.rateCents), estExp: Math.round(worked / 3600000 * c.expIdleHour * 100) / 100 }); }); }
+  function idleCapLeft(u) { const w = (S.work || {})[u]; const c = workCfg(); const day = mytYmd(now()); const used = (w && w.cap[day]) || 0;
+    const pend = idleView(u).reduce((a, it) => { const sp = idleSplit(Object.assign({}, it, { end: Math.min(it.end, now()), stopAt: it.stopAt })); return a + Math.floor((sp[day] || 0) / 3600000 * it.rateCents); }, 0);
+    return { cap: c.idle.dailyCapCents, used, pending: pend, left: Math.max(0, c.idle.dailyCapCents - used - pend) }; }
+  // ---------- Super Admin：开关与经济配置 ----------
+  function adminWorkCfg(actor, patch, reqId) {
+    return tx(() => once(reqId, () => { superOnly(actor); const c = workCfg(); const before = JSON.parse(JSON.stringify(c)); const p = patch || {};
+      const num = (v, lo, hi) => { v = +v; if (!Number.isFinite(v) || v < lo || v > hi) fail('BAD_CONFIG'); return v; };
+      if ('open' in p) c.open = !!p.open;
+      if (p.jobs) Object.keys(p.jobs).forEach(k => { if (!c.jobs[k]) fail('BAD_CONFIG'); if ('enabled' in p.jobs[k]) c.jobs[k].enabled = !!p.jobs[k].enabled; });
+      if (p.expTable) { const t = p.expTable.map(x => num(x, 0, 1e7)); if (t[0] !== 0 || t.some((x, i) => i && x <= t[i - 1])) fail('BAD_CONFIG'); c.expTable = t; }
+      if (p.tiers) c.tiers = p.tiers.map(x => [num(x[0], 1, 99), String(x[1]).slice(0, 8), String(x[2]).slice(0, 16), num(x[3], 0, 10)]);
+      if (p.rewards) { const r = {}; Object.keys(p.rewards).forEach(k => { r[num(k, 1, 99)] = Math.round(num(p.rewards[k], 0, 1e7)); }); c.rewards = r; }
+      if ('expIdleHour' in p) c.expIdleHour = num(p.expIdleHour, 0, 1000); if (p.expOrder) c.expOrder = p.expOrder.map(x => num(x, 0, 1000));
+      if (p.idle) { const i = p.idle; if ('hourCents' in i) c.idle.hourCents = Math.round(num(i.hourCents, 0, 1e6)); if ('dailyCapCents' in i) c.idle.dailyCapCents = Math.round(num(i.dailyCapCents, 0, 1e7)); if (i.hours) c.idle.hours = i.hours.map(x => num(x, 1, 48)); if ('slots' in i) c.idle.slots = Math.round(num(i.slots, 1, 8)); }
+      if (p.games) Object.keys(p.games).forEach(k => { const g = c.games[k]; if (!g) fail('BAD_CONFIG'); const q = p.games[k]; if ('minSec' in q) g.minSec = num(q.minSec, 0, 600);
+        if (q.diff) g.diff = q.diff.map(x => ({ n: Math.round(num(x.n, 1, 50)), sec: Math.round(num(x.sec, 5, 900)), base: Math.round(num(x.base, 0, 1e6)), streak: Math.round(num(x.streak, 0, 1e6)), perfect: Math.round(num(x.perfect, 0, 1e6)) })); });
+      if ('graceSec' in p) c.graceSec = num(p.graceSec, 0, 60);
+      (S.workCfgLog = S.workCfgLog || []).unshift({ at: now(), admin: actor, before, after: JSON.parse(JSON.stringify(c)) }); if (S.workCfgLog.length > 200) S.workCfgLog.length = 200;
+      alog(actor, 'work', 'config', '', 'ok', { keys: Object.keys(p) }); return { ok: true }; })); }
+  function workView(u) { return { open: workOpenFor(u), cfg: workCfg(), jobs: WORK_JOBS.map(([k, zh, en]) => Object.assign({ k, zh, en }, jobInfo(u, k), { play: workCfg().jobs[k].play, enabled: workCfg().jobs[k].enabled, sess: ((S.work || {})[u] || { sess: {} }).sess[k] || null })), idle: idleView(u), cap: idleCapLeft(u), stats: ((S.work || {})[u] || { stats: null }).stats }; }
+
   G.CaratStore = {
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
-    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, adminSetNewUserRm, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
+    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, checkBuild, adminSetNewUserRm, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,

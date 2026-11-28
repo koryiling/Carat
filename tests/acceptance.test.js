@@ -492,5 +492,56 @@ console.log('克拉金转账 + DC 代充');
   C.tx(() => { C.S.meta.timeOffset = 0; });
 }
 
+console.log('金钱诱惑 · 工作系统');
+{
+  const DAY = 86400000, HOUR = 3600000; const adv = ms => C.tx(() => { C.S.meta.timeOffset += ms; });
+  const p = C.register({ username: 'wk_p', password: '123456', nickname: 'Worker' }); const U = () => C.S.users[p];
+  const bobaBuild = o => { const z = n => Array(n).fill(0); const tea = z(4), milk = z(4), sugar = z(3), top = z(4); tea[o.tea] = o.tv; milk[o.milk] = o.mv; sugar[o.sugar] = o.s; top[o.top] = o.q; return { cap: o.cap, tea, milk, sugar, top, ice: o.ice, mixed: true, sealed: true, straw: true }; };
+  ok('开关默认关闭：玩家不能工作', throws(() => C.workStart(p, 'boba', 0, 'wk0'), 'WORK_CLOSED') === true && !C.workCfg().open);
+  ok('Super Admin 在关闭时也能测试', !!C.workStart(SUPER, 'boba', 0, 'wk0s').sess); C.workSettle(SUPER, 'boba', C.S.work[SUPER].sess.boba.id, 'wk0e');
+  ok('普通玩家不能改设定', throws(() => C.adminWorkCfg(p, { open: true }, 'wkc0'), 'NO_PERMISSION') === true);
+  C.adminWorkCfg(SUPER, { open: true }, 'wkc1'); ok('后台打开后玩家可以工作，设定有记录', C.workCfg().open && C.S.workCfgLog[0].admin === SUPER);
+  const rm0 = U().rmCents; let r = C.workStart(p, 'boba', 0, 'wk1'); const sid = r.sess; let o = r.order;
+  ok('每个职业只能有一轮进行中', throws(() => C.workStart(p, 'boba', 0, 'wk1b'), 'WORK_HAS_SAVE') === true);
+  for (let i = 0; i < 5; i++) { adv(10000); const s = C.workSubmit(p, 'boba', sid, bobaBuild(o), 'wks' + i); if (!s.correct) console.log('    wrong', JSON.stringify(s)); o = s.order; }
+  const st = C.workSettle(p, 'boba', sid, 'wkst1');
+  ok('奶茶简单 5 单全对：基础 5×RM0.50 + 连续 3 单 RM0.20 + 满分 RM1 = RM3.70（Lv.1 ×1.0）', st.cents === 370 && U().rmCents === rm0 + 370, st);
+  ok('经验 5×5 = 25；工资不算充值 / VIP', C.jobInfo(p, 'boba').exp === 25 && C.vipSpend(p) === 0);
+  ok('重复结算不重复发工资', C.workSettle(p, 'boba', sid, 'wkst1').duplicate === true && U().rmCents === rm0 + 370);
+  // 错误订单与提前结算
+  r = C.workStart(p, 'boba', 1, 'wk2'); let s2 = r.sess; o = r.order; adv(10000); C.workSubmit(p, 'boba', s2, bobaBuild(o), 'wk2a'); adv(10000);
+  const wr = C.workSubmit(p, 'boba', s2, { cap: 500 }, 'wk2b'); const rmB = U().rmCents; const e2 = C.workSettle(p, 'boba', s2, 'wk2c');
+  ok('错误订单：没有工资和经验，不扣钱；提前结算不发满分奖励', !wr.correct && e2.cents === 75 && e2.perfect === 0 && U().rmCents === rmB + 75, e2);
+  r = C.workStart(p, 'boba', 0, 'wk3'); adv(1000); const fast = C.workSubmit(p, 'boba', r.sess, bobaBuild(r.order), 'wk3a');
+  ok('不可能的速度（1 秒完成）不给工资并留记录', !fast.correct && fast.fast && C.S.workFlags.some(f => f.uid === p)); adv(100000);
+  const to = C.workSubmit(p, 'boba', r.sess, bobaBuild(fast.order), 'wk3b'); ok('超时算错', to.timeout && !to.correct); C.workSettle(p, 'boba', r.sess, 'wk3c');
+  // 保存与继续
+  r = C.workStart(p, 'dessert', 0, 'wk4'); C.workSave(p, 'dessert', r.sess, { step: 2 }, 'wk4s'); adv(3600000); const rs = C.workResume(p, 'dessert', r.sess, 'wk4r');
+  ok('保存后暂停计时，继续时剩余时间不变，进度可取回', rs.left >= 89 && rs.snap && rs.snap.step === 2, rs.left); C.workSettle(p, 'dessert', r.sess, 'wk4e');
+  // 挂机
+  const toMid = () => { const t = C.now(); const mid = (Math.floor((t + 8 * HOUR) / DAY) + 1) * DAY - 8 * HOUR; return mid - t; };
+  adv(toMid() + 2 * HOUR); // 马来西亚时间 02:00
+  const i1 = C.idleStart(p, 'farm', 12, 'wi1'); C.idleStart(p, 'florist', 12, 'wi2');
+  ok('最多同时 2 个职业挂机', throws(() => C.idleStart(p, 'store', 1, 'wi3'), 'IDLE_FULL') === true);
+  ok('同一个职业不能挂两次', throws(() => C.idleStart(p, 'farm', 1, 'wi3b'), 'IDLE_SAME_JOB') === true);
+  adv(13 * HOUR); const rmI = U().rmCents; const cl = C.idleClaim(p, 'all', 'wic1');
+  ok('两个 12 小时挂机 = RM120，但每日共用上限 RM100；经验照拿（各 120）', cl.cents === 10000 && U().rmCents === rmI + 10000 && C.jobInfo(p, 'farm').exp === 120 && C.jobInfo(p, 'florist').exp === 120, cl);
+  ok('重复领取不重复发', C.idleClaim(p, 'all', 'wic1').duplicate === true && throws(() => C.idleClaim(p, 'all', 'wic2'), 'IDLE_NOTHING') === true);
+  adv(toMid() - 3 * HOUR); C.idleStart(p, 'store', 6, 'wi4'); adv(6 * HOUR); const cx = C.idleClaim(p, 'all', 'wic3'); // 21:00 → 03:00 跨日
+  ok('跨日挂机按实际日期分开算（前一天额度已满 → 只拿后一天 3 小时 RM15）', cx.cents === 1500, cx);
+  C.idleStart(p, 'packing', 3, 'wi5'); adv(HOUR); C.idleStop(p, C.idleView(p).find(x => x.job === 'packing').id, 'wis5'); const ce = C.idleClaim(p, 'all', 'wic4');
+  ok('提前结束：按实际 1 小时计算 RM5 + 10 经验，立刻释放名额', ce.cents === 500 && ce.exp === 10 && C.idleView(p).length === 0, ce);
+  // 等级奖励
+  const rmL = U().rmCents; C.tx(() => { C.S.work[p].exp.cashier = 0; }); r = C.workStart(p, 'boba', 2, 'wk6'); C.workSettle(p, 'boba', r.sess, 'wk6e');
+  C.tx(() => { const w = C.S.work[p]; w.exp.delivery = 0; }); const big = C.S.work[p];
+  const lvr = (() => { C.tx(() => {}); return null; })();
+  C.adminWorkCfg(SUPER, { expIdleHour: 170 }, 'wkc2'); C.idleStart(p, 'delivery', 12, 'wi6'); adv(12 * HOUR); C.idleClaim(p, 'all', 'wic6');
+  ok('一次跨过多个奖励等级：Lv.5/10 奖励全部补发（RM10 + RM25），只发一次', C.jobInfo(p, 'delivery').lv >= 10 && C.S.work[p].rewards.delivery.includes(5) && C.S.work[p].rewards.delivery.includes(10) && C.S.ledger.filter(e => e.userId === p && e.cat === 'work_reward' && e.meta.job === 'delivery').reduce((a, e) => a + e.amount, 0) === 3500);
+  ok('Lv.10 工资倍率 ×1.2，挂机每小时 RM6', C.jobInfo(p, 'delivery').mult === 1.2 && C.jobInfo(p, 'delivery').idleHourCents === 600);
+  C.adminWorkCfg(SUPER, { expIdleHour: 10, open: false }, 'wkc3');
+  ok('工作记录永久保存、只含自己', C.S.workRecs.filter(x => x.uid === p).length >= 8);
+  C.tx(() => { C.S.meta.timeOffset = 0; });
+}
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

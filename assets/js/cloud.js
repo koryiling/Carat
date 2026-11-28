@@ -97,7 +97,7 @@
   async function resync() { try { const j = await api('state', null, '&v=0'); loadState(j); } catch (e) { console.warn('[sync] resync', e.message); } }
 
   /* ---------- 所有动作：本机先显示，再交给服务器（按顺序） ---------- */
-  const ACTS = ['adminSetNewUserRm', 'transferRm', 'dcBuy', 'dcTopup', 'adminDcGrant', 'adminDcStatus', 'adminDcMonthly', 'adminDcFree', 'adminXferRule', 'completeProfile', 'updateProfile', 'recharge', 'rechargePack', 'withdraw', 'sendGift', 'buyMall', 'equip', 'unequip', 'redeem', 'adminAdjust', 'settleGuild',
+  const ACTS = ['workStart', 'workSubmit', 'workSettle', 'workSave', 'workResume', 'idleStart', 'idleStop', 'idleClaim', 'adminWorkCfg', 'adminSetNewUserRm', 'transferRm', 'dcBuy', 'dcTopup', 'adminDcGrant', 'adminDcStatus', 'adminDcMonthly', 'adminDcFree', 'adminXferRule', 'completeProfile', 'updateProfile', 'recharge', 'rechargePack', 'withdraw', 'sendGift', 'buyMall', 'equip', 'unequip', 'redeem', 'adminAdjust', 'settleGuild',
     'applyGuildCreate', 'applyGuildJoin', 'reviewGuildJoin', 'requestGuildExit', 'reviewGuildExit', 'setGuildRole', 'claimTask', 'toggleFollow', 'toggleBlock', 'togglePinUser',
     'sendDm', 'setConv', 'deleteConvs', 'postMoment', 'deleteMoment', 'reactMoment', 'commentMoment', 'report', 'roomStep', 'setFanMedalName', 'applyRoom', 'saveAdmin',
     'setAdminStatus', 'walletOp', 'takedownMoment', 'dismissReport', 'reviewRoomApp', 'createOfficialRoom', 'setRoomStatus', 'adminSetRoomAdmin', 'assignRoomToGuild',
