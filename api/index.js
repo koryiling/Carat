@@ -306,6 +306,14 @@ module.exports = async (req, res) => {
       console.log('[keepalive]', r && r.at, 'api', api);
       return send(res, 200, { ok: true, v: r ? +r.version : null, api });
     }
+    if (op === 'ping' && url.searchParams.get('diag') === '1') { // 只回报各部分的大小与笔数（不含内容），用来找出资料变大的原因
+      await readState(); const S = C.S, out = {}; const sz = v => JSON.stringify(v === undefined ? null : v).length;
+      for (const k of Object.keys(S)) out[k] = [sz(S[k]), Array.isArray(S[k]) ? S[k].length : (S[k] && typeof S[k] === 'object' ? Object.keys(S[k]).length : 0)];
+      const g = {}; if (S.games) for (const k of Object.keys(S.games)) g[k] = [sz(S.games[k]), Array.isArray(S.games[k]) ? S.games[k].length : (S.games[k] && typeof S.games[k] === 'object' ? Object.keys(S.games[k]).length : 0)];
+      const cats = {}; (S.ledger || []).forEach(e => { cats[e.cat] = (cats[e.cat] || 0) + 1; });
+      const rm = {}; Object.keys(S.roomMsgs || {}).forEach(k => { rm[k] = S.roomMsgs[k].length; });
+      return send(res, 200, { ok: true, top: out, games: g, ledgerCats: cats, roomMsgs: rm });
+    }
     if (op === 'ping') { await readState(); return send(res, 200, { ok: true, m: maintAt(), b: BUILD, t: Date.now(), v: curV, users: Object.keys(C.S.users).length, bytes: cur ? cur.length : 0, wipedNow: wiped }); }
     if (op === 'pwreq' && req.method === 'POST') { // 忘记密码：不需要登录
       const b = req.body || {}; await commit('addPwRequest', [String(b.username || '').slice(0, 30), String(b.note || '').slice(0, 200)], Date.now());
