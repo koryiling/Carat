@@ -107,9 +107,9 @@ const ARCH_MS = 3 * 3600000; // 超过 3 小时的游戏账单 / 游戏记录搬
 async function compactState() {
   const S = C.S, G = S.games, cut = Date.now() - ARCH_MS; const rows = [];
   const isGame = e => (e.cat === 'game_bet' || e.cat === 'game_reward') && e.at < cut;
-  for (const e of S.ledger) { if (isGame(e)) { rows.push({ id: 'L' + e.id, uid: e.userId, kind: 'ledger', at: e.at, data: JSON.stringify(e) }); if (rows.length >= 5000) break; } }
+  for (const e of S.ledger) { if (isGame(e)) { rows.push({ id: 'L' + e.id, uid: e.userId, kind: 'ledger', at: Math.floor(+e.at || 0), data: JSON.stringify(e) }); if (rows.length >= 5000) break; } }
   const nL = rows.length;
-  if (G && G.records) for (const r of G.records) { if (r.at < cut) { rows.push({ id: 'R' + r.id, uid: r.uid, kind: 'grec', at: r.at, data: JSON.stringify(r) }); if (rows.length >= 8000) break; } }
+  if (G && G.records) for (const r of G.records) { if (r.at < cut) { rows.push({ id: 'R' + r.id, uid: r.uid, kind: 'grec', at: Math.floor(+r.at || 0), data: JSON.stringify(r) }); if (rows.length >= 8000) break; } }
   C.prune(); // 顺便清理：防重复请求记录、过长的房间消息、旧通知（跟网页本来的清理规则一样）
   if (!rows.length) return 0;
   for (let i = 0; i < rows.length; i += 1000) await db()`insert into carat_archive ${db()(rows.slice(i, i + 1000))} on conflict (id) do nothing`; // 先存好，再从资料里拿掉
@@ -144,7 +144,7 @@ async function reconcileYue() {
   const list = Object.keys(wins).map(gid => ({ uid, giftId: gid, n: wins[gid] - C.gameBagCount(uid, gid) })).filter(x => x.n > 0);
   console.log('[yueyue] wins', JSON.stringify(wins), 'grant', JSON.stringify(list)); return commit('trCompensate', [list, 'trCompYue'], Date.now());
 }
-async function saveSnap(runner) { flushNow(); await compactState(); await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
+async function saveSnap(runner) { flushNow(); try { await compactState(); } catch (e) { console.error('[archive] skipped', e.code || '', e.message); } /* 封存失败不能连累玩家的动作 */ await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
 async function catchUp(runner) { // 套用快照之后的新事件
   for (;;) {
     const rows = await runner`select seq, ev from carat_events where seq > ${curV} order by seq limit 1000`;
