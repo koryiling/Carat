@@ -205,9 +205,12 @@
     const ae = document.activeElement; const focusId = ae && ae.id && root.contains(ae) ? ae.id : null;
     let sel = null; try { sel = focusId && ae.selectionStart != null ? [ae.selectionStart, ae.selectionEnd] : null; } catch (e) { /* ignore */ }
     const scrolls = {}; root.querySelectorAll('[data-scroll]').forEach(el => { scrolls[el.dataset.scroll] = { top: el.scrollTop, atBottom: el.scrollHeight - el.scrollTop - el.clientHeight < 40 }; });
-    root.innerHTML = shell(page, r);
-    if (!routeChanged) { Object.keys(keep).forEach(k => { const el = document.getElementById(k); if (el && !el.dataset.nokeep) el.value = keep[k]; }); }
-    if (focusId && !routeChanged) { const el = document.getElementById(focusId); if (el) { el.focus(); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* ignore */ } } }
+    const html = shell(page, r); let keptEl = null;
+    // 正在打字的输入框（例如厅里聊天）保留原来那一个，只换掉其他部分：不然手机键盘会一直关了又开、画面一直闪
+    if (!routeChanged && focusId && ae.isConnected && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) { try { const tpl = document.createElement('div'); tpl.innerHTML = html; const nk = tpl.querySelector('#' + CSS.escape(focusId)); if (nk && nk.tagName === ae.tagName && keepPatch(root, tpl, ae, nk)) keptEl = ae; } catch (e) { keptEl = null; } }
+    if (!keptEl) root.innerHTML = html;
+    if (!routeChanged) { Object.keys(keep).forEach(k => { const el = document.getElementById(k); if (el && el !== keptEl && !el.dataset.nokeep) el.value = keep[k]; }); }
+    if (focusId && !routeChanged && !keptEl) { const el = document.getElementById(focusId); if (el) { el.focus(); if (sel && el.setSelectionRange) try { el.setSelectionRange(sel[0], sel[1]); } catch (e) { /* ignore */ } } }
     root.querySelectorAll('[data-scroll]').forEach(el => { const s = scrolls[el.dataset.scroll]; const stick = el.dataset.stick === 'bottom'; if (stick && (!s || s.atBottom || routeChanged)) el.scrollTop = el.scrollHeight; else if (s && !routeChanged) el.scrollTop = s.top; });
     if (routeChanged) window.scrollTo(0, 0);
     page.after && page.after(r.arg, routeChanged);
@@ -215,6 +218,16 @@
     document.title = (page.title ? page.title() + ' · ' : '') + 'Carat 克拉岛';
   }
   App.render = render;
+  // 沿着「根 → 输入框」这一条路径更新：路径上的元素留着（只同步属性），旁边的全部换成新的；输入框本身完全不动
+  function keepPatch(oldP, newP, K, NK) {
+    let oc = K; while (oc && oc.parentNode !== oldP) oc = oc.parentNode; let nc = NK; while (nc && nc.parentNode !== newP) nc = nc.parentNode;
+    if (!oc || !nc || (oc === K) !== (nc === NK) || oc.tagName !== nc.tagName) return false;
+    Array.from(oldP.childNodes).forEach(n => { if (n !== oc) oldP.removeChild(n); });
+    const kids = Array.from(newP.childNodes), i = kids.indexOf(nc); kids.slice(0, i).forEach(n => oldP.insertBefore(n, oc)); kids.slice(i + 1).forEach(n => oldP.appendChild(n));
+    if (oc === K) return true;
+    Array.from(oc.attributes).forEach(a => { if (!nc.hasAttribute(a.name)) oc.removeAttribute(a.name); }); Array.from(nc.attributes).forEach(a => { if (oc.getAttribute(a.name) !== a.value) oc.setAttribute(a.name, a.value); });
+    return keepPatch(oc, nc, K, NK);
+  }
   // 别人的特效 / 飘屏 / 管理员通知：一收到新数据就检查，不等页面重画（打字时也看得到）
   let fxTm = 0; function fxChecks() { try { checkBroadcast(); checkRemoteGifts(); checkAdminNotif(); } catch (e) { console.warn(e); } }
   C.subscribe(() => { if (fxTm || !App.me) return; fxTm = setTimeout(() => { fxTm = 0; fxChecks(); }, 60); });
