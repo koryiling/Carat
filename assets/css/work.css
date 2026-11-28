@@ -156,3 +156,30 @@ body.wg-open { overflow: hidden; }
 @media (max-width: 767px) { .bt, .dt { grid-template-rows: auto; align-content: start; } }
 @media (max-width: 360px) { .bt-cupzone { width: 118px; margin-bottom: 30%; } .bt-tools button { min-height: 40px; padding: 0 10px; font-size: 12.5px; } .bt-stage, .dt-stage { min-height: 360px; } .bt-cups img { width: 30px; } .bt-cups img.big { width: 38px; } .bt-sealer img { width: 52px; } }
 @media (max-width: 360px) { .bt-cups, .bt-machines { bottom: 40%; } .bt-cups { flex-direction: column; align-items: flex-start; gap: 2px; } }
+/* 订单：手机 / 平板缩成右侧浮动图示，点开才出现（所有职业游戏共用） */
+.bt-fab { display: none; }
+@media (max-width: 1099px) {
+  .bt, .dt { grid-template-columns: minmax(0, 1fr) !important; grid-template-areas: "stage" "ing" "steps" !important; grid-template-rows: auto !important; }
+  .bt-order { position: fixed; right: 10px; top: 72px; z-index: 93; width: min(320px, calc(100vw - 20px)); max-height: min(72dvh, 560px) !important; overflow: auto !important; padding: 26px 14px 14px !important; box-shadow: 0 16px 40px rgba(60,40,10,.3); transform-origin: top right; animation: btPop .22s ease both; }
+  .bt-order.shut { display: none; }
+  .bt-order .bt-clip { display: block !important; } .bt-order h3 { text-align: center !important; }
+  .bt-fold { display: block !important; position: absolute; right: 8px; top: 8px; border: 1.5px solid #D6C38A; background: #FFFDF3; border-radius: 12px; padding: 3px 10px; font-weight: 800; font-size: 12px; }
+  .bt-fab { display: flex; position: fixed; right: 10px; top: 76px; z-index: 92; flex-direction: column; align-items: center; gap: 1px; width: 58px; padding: 6px 0 4px; border-radius: 18px; border: 2px solid #D6C38A; background: linear-gradient(180deg, #FFFBEC, #F1E4BF); box-shadow: 0 6px 16px rgba(80,60,20,.25); font-size: 11px; font-weight: 900; color: #6A5326; }
+  .bt-fab svg { width: 30px; height: 30px; } .bt-fab.on { opacity: 0; pointer-events: none; }
+  .bt-fab::after { content: ''; position: absolute; right: 6px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: #E5484D; box-shadow: 0 0 0 2px #FFFBEC; }
+}
+@keyframes btPop { from { opacity: 0; transform: scale(.85); } to { opacity: 1; transform: scale(1); } }
+/* 奶茶屋 · 手机：杯子 / 空杯 / 封杯机分开放，按钮独立一排，互不重叠 */
+@media (max-width: 767px) {
+  .bt-stage { display: grid !important; grid-template-columns: 62px minmax(0, 1fr) 92px; grid-template-areas: "cups cup mach" "tools tools tools" "msg msg msg"; align-items: end; justify-items: center; min-height: 0 !important; padding: 12px 6px 10px; gap: 6px 4px; }
+  .bt-wall { inset: 0; }
+  .bt-counter { height: auto !important; top: auto; bottom: 0; height: 47% !important; }
+  .bt-cupzone { grid-area: cup; width: min(150px, 100%) !important; margin: 0 0 4px !important; }
+  .bt-cups { grid-area: cups; position: relative !important; left: auto; bottom: auto !important; flex-direction: column !important; align-items: center !important; gap: 6px !important; margin-bottom: 6px; }
+  .bt-cups img { width: 36px !important; } .bt-cups img.big { width: 44px !important; }
+  .bt-machines { grid-area: mach; position: relative !important; right: auto; bottom: auto !important; margin-bottom: 6px; } .bt-sealer img { width: 60px !important; } .bt-strawbox img { width: 24px !important; }
+  .bt-tools { grid-area: tools; margin: 4px 0 0; } .bt-stage .wg-msg { grid-area: msg; max-width: 100%; }
+}
+.dt-spat, .dt-pipebag { position: absolute; z-index: 3; pointer-events: none; opacity: 0; transition: opacity .15s; filter: drop-shadow(0 8px 6px rgba(70,50,20,.3)); }
+.dt-spat { width: 9%; transform: translate(-30%, -85%) rotate(-35deg); } .dt-pipebag { width: 10%; transform: translate(-55%, -96%) rotate(20deg); } .dt-spat.on, .dt-pipebag.on { opacity: 1; }
+@media (max-width: 767px) { .dt-traypic { max-height: 90px; width: auto; } }

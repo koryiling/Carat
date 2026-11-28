@@ -55,7 +55,7 @@
 
   function render() { if (!root) return; const o = api.order();
     root.innerHTML = `<div class="bt">
-      <aside class="bt-order ${root._open === false ? 'shut' : ''}">${ticket()}<button class="bt-fold" data-fold>${L('订单', 'Order')} ▾</button></aside>
+      <aside class="bt-order ${root._open ? '' : 'shut'}">${ticket()}<button class="bt-fold" data-fold>${L('收起', 'Hide')} ✕</button></aside>
       <section class="bt-stage"><div class="bt-wall"></div><div class="bt-shopname"><img src="${B}logo.webp" alt=""></div>
         <div class="bt-machines"><button class="bt-sealer ${c.sealed ? 'used' : ''}" data-act="seal"><img src="${B}seal.webp" alt=""><span>${L('封杯', 'Seal')}</span></button><button class="bt-strawbox ${c.straw ? 'used' : ''}" data-act="straw"><img src="${B}straw.webp" alt=""><span>${L('吸管', 'Straw')}</span></button></div>
         <div class="bt-cupzone" id="btZone"><div class="bt-stream" id="btStream"></div><div class="bt-cupwrap" id="btCup">${cupSVG()}</div><div class="bt-drop" id="btDrop"></div></div>
@@ -64,12 +64,12 @@
         <div class="bt-tools"><button class="bt-shake" id="btShake" ${c.cap && !c.sealed ? '' : 'disabled'}><img src="${B}shake.webp" alt=""><span>${L('按住摇杯', 'Hold to shake')}</span><i style="width:${Math.min(100, c.shake)}%"></i></button><button class="bt-redo" data-act="redo">${L('重新制作', 'Remake')}</button><button class="bt-done" data-act="deliver">✓ ${L('交给顾客', 'Serve')}</button></div>
         <div class="wg-msg">${L('照小票制作，做好就交给顾客', 'Follow the ticket, then serve')}</div></section>
       <section class="bt-ing">${shelf()}</section>
-      <nav class="bt-steps">${STEPS.map(([k, z, e]) => `<span class="${stepDone(k) ? 'done' : ''} ${api.d === 0 && nextStep() === k ? 'now' : ''}"><img src="${B}${{ cup: 'cup0', tea: 'tea0', milk: 'milk0', sugar: 'sugar0', ice: 'ice', top: 'top0', shake: 'shake', seal: 'seal', straw: 'straw' }[k]}.webp" alt=""><b>${L(z, e)}</b></span>`).join('')}</nav></div>`;
+      <button class="bt-fab ${root._open ? 'on' : ''}" data-fab aria-label="order"><svg viewBox="0 0 32 32"><rect x="6" y="5" width="20" height="24" rx="3" fill="#FFFCF0" stroke="#A98B48" stroke-width="1.8"/><rect x="11" y="2.5" width="10" height="5" rx="1.5" fill="#C9A95A"/><path d="M10 13h12M10 18h12M10 23h8" stroke="#8FAF6A" stroke-width="2" stroke-linecap="round"/></svg><span>${L('订单', 'Order')}</span></button><nav class="bt-steps">${STEPS.map(([k, z, e]) => `<span class="${stepDone(k) ? 'done' : ''} ${api.d === 0 && nextStep() === k ? 'now' : ''}"><img src="${B}${{ cup: 'cup0', tea: 'tea0', milk: 'milk0', sugar: 'sugar0', ice: 'ice', top: 'top0', shake: 'shake', seal: 'seal', straw: 'straw' }[k]}.webp" alt=""><b>${L(z, e)}</b></span>`).join('')}</nav></div>`;
     bind(); }
-  function redrawCup() { const el = root.querySelector('#btCup'); if (el) el.innerHTML = cupSVG(); const t = root.querySelector('.bt-order'); if (t) { const shut = t.classList.contains('shut'); t.innerHTML = ticket() + `<button class="bt-fold" data-fold>${L('订单', 'Order')} ▾</button>`; t.classList.toggle('shut', shut); t.querySelector('[data-fold]').onclick = fold; }
+  function redrawCup() { const el = root.querySelector('#btCup'); if (el) el.innerHTML = cupSVG(); const t = root.querySelector('.bt-order'); if (t) { const shut = t.classList.contains('shut'); t.innerHTML = ticket() + `<button class="bt-fold" data-fold>${L('收起', 'Hide')} ✕</button>`; t.classList.toggle('shut', shut); }
     root.querySelectorAll('.bt-steps span').forEach((s, i) => { s.classList.toggle('done', stepDone(STEPS[i][0])); s.classList.toggle('now', api.d === 0 && nextStep() === STEPS[i][0]); });
     const sb = root.querySelector('#btShake'); if (sb) { sb.disabled = !(c.cap && !c.sealed); sb.querySelector('i').style.width = Math.min(100, c.shake) + '%'; } }
-  const fold = () => { const t = root.querySelector('.bt-order'); t.classList.toggle('shut'); root._open = !t.classList.contains('shut'); };
+  const fold = () => { const t = root.querySelector('.bt-order'); t.classList.toggle('shut'); root._open = !t.classList.contains('shut'); const fb = root.querySelector('[data-fab]'); if (fb) fb.classList.toggle('on', root._open); };
   function add(k, i) {
     if (!c.cap) return api.say(L('请先选杯子', 'Pick a cup first')); if (c.sealed) return api.say(L('已经封杯，不能再加了；可以按「重新制作」', 'Already sealed — remake to change'));
     if (k === 'tea' || k === 'milk') { if (sum(c.tea) + sum(c.milk) + 25 > c.cap) { api.say(L('杯子满了！', 'The cup is full!')); return false; } c[k][i] += 25; }
@@ -84,7 +84,7 @@
     root.querySelectorAll('[data-panel]').forEach(b => b.onclick = () => { panel = b.dataset.panel; const ing = root.querySelector('.bt-ing'); ing.innerHTML = shelf(); bindShelf(); });
     root.querySelectorAll('[data-cap]').forEach(b => b.onclick = () => { const keep = c; c = blank(); c.cap = +b.dataset.cap; redrawCup(); api.say(L(`已选 ${c.cap}ml 杯`, `${c.cap}ml cup`)); void keep; });
     root.querySelectorAll('[data-act]').forEach(b => b.onclick = () => ({ seal, straw, redo, deliver })[b.dataset.act]());
-    const f = root.querySelector('[data-fold]'); if (f) f.onclick = fold;
+
     const sh = root.querySelector('#btShake'); let t0 = 0, iv = 0;
     const stopShake = () => { if (!t0) return; t0 = 0; clearInterval(iv); root.querySelector('#btZone').classList.remove('shaking'); if (c.shake >= 100) { c.mixed = true; redrawCup(); api.say(L('摇匀完成！可以封杯了', 'Mixed! Now seal it')); } else api.say(L('再摇一会儿', 'Keep shaking')); };
     sh.onpointerdown = e => { if (!c.cap || c.sealed) return; if (!(sum(c.tea) + sum(c.milk))) return api.say(L('杯子是空的', 'The cup is empty')); cap(sh, e); t0 = Date.now(); root.querySelector('#btZone').classList.add('shaking');
@@ -107,7 +107,7 @@
   function deliver() { if (!c.cap) return api.say(L('还没开始做', 'Nothing made yet')); const b = JSON.parse(JSON.stringify(c)); delete b.shake; api.submit(b); }
   App.workGames.boba = {
     logo: B + 'logo.webp',
-    mount(el, a, snap) { root = el; if (window.innerWidth < 768) root._open = false; api = a; L = a.L; c = snap && snap.c ? snap.c : blank(); panel = 'tea'; api.onSnap(() => ({ c })); render(); },
+    mount(el, a, snap) { root = el; el.addEventListener('click', e => { if (e.target.closest('[data-fold],[data-fab]')) fold(); }); root._open = window.innerWidth >= 1100; api = a; L = a.L; c = snap && snap.c ? snap.c : blank(); panel = 'tea'; api.onSnap(() => ({ c })); render(); },
     next() { c = blank(); render(); },
     unmount() { clearInterval(hold); root = null; }
   };
