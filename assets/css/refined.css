@@ -945,3 +945,77 @@ html, body { max-width: 100%; overflow-x: hidden; }
 .ca-gi-img { width: 52px; height: 52px; object-fit: contain; }
 .ca-gi b { font-size: 12.5px; color: #5C3A20; }
 .ca-gi span { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 900; color: #2E8F55; } .ca-gi span svg { width: 13px; height: 13px; color: #9C7BE0; }
+
+/* 游戏「我的记录」：卡片（手机不再挤成一字一行） */
+.rc-list { display: flex; flex-direction: column; gap: 8px; max-height: 62vh; overflow-y: auto; }
+.rc-item { padding: 10px 12px; border-radius: 14px; background: #FBF8EE; border: 1px solid #EFE3C4; }
+.rc-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.rc-dt { font-size: 12px; color: #8A7A63; }
+.rc-net { font-size: 15px; font-weight: 900; color: #6E6252; } .rc-net.up { color: #2E8F55; } .rc-net.down { color: #C0504D; }
+.rc-body { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 4px; }
+.rc-tag { font-size: 11.5px; font-weight: 800; padding: 2px 8px; border-radius: 10px; background: #E7F1E4; color: #3F7F38; } .rc-tag.gold { background: #FFF1C8; color: #8A5A10; }
+.rc-ics { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.rc-ci { display: inline-flex; align-items: center; gap: 2px; font-size: 12.5px; font-weight: 800; color: #5C3A20; }
+.rc-ic { width: 24px; height: 24px; object-fit: contain; }
+.rc-foot { display: flex; gap: 14px; font-size: 12px; color: #6E6252; }
+
+/* ===================== 夺宝乐园（奶油白 · 香槟金 · 浅紫，水晶宫殿） ===================== */
+.g-treasure.game-modal { width: min(860px, 100vw); max-width: 860px; }
+.g-treasure .modal-b { padding: 0; max-height: 96dvh; overflow-y: auto; overflow-x: hidden; }
+@media (max-width: 520px) { .overlay:has(.g-treasure) { padding: 6px; } .g-treasure.game-modal { width: 100%; } }
+.tr2 { position: relative; padding: 10px 16px 14px; border-radius: 24px; color: #4A3560; border: 3px solid #E9D3A4;
+  background: linear-gradient(rgba(255,251,244,.86), rgba(250,244,255,.9)), url("../games/treasure/bg/palace.webp") center / cover; }
+.tr2-top { display: grid; grid-template-columns: 90px 1fr 90px; align-items: center; }
+.tr2-logo { justify-self: center; width: min(330px, 60vw); height: auto; filter: drop-shadow(0 4px 6px rgba(90,60,120,.25)); }
+.tr2-tr { display: flex; gap: 6px; justify-content: flex-end; }
+.tr2-ic { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; color: #FFF2D0; background: linear-gradient(180deg, #9C7A4E, #6E5030); border: 2px solid #EBD39A; box-shadow: 0 2px 0 #4F3920; } .tr2-ic svg { width: 18px; height: 18px; }
+.tr2-en { text-align: center; font-weight: 900; color: #8A6A3A; margin-top: -4px; }
+.tr2-bar { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 8px 0 10px; flex-wrap: wrap; }
+.tr2-bal { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 8px; border-radius: 22px; background: rgba(255,255,255,.85); border: 1.5px solid #E9D3A4; }
+.tr2-bal b { display: block; font-size: 15px; } .tr2-bal span { display: block; font-size: 11.5px; color: #8A7AA0; }
+.tr-gem-ic { width: 38px; height: 38px; object-fit: contain; } .tr-gem-sm { width: 18px; height: 18px; object-fit: contain; } .tr-gem-lg { width: 64px; height: 64px; object-fit: contain; }
+.tr2-acts { display: flex; gap: 8px; }
+.tr2-btn { display: inline-flex; align-items: center; gap: 5px; padding: 8px 14px; border-radius: 20px; font-weight: 800; font-size: 13.5px; color: #5B3F86; background: linear-gradient(180deg, #FFFFFF, #F1E6FF); border: 1.5px solid #D9C2F3; box-shadow: 0 2px 0 #D6C2EC; }
+.tr2-btn.soft { color: #6B4A1E; background: linear-gradient(180deg, #FFF9EA, #F5E3B8); border-color: #E7CD92; box-shadow: 0 2px 0 #DCC089; } .tr2-btn svg { width: 15px; height: 15px; }
+.tr2-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.tr2-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 10px 10px 12px; border-radius: 20px; border: 2px solid #E9D3A4; box-shadow: 0 4px 12px rgba(120,90,160,.12), inset 0 0 0 3px rgba(255,255,255,.6); --c1: #FFE3EE; --c2: #FFF8FB; --btn1: #F49AC1; --btn2: #D9679C; background: linear-gradient(180deg, var(--c1), var(--c2) 62%); }
+.tr2-card.t-blue { --c1: #DDEBFF; --c2: #F7FAFF; --btn1: #7FAEF2; --btn2: #4D7FD3; } .tr2-card.t-green { --c1: #DDF3E2; --c2: #F7FCF8; --btn1: #79C98A; --btn2: #46985A; }
+.tr2-card.t-sky { --c1: #F3E5FF; --c2: #FDF9FF; --btn1: #C49BF0; --btn2: #9567CF; } .tr2-card.t-aurora { --c1: #E4E1FF; --c2: #F9F8FF; --btn1: #9E9BF2; --btn2: #6C63D4; } .tr2-card.t-galaxy { --c1: #DCDDF7; --c2: #F7F7FE; --btn1: #8AA0E8; --btn2: #5466C2; }
+.tr2-art { width: 100%; min-width: 0; aspect-ratio: 4 / 3; display: grid; place-items: center; border-radius: 14px; overflow: hidden; }
+.tr2-img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 4px 6px rgba(80,50,110,.18)); }
+.tr2-card.t-green .tr2-img { object-fit: cover; border-radius: 14px; }
+.tr2-name { margin-top: 2px; padding: 2px 14px; border-radius: 12px; background: rgba(255,255,255,.85); border: 1px solid #EBD8B4; font-weight: 900; font-size: 15px; color: #5B3F86; }
+.tr2-val { display: inline-flex; align-items: center; gap: 3px; font-weight: 900; font-size: 15px; color: #7A4FB8; } .tr2-val svg { width: 15px; height: 15px; }
+.tr2-prog { width: 92%; height: 10px; border-radius: 6px; background: #ECE4F2; overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,.08); }
+.tr2-prog i { display: block; height: 100%; border-radius: 6px; background: repeating-linear-gradient(-45deg, #B98CF0 0 8px, #A070E0 8px 16px); transition: width .5s; }
+.tr2-pct { font-size: 12px; font-weight: 800; color: #6E5A86; } .tr2-my { font-size: 12px; color: #6E5A86; }
+.tr2-join { margin-top: 4px; width: 78%; padding: 8px 0; border-radius: 20px; font-weight: 900; font-size: 15px; color: #fff; background: linear-gradient(180deg, var(--btn1), var(--btn2)); border: 2px solid #F3DFAE; box-shadow: 0 3px 0 rgba(0,0,0,.12); text-shadow: 0 1px 1px rgba(0,0,0,.2); }
+.tr2-join:active { transform: scale(.97); }
+.tr2-foot { display: flex; justify-content: center; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+@media (max-width: 640px) {
+  .tr2 { padding: 8px 10px 12px; } .tr2-top { grid-template-columns: 44px 1fr 84px; } .tr2-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .tr2-name { font-size: 13.5px; padding: 2px 8px; } .tr2-val { font-size: 13.5px; } .tr2-join { width: 90%; font-size: 14px; padding: 7px 0; }
+  .tr2-bar { justify-content: center; } .tr2-btn { padding: 7px 10px; font-size: 12.5px; }
+}
+/* 参与 / 兑换 / 荣耀榜窗口 */
+.tr-modal { width: min(460px, 94vw); } .tr-modal.wide { width: min(640px, 96vw); }
+.tr-buy-top, .tr-join-top { display: flex; align-items: center; gap: 12px; }
+.tr-join-img { width: 92px; height: 72px; object-fit: contain; border-radius: 12px; background: #F7F1FF; }
+.tr-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
+.tr-stats span { display: flex; flex-direction: column; align-items: center; padding: 6px 2px; border-radius: 12px; background: #F6F0FD; font-size: 11.5px; color: #7A6A92; } .tr-stats b { font-size: 16px; color: #4A3560; }
+.tr-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 13px; color: #5B4A72; } .tr-sum b { display: inline-flex; align-items: center; gap: 2px; color: #6C3FB0; } .tr-sum svg { width: 13px; height: 13px; }
+.tr-board { display: flex; flex-direction: column; gap: 8px; max-height: 64vh; overflow-y: auto; }
+.tr-brow { display: grid; grid-template-columns: 28px 36px minmax(60px, 120px) 1fr; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 14px; background: #FBF8FF; border: 1px solid #EDE3F8; }
+.tr-brow.top1 { background: linear-gradient(90deg, #FFF4CF, #FFFBEF); border-color: #F0CF73; } .tr-brow.top2 { background: linear-gradient(90deg, #F0F1F6, #FAFBFD); } .tr-brow.top3 { background: linear-gradient(90deg, #FBE7D6, #FFF7F0); }
+.tr-rank { font-weight: 900; font-size: 16px; color: #7A5AA8; text-align: center; } .tr-bname { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tr-bgifts { display: flex; flex-wrap: wrap; gap: 6px; } .tr-bg { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px 2px 2px; border-radius: 12px; background: #fff; border: 1px solid #EFE5F8; font-size: 12px; }
+.tr-bg-img { width: 30px; height: 30px; object-fit: contain; } .tr-bg em { font-style: normal; font-weight: 800; color: #5B3F86; } .tr-bg i { font-style: normal; color: #8A6A3A; font-weight: 800; }
+@media (max-width: 520px) { .tr-brow { grid-template-columns: 24px 32px 1fr; } .tr-bgifts { grid-column: 1 / -1; } }
+.tr-rule-tbl { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 10px; }
+.tr-rule-tbl span { display: grid; grid-template-columns: 26px 1fr; column-gap: 6px; align-items: center; padding: 6px 8px; border-radius: 12px; background: #F8F3FE; font-size: 12px; }
+.tr-rule-tbl span img { grid-row: span 3; } .tr-rule-tbl b { font-size: 12.5px; color: #5B3F86; } .tr-rule-tbl i, .tr-rule-tbl em { font-style: normal; color: #7A6A92; }
+
+/* 手机按下去不要出现浏览器默认的蓝色高亮 / 蓝框（改用按钮自己的按下效果） */
+* { -webkit-tap-highlight-color: transparent; }
+button:focus:not(:focus-visible), a:focus:not(:focus-visible), [data-a]:focus:not(:focus-visible) { outline: none; }
+button:active, [data-a]:active { filter: brightness(.96); }

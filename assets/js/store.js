@@ -1398,9 +1398,11 @@
   const CARROTS = [['c_normal', '普通橙萝卜', 'Orange Carrot', '#F28C38'], ['c_jade', '白玉萝卜', 'White Jade', '#EFE8D6'], ['c_emerald', '翡翠萝卜', 'Emerald', '#3FAE6A'], ['c_sakura', '樱花萝卜', 'Sakura', '#F7A8C4'], ['c_star', '星空萝卜', 'Starry', '#5B7FE0'], ['c_amethyst', '紫晶萝卜', 'Amethyst', '#9B6BE0'], ['c_gold', '黄金萝卜', 'Golden', '#E8B530'], ['c_diamond', '钻石萝卜', 'Diamond', '#BFE3FF'], ['c_rainbow', '七彩萝卜', 'Rainbow', '#FF9EC3']].map(([id, zh, en, color]) => ({ id, name: { zh, en }, color }));
   const DWW_CHARS = [['red', '小红帽', 'Little Red', 'forest', 5, '#E0525A'], ['prince', '小王子', 'Little Prince', 'forest', 5, '#E8B530'], ['snow', '白雪公主', 'Snow White', 'forest', 5, '#5B7FE0'], ['jack', '杰克', 'Jack', 'forest', 5, '#3FAE6A'], ['cinder', '灰姑娘', 'Cinderella', 'dream', 10, '#8FC4F2'], ['rapunzel', '长发公主', 'Rapunzel', 'dream', 15, '#C79BE8'], ['mermaid', '美人鱼', 'Mermaid', 'dream', 25, '#4FC3C8'], ['fairy', '魔法仙子', 'Magic Fairy', 'dream', 45, '#FF9EC3']].map(([id, zh, en, series, mult, color]) => ({ id, name: { zh, en }, series, mult, color }));
   const SLOT_SYMS = [['cara', '克拉', 'Cara', 'assets/stickers/cara_happy.png'], ['carao', '克拉男孩', 'Carao', 'assets/stickers/carao_happy.webp'], ['ketu', '克兔', 'Ketu', 'assets/stickers/ketu_happy.webp']].map(([id, zh, en, img]) => ({ id, name: { zh, en }, img }));
-  const TREASURE_GIFTS = [['g_tr_flower', '花间精灵', 'Flower Sprite', 5200], ['g_tr_ocean', '海洋之心', 'Heart of the Ocean', 10000], ['g_tr_forest', '森林秘境', 'Secret Forest', 20000], ['g_tr_dream', '甜梦仙境', 'Sweet Dreamland', 30000], ['g_tr_star', '星辰女神', 'Star Goddess', 50000], ['g_tr_moon', '月夜王子', 'Moonlight Prince', 80000], ['g_tr_phoenix', '凤凰之梦', 'Phoenix Dream', 100000], ['g_tr_isle', '永恒之岛', 'Eternal Isle', 200000]];
+  // 夺宝乐园：6 款常驻专属礼物（沿用原礼物 ID，历史记录不断）；最后两款已下架（素材与记录保留）
+  const TREASURE_GIFTS = [['g_tr_flower', '樱花幻境', 'Sakura Wonderland', 5200, 'sakura.png'], ['g_tr_ocean', '深海王国', 'Deep Sea Kingdom', 10000, 'ocean.png'], ['g_tr_forest', '翡翠森林', 'Emerald Forest', 20000, 'forest.jpg'], ['g_tr_dream', '云上天国', 'Heaven Above the Clouds', 30000, 'cloud.png'], ['g_tr_star', '极光仙境', 'Aurora Wonderland', 50000, 'aurora.png'], ['g_tr_moon', '银河彼岸', 'Beyond the Galaxy', 80000, 'galaxy.png'], ['g_tr_phoenix', '日曜神域', 'Solar Sanctuary', 100000, null, 'off'], ['g_tr_isle', '永恒之岛', 'Eternal Isle', 200000, null, 'off']];
   const YYJ_SYNTH = [['g_yyj_s1', '星星糖果屋', 'Star Candy House', 5200], ['g_yyj_s2', '月光精灵', 'Moonlight Sprite', 10000], ['g_yyj_s3', '星愿信笺', 'Star Wish Letter', 13140], ['g_yyj_s4', '月兔花园', 'Moon Bunny Garden', 16600], ['g_yyj_s5', '星辰八音盒', 'Star Music Box', 18800], ['g_yyj_s6', '星月之约', 'Star & Moon Promise', 33440], ['g_yyj_s7', '银河恋曲', 'Galaxy Love Song', 52000], ['g_yyj_s8', '永恒星月', 'Eternal Star & Moon', 99990]]; // 名称暂定，价值已确认
   const trThreshold = v => Math.ceil(v * 1.05 / 100) * 100;
+  const trNeed = v => Math.ceil(v * 1.05 / 100); // 每轮所需克拉宝石（例：5,200 → 55 颗）
   function defaultGameConfig() {
     return { ver: 1, simStart: 1000000, broadcastMin: 5000,
       dww: { open: false, roundSec: 41, betSec: 30, lockSec: 5, chips: [100, 1000, 5000, 10000],
@@ -1430,7 +1432,7 @@
       carrot: { harvest: {}, chests: {} }, treasure: { gems: {}, gemLog: [], items: [], rounds: [], entries: [] } };
     const t0 = now(); const G = S.games;
     const addG = (id, zh, en, v, series) => { if (!S.gifts.some(g => g.id === id)) S.gifts.push({ id, name: { zh, en }, price: v, cat: 'game', art: 'asset:assets/games/' + series + '/' + id + '.webp', kind: 'static', listed: false, gameOnly: true, simOnly: true, series, createdAt: t0 }); };
-    TREASURE_GIFTS.forEach(([id, zh, en, v], i) => { addG(id, zh, en, v, 'treasure'); G.treasure.items.push({ id: 'TR' + (i + 1), giftId: id, value: v, startAt: t0 - DAY, endAt: t0 + 30 * DAY, status: 'on', createdAt: t0 }); });
+    TREASURE_GIFTS.forEach(([id, zh, en, v, img, st], i) => { addG(id, zh, en, v, 'treasure'); if (img) S.gifts.find(g => g.id === id).art = 'asset:assets/games/treasure/gifts/' + img; G.treasure.items.push({ id: 'TR' + (i + 1), giftId: id, value: v, startAt: t0 - DAY, endAt: null, status: st || 'on', createdAt: t0 }); });
     YYJ_SYNTH.forEach(([id, zh, en, v]) => addG(id, zh, en, v, 'yyj'));
     return G;
   }
@@ -1594,14 +1596,14 @@
   }
 
   /* ---------- 04 夺宝乐园 ---------- */
-  function buyGems(u, n, reqId) { return tx(() => once(reqId, () => { gameOpen('treasure', u); const G = ensureGames(); n = +n; if (!isInt(n) || n < 1 || n > 100000) fail('BAD_QTY'); const p = pay(u, -n * G.cfg.treasure.gemPrice, 'game_bet', { game: 'treasure', n }); G.treasure.gems[u] = (G.treasure.gems[u] || 0) + n; G.treasure.gemLog.push({ id: uid('GX'), uid: u, n, cost: n * G.cfg.treasure.gemPrice, before: p.before, after: p.after, at: now() }); return G.treasure.gems[u]; })); }
-  function trSweep() { const G = ensureGames(); const t = now(); let ch = false; G.treasure.items.forEach(it => { if (it.status === 'on' && t >= it.endAt) { it.status = 'expired'; ch = true; G.treasure.rounds.filter(r => r.itemId === it.id && r.status === 'open').forEach(r => { r.status = 'expired'; r.endedAt = t; }); } }); return ch; }
-  const trOnShelf = it => it.status === 'on' && now() >= it.startAt && now() < it.endAt;
-  function trRound(it, create) { const G = ensureGames(); let r = G.treasure.rounds.find(x => x.itemId === it.id && x.status === 'open'); if (!r && create !== false && trOnShelf(it)) { r = { id: uid('RD'), itemId: it.id, no: G.treasure.rounds.filter(x => x.itemId === it.id).length + 1, need: trThreshold(it.value) / G.cfg.treasure.gemPrice, filled: 0, status: 'open', openedAt: now() }; G.treasure.rounds.push(r); } return r; }
+  function buyGems(u, n, reqId) { return tx(() => once(reqId, () => { gameOpen('treasure', u); const G = ensureGames(); n = +n; if (!isInt(n) || n < 1 || n > 100000) fail('BAD_QTY'); const p = pay(u, -n * G.cfg.treasure.gemPrice, 'game_bet', { game: 'treasure', n }); G.treasure.gems[u] = (G.treasure.gems[u] || 0) + n; G.treasure.gemLog.push({ id: uid('GX'), uid: u, kind: 'buy', n, cost: n * G.cfg.treasure.gemPrice, before: p.before, after: p.after, gemsAfter: (G.treasure.gems[u] || 0), at: now() }); return G.treasure.gems[u]; })); }
+  function trSweep() { const G = ensureGames(); const t = now(); let ch = false; G.treasure.items.forEach(it => { if (it.status === 'on' && it.endAt != null && t >= it.endAt) { it.status = 'expired'; ch = true; G.treasure.rounds.filter(r => r.itemId === it.id && r.status === 'open').forEach(r => { r.status = 'expired'; r.endedAt = t; }); } }); return ch; }
+  const trOnShelf = it => it.status === 'on' && now() >= (it.startAt || 0) && (it.endAt == null || now() < it.endAt); // 常驻：没有结束时间
+  function trRound(it, create) { const G = ensureGames(); let r = G.treasure.rounds.find(x => x.itemId === it.id && x.status === 'open'); if (!r && create !== false && trOnShelf(it)) { r = { id: uid('RD'), itemId: it.id, no: G.treasure.rounds.filter(x => x.itemId === it.id).length + 1, need: trNeed(it.value), filled: 0, status: 'open', openedAt: now() }; G.treasure.rounds.push(r); } return r; }
   function joinTreasure(u, itemId, gems, reqId) {
     return tx(() => once(reqId, () => { gameOpen('treasure', u); const G = ensureGames(); trSweep(); const it = G.treasure.items.find(x => x.id === itemId); if (!it || !trOnShelf(it)) fail('TREASURE_CLOSED');
       gems = +gems; if (!isInt(gems) || gems < 1) fail('BAD_QTY'); if ((G.treasure.gems[u] || 0) < gems) fail('NO_GEMS');
-      const r = trRound(it); const put = Math.min(gems, r.need - r.filled); G.treasure.gems[u] -= put; r.filled += put; G.treasure.entries.push({ id: uid('TE'), roundId: r.id, itemId: it.id, uid: u, gems: put, at: now() });
+      const r = trRound(it); if (gems > r.need - r.filled) fail('TR_OVER', { left: r.need - r.filled }); const put = gems; G.treasure.gems[u] -= put; r.filled += put; G.treasure.entries.push({ id: uid('TE'), roundId: r.id, itemId: it.id, uid: u, gems: put, at: now() });
       let draw = null;
       if (r.filled >= r.need) { const by = {}; G.treasure.entries.filter(e => e.roundId === r.id).forEach(e => { by[e.uid] = (by[e.uid] || 0) + e.gems; });
         const win = pickW(by); const share = by[win] / r.need; const lucky = share <= G.cfg.treasure.luckyShare; Object.assign(r, { status: 'drawn', winner: win, winnerGems: by[win], share, lucky, drawnAt: now() });
@@ -1613,6 +1615,15 @@
         draw = { winner: win, lucky, giftId: g.id }; trRound(it); }
       return { put, filled: r.filled, need: r.need, draw }; }));
   }
+  function trRefundRound(r, why) { const G = ensureGames(); const by = {}; G.treasure.entries.filter(e => e.roundId === r.id).forEach(e => { by[e.uid] = (by[e.uid] || 0) + e.gems; });
+    Object.keys(by).forEach(u => { G.treasure.gems[u] = (G.treasure.gems[u] || 0) + by[u]; G.treasure.gemLog.push({ id: uid('GX'), uid: u, kind: 'refund', n: by[u], cost: 0, roundId: r.id, why, gemsAfter: G.treasure.gems[u], at: now() }); });
+    r.status = 'refunded'; r.refundedAt = now(); r.refundWhy = why; return Object.keys(by).length; }
+  function trRefundOpen(it, why) { ensureGames().treasure.rounds.filter(r => r.itemId === it.id && r.status === 'open').forEach(r => trRefundRound(r, why)); }
+  function migrateTreasureV2() { const G = ensureGames(); if (G.trV2) return false; G.trV2 = true;
+    TREASURE_GIFTS.forEach(([id, zh, en, v, img, st]) => { const g = S.gifts.find(x => x.id === id); if (g) { g.name = { zh, en }; if (img) g.art = 'asset:assets/games/treasure/gifts/' + img; }
+      const it = G.treasure.items.find(x => x.giftId === id); if (!it) return; it.endAt = null; it.value = v; if (st === 'off') { if (it.status !== 'off') trRefundOpen(it, 'off'); it.status = 'off'; } else it.status = 'on'; });
+    G.treasure.rounds.filter(r => r.status === 'expired').forEach(r => trRefundRound(r, 'expired')); // 旧版「到期取消」的轮次：宝石全部退还
+    return true; }
   function trCycle(t) { const i = Math.floor(((t == null ? now() : t) - GEPOCH) / (30 * DAY)); return { i, a: GEPOCH + i * 30 * DAY, b: GEPOCH + (i + 1) * 30 * DAY }; }
   function trBoard() { const G = ensureGames(); const { a, b } = trCycle(); const by = {}; G.treasure.rounds.filter(r => r.status === 'drawn' && r.drawnAt >= a && r.drawnAt < b).forEach(r => { const it = G.treasure.items.find(x => x.id === r.itemId); const o = by[r.winner] = by[r.winner] || { uid: r.winner, sum: 0, gifts: {} }; o.sum += it.value; o.gifts[it.giftId] = (o.gifts[it.giftId] || 0) + 1; }); return Object.values(by).sort((x, y) => y.sum - x.sum).slice(0, 20); }
 
@@ -1633,10 +1644,11 @@
   const GAME_STATUS = ['test', 'bug', 'maint']; // 未开放时显示的状态：测试 / Bug / 维修
   function setGameStatus(actor, game, status) { return gameAdmin(actor, G => { if (!G.cfg[game] || !GAME_STATUS.includes(status)) fail('BAD_OP'); const before = G.cfg[game].status || 'test'; G.cfg[game].status = status; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before, after: status, ver: G.cfg.ver, note: 'status', at: now() }); alog(actor, 'games', 'game_status', game, 'ok', { before, after: status }); return true; }); }
   function setGameOpen(actor, game, open, openAt) { return gameAdmin(actor, G => { G.cfg[game].openAt = open && openAt ? +openAt : null; G.cfg[game].open = !!open; G.cfgLog.unshift({ id: uid('GC'), admin: actor, game, before: String(!open), after: String(!!open), ver: G.cfg.ver, note: open ? 'open' : 'pause', at: now() }); alog(actor, 'games', open ? 'open_game' : 'pause_game', game, 'ok'); return true; }); }
-  function saveTreasureItem(actor, d) { return gameAdmin(actor, G => { const v = +d.value; if (!isInt(v) || v < 100) fail('NOT_INTEGER'); if (!(d.endAt > d.startAt)) fail('BAD_TIME'); let it = d.id && G.treasure.items.find(x => x.id === d.id); let g;
+  function saveTreasureItem(actor, d) { return gameAdmin(actor, G => { const v = +d.value; if (!isInt(v) || v < 100) fail('NOT_INTEGER'); let it = d.id && G.treasure.items.find(x => x.id === d.id); let g;
     if (!it) { const gid = 'g_tr_' + T0().toString(36); g = { id: gid, name: { zh: d.zh, en: d.en || d.zh }, price: v, cat: 'game', art: d.img ? 'img:' + d.img : 'asset:assets/games/treasure/' + gid + '.webp', kind: 'static', listed: false, gameOnly: true, simOnly: true, series: 'treasure', createdAt: now() }; S.gifts.push(g); it = { id: 'TR' + Date.now().toString(36), giftId: gid, createdAt: now() }; G.treasure.items.push(it); }
     else { g = S.gifts.find(x => x.id === it.giftId); if (d.zh) g.name = { zh: d.zh, en: d.en || d.zh }; if (d.img) g.art = 'img:' + d.img; g.price = v; }
-    Object.assign(it, { value: v, startAt: d.startAt, endAt: d.endAt, status: d.status || 'on' }); alog(actor, 'games', 'save_treasure', it.id, 'ok', { value: v, threshold: trThreshold(v) }); return it.id; }); }
+    const st = d.status === 'off' ? 'off' : 'on'; if (st === 'off' && it.status !== 'off') trRefundOpen(it, 'off'); // 下架：进行中的一轮退还宝石
+    Object.assign(it, { value: v, startAt: it.startAt || now(), endAt: null, status: st }); alog(actor, 'games', 'save_treasure', it.id, 'ok', { value: v, need: trNeed(v), status: st }); return it.id; }); } // 价值只影响之后的新轮次；进行中的一轮所需数量不变
   function setSim(actor, u, amount) { return gameAdmin(actor, G => { const d = amount - simBal(u); simPost(u, d, 'admin_set'); alog(actor, 'games', 'set_sim', u, 'ok', { after: amount }); return true; }); }
   function simulateGame(game, n) { // 用独立随机源跑 n 次，只返回统计，不写入任何数据
     const c = gameCfg()[game]; const out = {}; const add = k => { out[k] = (out[k] || 0) + 1; };
@@ -1692,7 +1704,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -1912,7 +1924,7 @@
     walletOp, takedownMoment, dismissReport, reviewRoomApp, createOfficialRoom, setRoomStatus, canAdminRoom, adminSetRoomAdmin, assignRoomToGuild, dissolveGuild, updateGuildProfile,
     saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
     heartOf, clearHeart, roomStep, setFanMedalName,
-    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
+    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
     gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwBets, dwwSettleRound, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
     CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,
