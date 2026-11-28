@@ -108,3 +108,12 @@ body { background: #F4F3E6; }
 .switch { display: inline-block; vertical-align: middle; }
 .switch + .tiny { margin-left: 6px; vertical-align: middle; }
 .g-open { display: flex; align-items: center; gap: 8px; } .g-open .input.sm { width: 190px; padding: 6px 8px; font-size: 12.5px; } .select.sm { padding: 6px 8px; font-size: 13px; min-width: 96px; }
+
+/* 礼物图（asset 图片）尺寸：后台没有载入前台样式，这里补上 */
+.gift-slot { display: inline-grid; place-items: center; flex: none; overflow: hidden; }
+.gift-slot img { width: 100%; height: 100%; object-fit: contain; }
+/* 礼物补发：礼物格子 */
+.gr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; max-height: 340px; overflow-y: auto; padding: 2px; }
+.gr-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: 12px; background: #FBF8EE; border: 1.5px solid #EFE3C4; font-size: 12px; text-align: center; cursor: pointer; min-width: 0; }
+.gr-cell.on { border-color: #2E5440; box-shadow: 0 0 0 2px rgba(46,84,64,.25); background: #EEF6EE; }
+.gr-cell b { font-size: 12px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; } .gr-cell span { color: #8A7A63; font-size: 11px; }
