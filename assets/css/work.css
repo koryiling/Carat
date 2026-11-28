@@ -154,3 +154,5 @@ body.wg-open { overflow: hidden; }
 .dt-bowl canvas { z-index: 3; opacity: .95; } .dt-bowl img { z-index: 2; }
 .dt-packcake { left: 12% !important; width: 76% !important; } .dt-pack.in .dt-packcake { top: 14%; } .dt-boxfront { clip-path: polygon(0 66%, 100% 66%, 100% 100%, 0 100%); }
 @media (max-width: 767px) { .bt, .dt { grid-template-rows: auto; align-content: start; } }
+@media (max-width: 360px) { .bt-cupzone { width: 118px; margin-bottom: 30%; } .bt-tools button { min-height: 40px; padding: 0 10px; font-size: 12.5px; } .bt-stage, .dt-stage { min-height: 360px; } .bt-cups img { width: 30px; } .bt-cups img.big { width: 38px; } .bt-sealer img { width: 52px; } }
+@media (max-width: 360px) { .bt-cups, .bt-machines { bottom: 40%; } .bt-cups { flex-direction: column; align-items: flex-start; gap: 2px; } }
