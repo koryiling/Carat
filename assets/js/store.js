@@ -1624,11 +1624,13 @@
       if (chests) G.carrot.chests[u] = (G.carrot.chests[u] || 0) + chests; const p1 = pay(u, total, 'game_reward', { game: 'carrot', n });
       return gameRecord({ uid: u, game: 'carrot', kind: 'dig', n, cost: c.prices[n], gifts: counts, chests, supers, golden: gold.on, rewardType: 'coin', reward: total, before: p0.before, after: p1.after, cfgVer: G.cfg.ver }); }));
   }
-  function openCarrotChest(u, reqId) {
-    return tx(() => once(reqId, () => { gameOpen('carrot', u); const G = ensureGames(); if (!(G.carrot.chests[u] > 0)) fail('NO_CHEST'); G.carrot.chests[u]--;
-      const w = {}; G.cfg.carrot.chest.forEach(([v, wt], i) => { w[i] = wt; }); const v = G.cfg.carrot.chest[+pickW(w)][0]; const p = pay(u, v, 'game_reward', { game: 'carrot', kind: 'chest' });
-      gameBroadcast(u, 'carrot', { zh: '克兔藏宝箱', en: 'Ketu Treasure Chest' }, v);
-      return gameRecord({ uid: u, game: 'carrot', kind: 'chest', cost: 0, rewardType: 'coin', reward: v, before: p.before, after: p.after }); }));
+  // n：一次开几个（不传 = 1，旧事件照旧）；奖励一次入账、记录汇总；全服横幅只按单个宝箱最大奖励判断一次
+  function openCarrotChest(u, reqId, n) {
+    return tx(() => once(reqId, () => { gameOpen('carrot', u); const G = ensureGames(); n = n == null ? 1 : +n; if (!isInt(n) || n < 1) fail('BAD_QTY'); if (!((G.carrot.chests[u] || 0) >= n)) fail('NO_CHEST'); G.carrot.chests[u] -= n;
+      const w = {}; G.cfg.carrot.chest.forEach(([v, wt], i) => { w[i] = wt; }); const vals = []; for (let i = 0; i < n; i++) vals.push(G.cfg.carrot.chest[+pickW(w)][0]);
+      const total = vals.reduce((a, v) => a + v, 0); const by = {}; vals.forEach(v => { by[v] = (by[v] || 0) + 1; }); const p = pay(u, total, 'game_reward', { game: 'carrot', kind: 'chest', n });
+      gameBroadcast(u, 'carrot', { zh: '克兔藏宝箱', en: 'Ketu Treasure Chest' }, Math.max(...vals));
+      return gameRecord({ uid: u, game: 'carrot', kind: 'chest', n, chestBy: by, cost: 0, rewardType: 'coin', reward: total, before: p.before, after: p.after }); }));
   }
 
   /* ---------- 04 夺宝乐园 ---------- */

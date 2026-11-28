@@ -240,7 +240,22 @@
       foot: `<button class="btn block" data-a="closeModal">${L('好的', 'OK')}</button>` });
   }
   // 宝箱：摇一摇 → 打开 → 币币
-  act.crtChest = () => { if (ui.game.busy) return; srv('openCarrotChest', [App.me, rid()], r => { ui.game.chestOpen = true; renderGame(); const v = r.reward || 0;
+  // 开宝箱：选数量 → 服务器开 → 结果汇总
+  App.chestPick = (after) => { const have = (C.ensureGames().carrot.chests || {})[App.me] || 0; if (!have) return toast(I.errMsg({ code: 'NO_CHEST' }), 'err');
+    const opts = [1, 10, have].filter((v, i, a) => v <= have && a.indexOf(v) === i);
+    const ov = modal({ id: 'chestM', cls: 'tr-modal', title: L('开启克兔藏宝箱', 'Open Ketu chests'), body: '<div class="center"><img src="' + CA + 'props/chest_closed.png" alt="" style="width:110px"><p class="small">' + L('你有 ', 'You have ') + '<b>' + num(have) + '</b>' + L(' 个藏宝箱', ' chests') + '</p></div><div class="chips" style="justify-content:center">' + opts.map(v => '<button class="chip" data-n="' + v + '">' + (v === have && v > 1 ? L('全部开启 ×' + v, 'Open all ×' + v) : L('开 ' + v + ' 个', 'Open ' + v)) + '</button>').join('') + '</div><div class="field mt12"><label>' + L('自定义数量', 'Custom amount') + '</label><input class="input" id="chN" inputmode="numeric" value="' + have + '"></div>', foot: '<button class="btn block" id="chGo">' + L('开启', 'Open') + '</button>' });
+    const inp = ov.querySelector('#chN'); ov.querySelectorAll('[data-n]').forEach(b => b.addEventListener('click', () => { inp.value = b.dataset.n; go(); }));
+    const go = () => { const v = inp.value.trim(); if (!/^[1-9]\d*$/.test(v) || +v > have) return toast(I.errMsg({ code: +v > have ? 'NO_CHEST' : 'BAD_QTY' }), 'err'); ov._close(); openChests(+v, after); };
+    ov.querySelector('#chGo').addEventListener('click', go); };
+  function openChests(n, after) { const CL = window.CaratCloud; if (ui.chestBusy) return; ui.chestBusy = true;
+    const done = r => { ui.chestBusy = false; if (!r || r.duplicate) return; const by = r.chestBy || { [r.reward]: 1 };
+      modal({ id: 'chestR', cls: 'tr-modal', title: L('🎁 开出 ' + (r.n || 1) + ' 个藏宝箱', '🎁 Opened ' + (r.n || 1) + ' chests'), body: '<div class="center"><img src="' + CA + 'props/chest_open.png" alt="" style="width:110px"></div><div class="ca-res-list">' + Object.keys(by).map(Number).sort((a, b) => b - a).map(v => '<div class="ca-res-row ' + (v >= 5000 ? 'rare' : '') + '"><span class="grow">' + icon('diamond') + num(v) + L(' 币币', ' coins') + '</span><b>×' + by[v] + '</b></div>').join('') + '</div><div class="ca-res-sum"><span>' + L('开启', 'Opened') + '<b>' + num(r.n || 1) + '</b></span><span>' + L('合计获得', 'Total') + '<b class="up">+' + num(r.reward) + '</b></span><span>' + L('余额', 'Balance') + '<b>' + num(r.after) + '</b></span></div>', foot: '<button class="btn block" data-a="closeModal">' + L('好的', 'OK') + '</button>' });
+      after && after(r); };
+    const fail2 = e => { ui.chestBusy = false; toast(I.errMsg(e), 'err'); };
+    if (CL && CL.live) return CL.remote('openCarrotChest', App.me, rid(), n).then(done).catch(fail2);
+    try { done(once(() => C.openCarrotChest(App.me, rid(), n))); } catch (e) { fail2(e); } }
+  act.crtChest = () => { if (ui.game && ui.game.busy) return; App.chestPick(() => { if (ui.game) { ui.game.chestOpen = true; renderGame(); setTimeout(() => { if (ui.game) { ui.game.chestOpen = false; renderGame(); } }, 1800); } }); };
+  act.crtChestOld = () => { if (ui.game.busy) return; srv('openCarrotChest', [App.me, rid()], r => { ui.game.chestOpen = true; renderGame(); const v = r.reward || 0;
     toast(L(`克兔藏宝箱：获得 ${num(v)} 币币`, `Chest: +${num(v)} coins`), 'ok'); setTimeout(() => { if (ui.game) { ui.game.chestOpen = false; renderGame(); } }, 1800); }); };
 
   /* ---------- 04 夺宝乐园 ---------- */
@@ -384,12 +399,13 @@
   /* 游戏背包（测试）：在「礼物与背包」中显示 */
   App.gameBagView = () => {
     const ch = (C.ensureGames().carrot.chests || {})[App.me] || 0;
-    const chestRow = ch ? `<h4 class="mt16 mb8">${L('可开启道具', 'Openable items')}</h4><div class="bag-list"><div class="bag-row"><img src="${CA}props/chest_closed.png" alt="" style="width:52px;height:52px;object-fit:contain"><div class="grow"><b>${L('克兔藏宝箱', 'Ketu Treasure Chest')}</b><div class="small muted">${L('数量', 'Qty')} ${num(ch)} · ${L('来自克兔挖萝卜丰收值', 'From Carrot Adventure harvest')}</div></div><div class="bag-acts"><button class="btn sm" data-a="bagChest">${L('开启1个', 'Open 1')}</button></div></div></div>` : '';
+    const chestRow = ch ? `<h4 class="mt16 mb8">${L('可开启道具', 'Openable items')}</h4><div class="bag-list"><div class="bag-row"><img src="${CA}props/chest_closed.png" alt="" style="width:52px;height:52px;object-fit:contain"><div class="grow"><b>${L('克兔藏宝箱', 'Ketu Treasure Chest')}</b><div class="small muted">${L('数量', 'Qty')} ${num(ch)} · ${L('来自克兔挖萝卜丰收值', 'From Carrot Adventure harvest')}</div></div><div class="bag-acts"><button class="btn sm" data-a="bagChest">${ch > 1 ? L('开启（可全部）', 'Open (all)') : L('开启', 'Open')}</button></div></div></div>` : '';
     const b = (C.ensureGames().bag[App.me] || {}); const ks = Object.keys(b).filter(k => b[k] > 0); if (!ks.length) return chestRow;
     const SRC = { yyj_star: ['星星奇遇', 'Stars'], yyj_moon: ['月亮奇遇', 'Moons'], yyj_synth: ['心愿合成', 'Synthesis'], treasure: ['夺宝乐园', 'Treasure'], gifted: ['他人赠送', 'Gifted'], self: ['自己赠送', 'Self'] };
     return chestRow + `<h4 class="mt16 mb8">${L('游戏奖品', 'Game prizes')} ${testTag()}</h4><div class="bag-list">${ks.map(k => { const [gid, src] = k.split('|'); const g = gift(gid); return `<div class="bag-row">${A.giftArt(g.art, 44)}<div class="grow"><b>${esc(T(g.name))}</b><div class="small muted">${L('数量', 'Qty')} ${b[k]} · ${icon('diamond')}${num(g.price)} · ${L(...(SRC[src] || [src, src]))}</div></div><div class="bag-acts"><button class="btn sm ghost" data-a="gBagSend" data-k="${k}">${L('赠送', 'Send')}</button></div></div>`; }).join('')}</div>`;
   };
-  act.bagChest = () => { const CL = window.CaratCloud; if (ui.chestBusy) return; const done = r => { if (!r || r.duplicate) return; App.toast(L(`克兔藏宝箱：获得 ${num(r.reward || 0)} 币币`, `Chest: +${num(r.reward || 0)} coins`), 'ok'); const bb = document.getElementById('bagBody'); if (bb && App.bagView) bb.innerHTML = App.bagView(ui.bagTab || 'all'); else App.render(); };
+  act.bagChest = () => App.chestPick(() => { const bb = document.getElementById('bagBody'); if (bb && App.bagView) bb.innerHTML = App.bagView(ui.bagTab || 'all'); else App.render(); });
+  act.bagChestOld = () => { const CL = window.CaratCloud; if (ui.chestBusy) return; const done = r => { if (!r || r.duplicate) return; App.toast(L(`克兔藏宝箱：获得 ${num(r.reward || 0)} 币币`, `Chest: +${num(r.reward || 0)} coins`), 'ok'); const bb = document.getElementById('bagBody'); if (bb && App.bagView) bb.innerHTML = App.bagView(ui.bagTab || 'all'); else App.render(); };
     if (CL && CL.live) { ui.chestBusy = true; CL.remote('openCarrotChest', App.me, rid()).then(done).catch(e => App.toast(I.errMsg(e), 'err')).finally(() => { ui.chestBusy = false; }); return; } done(once(() => C.openCarrotChest(App.me, rid()))); };
   act.gBagSend = el => {
     const k = el.dataset.k; const pool = [App.me, ...new Set(S().follows.filter(f => f.from === App.me).map(f => f.to))].filter(x => user(x)); let to = null;
