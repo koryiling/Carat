@@ -141,25 +141,34 @@
   const yInv = () => (C.ensureGames().yyj.inv[App.me] || { star: 0, moon: 0 });
   const yName = k => k === 'star' ? L('星星', 'Stars') : L('月亮', 'Moons');
   const yIcon = k => k === 'star' ? '⭐' : '🌙';
+  const YBG = { star: YA2('star/S12'), moon: YA2('moon/M12'), fusion: YA2('fusion/F06') };
+  function YA2(p) { return 'assets/games/yyj/gifts/' + p + '/background.webp'; }
   VIEW.yyj = () => {
-    const G = C.ensureGames(), c = G.cfg.yyj; if (!['star', 'moon', 'fusion'].includes(ui.game.tab)) ui.game.tab = 'star'; const t = ui.game.tab; const inv = yInv();
-    const head = '<div class="yy-top"><button class="yy-ic-btn" data-a="yyLucky" title="' + L('全服幸运记录', 'Lucky board') + '">' + icon('crown') + '</button>' +
-      '<div class="yy-logo"><b>' + L('星月奇遇', 'Star & Moon Adventure') + '</b><span>' + (I.lang === 'en' ? '星月奇遇' : 'Star & Moon Adventure') + '</span></div>' +
-      '<div class="yy-tr"><button class="yy-ic-btn" data-a="gRules" title="' + L('规则', 'Rules') + '">' + icon('info') + '</button><button class="yy-ic-btn" data-a="closeModal">' + icon('x') + '</button></div></div>' +
-      '<div class="yy-tabs">' + [['star', '⭐ 星星奇遇', '⭐ Star'], ['moon', '🌙 月亮奇遇', '🌙 Moon'], ['fusion', '💫 星月合成', '💫 Fusion']].map(([k, zh, en]) => '<button class="' + (t === k ? 'on' : '') + '" data-a="yyTab" data-k="' + k + '">' + L(zh, en) + '</button>').join('') + '</div>' +
-      '<div class="yy-stat"><span class="yy-pill">' + icon('diamond') + '<b>' + num(gBal('yyj')) + '</b>' + (gLive('yyj') ? '<button data-a="dwwTopup" title="' + L('充值', 'Top up') + '">+</button>' : testTag()) + '</span>' +
-      (t !== 'fusion' ? '<span class="yy-pill">' + yIcon(t) + '<b>' + num(inv[t]) + '</b><button class="yy-buy" data-a="yyBuyOpen">' + L('购买', 'Buy') + '</button></span>' : '<span class="yy-pill">⭐<b>' + num(inv.star) + '</b> 🌙<b>' + num(inv.moon) + '</b></span>') +
-      '<button class="yy-rec" data-a="yyRec" data-k="' + (t === 'fusion' ? 'fusion' : 'play') + '">' + icon('list') + ' ' + L('我的记录', 'My records') + '</button></div>';
-    return '<div class="yy t-' + t + '">' + head + (t === 'fusion' ? yFusion() : yPlay(t)) + '</div>';
+    const G = C.ensureGames(), c = G.cfg.yyj; if (!['star', 'moon', 'fusion'].includes(ui.game.tab)) ui.game.tab = 'star'; const t = ui.game.tab;
+    const head = '<div class="yy2-bg" style="background-image:url(\'' + YBG[t] + '\')"></div><div class="yy2-veil"></div>' +
+      '<div class="yy2-top"><span class="yy2-coin">' + icon('diamond') + '<b>' + num(gBal('yyj')) + '</b>' + (gLive('yyj') ? '<button data-a="dwwTopup" title="' + L('充值', 'Top up') + '">+</button>' : testTag()) + '</span>' +
+      '<div class="yy2-logo"><b>' + L('星月奇遇', 'Star & Moon') + '<i>☾</i></b><span>' + (I.lang === 'en' ? 'Adventure' : 'Star & Moon Adventure') + '</span></div>' +
+      '<div class="yy2-tr"><button class="yy2-rb" data-a="gRules" title="' + L('规则', 'Rules') + '">?</button><button class="yy2-rb" data-a="closeModal">' + icon('x') + '</button></div></div>' +
+      '<div class="yy2-tabs">' + [['star', '⭐', '星星奇遇', 'Star'], ['moon', '🌙', '月亮奇遇', 'Moon'], ['fusion', '💫', '星月合成', 'Fusion']].map(([k, e, zh, en]) => '<button class="' + (t === k ? 'on' : '') + '" data-a="yyTab" data-k="' + k + '"><i>' + e + '</i>' + L(zh, en) + '</button>').join('') + '</div>';
+    const icons = '<div class="yy2-icons"><button data-a="yyLucky"><span>🎁</span>' + L('幸运记录', 'Lucky') + '</button><button data-a="yyBag"><span>🎒</span>' + L('我的背包', 'Backpack') + '</button><button data-a="yyRec" data-k="' + (t === 'fusion' ? 'fusion' : 'play') + '"><span>📋</span>' + L('我的记录', 'Records') + '</button></div>';
+    return '<div class="yy yy2 t-' + t + '">' + head + (t === 'fusion' ? '<div class="yy2-fu">' + yFusion() + icons + '</div>' : yPlay(t, icons)) + '</div>';
   };
-  function yPlay(t) {
+  function yPlay(t, icons) {
     const G = C.ensureGames(), c = G.cfg.yyj, inv = yInv(); const pool = t === 'star' ? c.starPool : c.moonPool; const tot = pool.reduce((a, p) => a + p[1], 0);
-    const big = pool.filter(([id]) => gift(id).price >= 5000).map(([id]) => id); const jp = (c.jackpotPools || {})[t] || {}; const prog = ((G.yyj.progress || {})[t]) || 0;
-    return '<div class="yy-scene"><div class="yy-sky"></div>' + big.map((id, i) => '<div class="yy-show s' + i + '">' + yImg(id, 'yy-show-img') + '<span>' + esc(T(gift(id).name)) + ' · ' + num(gift(id).price) + '</span></div>').join('') + '</div>' +
-      (jp.hidden ? '' : '<div class="yy-jp"><span>' + L('全服累计', 'Server total') + ' <b>' + num(prog) + '</b></span><span>' + L('高级奖励', 'Top reward') + ' <b>' + (jp.enabled && jp.rewardId ? esc(T(gift(jp.rewardId).name)) : L('规则待定', 'TBA')) + '</b></span><span>' + L('剩余', 'Left') + ' <b>' + (jp.enabled ? num(jp.count) : '—') + '</b></span><span>' + L('下一轮', 'Next') + ' <b>' + (jp.enabled && jp.threshold ? num(jp.threshold - (prog % jp.threshold)) : '—') + '</b></span></div>') +
-      '<div class="yy-pool">' + pool.map(([id, w]) => '<span class="yy-pi ' + (gift(id).price >= 5000 ? 'big' : '') + '" title="' + esc(T(gift(id).name)) + ' · ' + (w / tot * 100).toFixed(3) + '%">' + yImg(id) + '<i>' + num(gift(id).price) + '</i></span>').join('') + '</div>' +
-      '<div class="yy-go">' + c.qtys.map(q => '<button class="yy-play" data-a="yyUse" data-n="' + q + '"><b>' + L('奇遇 ' + q + ' 次', 'Play ×' + q) + '</b><span>' + L('消耗 ', 'Uses ') + yIcon(t) + '×' + q + '</span></button>').join('') + '</div>';
+    const cnt = c.qtys.includes(ui.game.cnt) ? ui.game.cnt : c.qtys[0]; const price = t === 'star' ? c.starPrice : c.moonPrice; const big = pool.filter(([id]) => gift(id).price >= 5000).map(([id]) => id).reverse();
+    return '<div class="yy2-main"><div class="yy2-left">' +
+      '<div class="yy2-stage">' + big.map((id, i) => '<div class="yy2-hero h' + i + '">' + yImg(id, 'yy2-hero-img') + '<span>' + esc(T(gift(id).name)) + ' · ' + num(gift(id).price) + '</span></div>').join('') +
+        '<span class="yy2-have">' + yIcon(t) + ' ' + L('我的' + (t === 'star' ? '星星' : '月亮'), 'My ' + yName(t)) + ' <b>' + num(inv[t]) + '</b></span></div>' +
+      '<div class="yy2-ctrl"><div class="yy2-cnt-t">' + L('选择开启次数', 'How many') + '</div><div class="yy2-cnt">' + c.qtys.map(q => '<button class="' + (q === cnt ? 'on' : '') + '" data-a="yyCnt" data-n="' + q + '">' + L(q + ' 次', '×' + q) + '</button>').join('') + '</div>' +
+        '<div class="yy2-acts"><button class="yy2-buy" data-a="yyBuyN"><b>' + L('购买' + (t === 'star' ? '星星' : '月亮'), 'Buy ' + yName(t)) + ' ×' + cnt + '</b><span>' + icon('diamond') + num(price * cnt) + '</span></button>' +
+        '<button class="yy2-go" data-a="yyUse" data-n="' + cnt + '"><b>' + L('开启奇遇', 'Start') + '</b><span>' + L('消耗 ', 'uses ') + yIcon(t) + '×' + cnt + '</span></button></div></div></div>' +
+      '<div class="yy2-right"><div class="yy2-pool-t">' + L('奇遇礼物奖池（共 ' + pool.length + ' 款）', 'Prize pool (' + pool.length + ')') + '</div><div class="yy2-pool">' +
+        pool.map(([id, w]) => '<div class="yy2-pc ' + (gift(id).price >= 5000 ? 'big' : '') + '" title="' + esc(T(gift(id).name)) + ' · ' + (w / tot * 100).toFixed(3) + '%">' + yImg(id, 'yy2-pc-img') + '<b>' + esc(T(gift(id).name)) + '</b><i>' + icon('diamond') + num(gift(id).price) + '</i></div>').join('') + '</div>' + icons + '</div></div>';
   }
+  act.yyCnt = el => { ui.game.cnt = +el.dataset.n; renderGame(); };
+  act.yyBag = () => App.openBackpack && App.openBackpack('all');
+  act.yyBuyN = () => { const k = ui.game.tab; if (k === 'fusion') return; const c = C.gameCfg().yyj; const n = c.qtys.includes(ui.game.cnt) ? ui.game.cnt : c.qtys[0]; if (ui.game.buying) return; ui.game.buying = true; setTimeout(() => { if (ui.game) ui.game.buying = false; }, 800);
+    const r = once(() => C.yyjBuy(App.me, k, n, rid())); if (r && !r.duplicate) { toast(L('已购买 ', 'Bought ') + yIcon(k) + '×' + n, 'ok'); renderGame(); } };
   function yFusion() {
     const c = C.gameCfg().yyj.synth; const tg = ui.game.target; const mats = ui.game.mats || (ui.game.mats = {}); const list = C.yyjMaterials(App.me).sort((a, b) => b.price - a.price);
     const pr = tg ? C.yyjProb(tg, mats) : { value: 0, p: 0 }; const cnt = Object.values(mats).reduce((a, b) => a + b, 0);

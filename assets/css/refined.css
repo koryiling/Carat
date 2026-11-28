@@ -1197,3 +1197,77 @@ button:active, [data-a]:active { filter: brightness(.96); }
 @media (max-height: 500px) { .yy-reveal { min-height: 120px; } .yy-rev-img { max-height: 90px; } .yy-res { max-height: none; } .yy-ri .yy-ic { width: 36px; height: 36px; } }
 @media (max-width: 1023px) { .yy-mats { grid-template-columns: 1fr; } }
 @media (max-height: 500px) and (orientation: landscape) { .yy-fu { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); } .yy-tg-img { height: 34px; } .yy-tg b { font-size: 11px; } .yy-mats { max-height: 120px; } .yy-step button { width: 30px; height: 30px; } .yy-bar { padding: 4px 8px; } .yy-fuse { min-height: 36px; } }
+
+/* ===================== 星月奇遇 · 新版面（梦幻场景 + 左舞台 / 右奖池） ===================== */
+.g-yyj.game-modal { width: min(1080px, 100vw); max-width: 1080px; }
+.yy2 { position: relative; overflow: hidden; padding: 10px clamp(10px, 1.8vw, 20px) calc(12px + env(safe-area-inset-bottom)); gap: clamp(6px, 1vmin, 10px); border: 3px solid #EBCB8B; background: #FBEFFF; }
+.yy2-bg { position: absolute; inset: 0; background: center / cover no-repeat; transform: scale(1.04); }
+.yy2-veil { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(255,246,252,.55), rgba(250,236,255,.35) 45%, rgba(255,246,252,.7)); pointer-events: none; }
+.yy2 > *:not(.yy2-bg):not(.yy2-veil) { position: relative; z-index: 1; }
+.yy2-top { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; }
+.yy2-coin { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 4px 5px 4px 12px; border-radius: 22px; background: rgba(110,70,150,.72); color: #fff; font-weight: 900; font-size: clamp(13px, 2vmin, 16px); box-shadow: inset 0 0 0 1.5px rgba(255,230,170,.7); max-width: 100%; }
+.yy2-coin svg { width: 16px; height: 16px; color: #E3CCFF; } .yy2-coin button { width: 30px; height: 30px; border-radius: 50%; background: #fff; color: #7A4FB8; font-weight: 900; font-size: 18px; line-height: 1; }
+.yy2-logo { text-align: center; line-height: 1; } .yy2-logo b { position: relative; display: inline-block; font-size: clamp(26px, 5vmin, 46px); font-weight: 900; letter-spacing: 3px; color: #fff; -webkit-text-stroke: 1.5px #B07BDF; text-shadow: 0 3px 0 #9B63D3, 0 6px 14px rgba(140,80,200,.45); }
+.yy2-logo b i { font-style: normal; position: absolute; right: -0.55em; top: -0.15em; font-size: .6em; color: #FFD66B; -webkit-text-stroke: 0; text-shadow: 0 0 10px rgba(255,214,107,.9); }
+.yy2-logo span { display: block; margin-top: 4px; font-size: 11px; font-weight: 800; letter-spacing: 1px; color: #8D63C4; }
+.yy2-tr { justify-self: end; display: flex; gap: 8px; }
+.yy2-rb { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 20px; color: #8D63C4; background: radial-gradient(circle at 35% 30%, #fff, #F3E6FF); border: 2.5px solid #EBCB8B; box-shadow: 0 3px 8px rgba(140,90,190,.25); } .yy2-rb svg { width: 18px; height: 18px; }
+.yy2-tabs { display: flex; justify-content: center; gap: clamp(6px, 1.4vw, 14px); }
+.yy2-tabs button { flex: 0 1 220px; min-height: 46px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; border-radius: 24px; font-weight: 900; font-size: clamp(13px, 2.2vmin, 17px); color: #7A54AE; background: rgba(255,255,255,.82); border: 2px solid #EADBF7; box-shadow: 0 3px 8px rgba(140,90,190,.15); }
+.yy2-tabs button i { font-style: normal; } .yy2-tabs button.on { color: #9B3D78; background: linear-gradient(180deg, #FFE6F1, #FFC7DE); border-color: #EBCB8B; box-shadow: 0 0 0 3px rgba(255,214,107,.35), 0 4px 10px rgba(220,120,170,.3); }
+.yy2-main { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(10px, 1.6vw, 18px); align-items: stretch; }
+.yy2-left { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.yy2-stage { position: relative; flex: 1; min-height: clamp(140px, calc(98dvh - 470px), 380px); display: flex; align-items: flex-end; justify-content: center; gap: 2%; padding-bottom: 6px; }
+.yy2-hero { height: 100%; max-height: 360px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; animation: yyFloat 3s ease-in-out infinite alternate; } .yy2-hero.h1 { animation-delay: -1.5s; }
+.yy2-hero-img { height: calc(100% - 28px); max-width: 100%; object-fit: contain; filter: drop-shadow(0 10px 18px rgba(120,70,170,.35)); }
+.yy2-hero span { margin-top: 2px; padding: 3px 12px; border-radius: 14px; background: rgba(255,255,255,.88); font-size: 12px; font-weight: 900; color: #7A54AE; white-space: nowrap; box-shadow: 0 2px 6px rgba(140,90,190,.2); }
+.yy2-have { position: absolute; left: 6px; top: 6px; padding: 5px 12px; border-radius: 16px; background: rgba(255,255,255,.9); font-size: 12.5px; font-weight: 800; color: #6A4E94; box-shadow: 0 2px 6px rgba(140,90,190,.2); } .yy2-have b { font-size: 15px; color: #9B3D78; }
+.yy2-ctrl { padding: 8px 10px 10px; border-radius: 22px; background: rgba(255,255,255,.78); border: 2px solid #F0DDF8; box-shadow: 0 4px 14px rgba(140,90,190,.15); backdrop-filter: blur(4px); }
+.yy2-cnt-t { width: max-content; margin: -18px auto 6px; padding: 3px 16px; border-radius: 14px; background: linear-gradient(180deg, #fff, #F6EAFF); border: 1.5px solid #EBCB8B; font-size: 12.5px; font-weight: 900; color: #7A54AE; }
+.yy2-cnt { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.yy2-cnt button { min-height: 44px; border-radius: 22px; font-weight: 900; font-size: 16px; color: #8D63C4; background: linear-gradient(180deg, #fff, #F7EEFF); border: 2px solid #E6D3F6; }
+.yy2-cnt button.on { color: #8A5A10; background: linear-gradient(180deg, #FFF3C4, #FFD978); border-color: #E6B64C; box-shadow: 0 3px 0 #D6A13A; }
+.yy2-acts { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.25fr); gap: 10px; margin-top: 10px; }
+.yy2-buy, .yy2-go { min-height: 60px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 30px; font-weight: 900; }
+.yy2-buy { color: #7A4A12; background: linear-gradient(180deg, #FFF6D6, #FFD36E); border: 2.5px solid #F2CE7D; box-shadow: 0 4px 0 #D9A440, 0 6px 14px rgba(220,160,60,.3); } .yy2-buy b { font-size: 15px; } .yy2-buy span { display: inline-flex; align-items: center; gap: 3px; font-size: 14px; } .yy2-buy svg { width: 14px; height: 14px; color: #9C6BE0; }
+.yy2-go { color: #fff; background: linear-gradient(180deg, #C9A2F7, #9A66E0); border: 2.5px solid #EBCB8B; box-shadow: 0 4px 0 #7C4CC2, 0 6px 16px rgba(130,80,200,.35); text-shadow: 0 1px 2px rgba(80,40,130,.4); } .yy2-go b { font-size: clamp(18px, 2.8vmin, 24px); letter-spacing: 2px; } .yy2-go span { font-size: 12px; opacity: .95; }
+.yy2-buy:active, .yy2-go:active { transform: translateY(2px); }
+.yy2-right { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px; border-radius: 24px; background: rgba(255,255,255,.72); border: 2px solid #EBCB8B; box-shadow: 0 6px 18px rgba(140,90,190,.18); backdrop-filter: blur(4px); }
+.yy2-pool-t { align-self: center; padding: 4px 18px; border-radius: 16px; color: #fff; font-weight: 900; font-size: 14px; background: linear-gradient(180deg, #B98CF0, #8E6BD8); box-shadow: inset 0 0 0 1.5px rgba(255,230,170,.8); }
+.yy2-pool { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.yy2-pc { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px 5px; border-radius: 14px; background: linear-gradient(180deg, #FFFFFF, #F6EEFF); border: 1.5px solid #EADCF7; min-width: 0; }
+.yy2-pc.big { background: linear-gradient(180deg, #FFF8DC, #FFE9F4); border-color: #EBCB8B; box-shadow: 0 0 10px rgba(255,214,107,.45); }
+.yy2-pc-img { width: 100%; height: clamp(34px, calc((98dvh - 420px) / 8), 70px); object-fit: contain; }
+.yy2-pc b { max-width: 100%; font-size: 11.5px; color: #5B3F86; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .yy2-pc i { display: inline-flex; align-items: center; gap: 2px; font-style: normal; font-size: 11px; font-weight: 800; color: #9C6BE0; } .yy2-pc i svg { width: 10px; height: 10px; }
+.yy2-icons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: auto; }
+.yy2-icons button { display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 44px; font-size: 12px; font-weight: 900; color: #7A54AE; }
+.yy2-icons button span { width: 46px; height: 46px; display: grid; place-items: center; font-size: 22px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #F5E8FF); border: 2px solid #EBCB8B; box-shadow: 0 3px 8px rgba(140,90,190,.22); }
+.yy2-fu { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 24px; background: rgba(255,255,255,.78); border: 2px solid #EBCB8B; }
+.yy2-fu .yy2-icons { margin-top: 0; }
+/* 平板直向 / 窄一点的屏幕：奖池格子变小 */
+@media (max-width: 1023px) { .yy2-pc b { font-size: 10.5px; } }
+/* 手机：由上往下排，一屏看完 */
+@media (max-width: 767px) {
+  .yy2 { border-width: 0; padding-top: calc(8px + env(safe-area-inset-top)); gap: 6px; }
+  .yy2-top { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); } .yy2-logo b { font-size: 26px; letter-spacing: 1px; } .yy2-logo span { display: none; } .yy2-rb { width: 38px; height: 38px; font-size: 17px; } .yy2-coin { font-size: 12.5px; padding-left: 8px; } .yy2-coin button { width: 26px; height: 26px; }
+  .yy2-tabs button { min-height: 40px; font-size: 13px; padding: 0 4px; }
+  .yy2-main { grid-template-columns: 1fr; gap: 6px; }
+  .yy2-left { display: contents; } .yy2-stage { order: 1; min-height: 0; height: clamp(96px, calc(100dvh - 640px), 220px); } .yy2-right { order: 2; padding: 8px; } .yy2-ctrl { order: 3; }
+  .yy2-pc { padding: 4px 2px; } .yy2-pc-img { height: clamp(26px, 4.2dvh, 46px); } .yy2-pc b { display: none; }
+  .yy2-icons { order: 4; } .yy2-icons button span { width: 38px; height: 38px; font-size: 18px; } .yy2-icons button { font-size: 11px; }
+  .yy2-buy, .yy2-go { min-height: 52px; } .yy2-cnt button { min-height: 40px; }
+}
+/* 很矮的屏幕（手机横屏）：舞台缩小、奖池只显示图 */
+@media (max-height: 500px) and (orientation: landscape) {
+  .yy2-logo span { display: none; } .yy2-logo b { font-size: 22px; } .yy2-rb { width: 36px; height: 36px; } .yy2-tabs button { min-height: 34px; }
+  .yy2-stage { min-height: 70px; } .yy2-hero span { display: none; } .yy2-pc b { display: none; } .yy2-pc-img { height: 26px; } .yy2-icons button span { width: 32px; height: 32px; font-size: 15px; }
+  .yy2-buy, .yy2-go { min-height: 42px; } .yy2-cnt button { min-height: 34px; } .yy2-cnt-t { display: none; }
+}
+
+/* 星月奇遇 · 矮屏幕：舞台固定高度、奖池图示缩小（不让按钮被挤出屏幕） */
+@media (max-width: 767px) and (max-height: 700px) { .yy2-stage { height: 72px; flex: none; } .yy2-hero span { display: none; } .yy2-hero-img { height: 100%; } .yy2-pc-img { height: 22px; } .yy2-pc i { font-size: 10px; } .yy2-icons button span { width: 32px; height: 32px; font-size: 15px; } .yy2-icons button { font-size: 10.5px; min-height: 40px; } .yy2-cnt-t { display: none; } .yy2-ctrl { padding-top: 6px; } .yy2-cnt button { min-height: 36px; } .yy2-buy, .yy2-go { min-height: 46px; } .yy2-acts { margin-top: 6px; } .yy2-tabs button { min-height: 36px; } .yy2-top .yy2-logo b { font-size: 22px; } }
+@media (max-height: 500px) and (orientation: landscape) { .yy2-stage { height: 84px; min-height: 0; flex: none; } .yy2-hero { max-height: 84px; } .yy2-hero-img { height: 100%; } .yy2-main { align-items: start; } .yy2-right { padding: 6px; gap: 4px; } .yy2-pool-t { font-size: 12px; padding: 2px 12px; } .yy2-pool { gap: 4px; } .yy2-pc { padding: 3px 2px; } .yy2-pc i { font-size: 9.5px; } .yy2-icons { gap: 4px; } .yy2-icons button { min-height: 36px; font-size: 10px; } .yy2-ctrl { padding: 6px 8px; } .yy2-acts { margin-top: 6px; } .yy2 { gap: 4px; padding-top: 6px; } }
+
+@media (max-width: 767px) { .yy2-fu { padding: 8px; gap: 6px; } .yy2-fu .yy-tg-img { height: clamp(34px, 5.5dvh, 60px); } .yy2-fu .yy-tg b { font-size: 11px; } .yy2-fu .yy-mats { max-height: clamp(110px, calc(100dvh - 590px), 300px); } .yy2-fu .yy-sub { margin-bottom: 4px; } }
+
+@media (max-width: 767px) and (max-height: 700px) { .yy2-fu .yy-targets { display: flex; overflow-x: auto; gap: 6px; padding-bottom: 2px; } .yy2-fu .yy-tg { flex: 0 0 78px; } .yy2-fu .yy-tg-img { height: 34px; } .yy2-fu .yy-mats { max-height: 104px; } .yy2-fu .yy-bar { padding: 5px 8px; gap: 2px 8px; } .yy2-fu .yy-fuse { min-height: 40px; } }
