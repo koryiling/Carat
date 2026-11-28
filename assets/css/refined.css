@@ -1515,3 +1515,12 @@ button:active, [data-a]:active { filter: brightness(.96); }
 .x-month { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } .x-month > label { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; font-weight: 800; color: #3E5B47; } .x-month > label .input { width: auto; }
 @media (min-width: 768px) { .x-month { grid-template-columns: auto repeat(3, minmax(0, 1fr)); } .x-month > label { grid-column: auto; } }
 @media (min-width: 1024px) { .dc-acts, .dc-links { grid-column: 1 / -1; } .dc-links { grid-template-columns: repeat(4, minmax(0, 1fr)); } .dc-acts { grid-template-columns: 1fr 1fr; } }
+.ava-wrap .deco-frame { max-width: none; max-height: none; } /* 每个框按量图数据对准头像（inline 尺寸），不能被全站 img max-width 压小 */
+/* 夺宝乐园 · 电脑上又宽又矮（例如 125% 缩放）：窗口放宽、卡片改成左图右资料，图完整显示不裁切 */
+@media (min-width: 1100px) and (max-height: 880px) {
+  .g-treasure.game-modal { width: min(1240px, 94vw); max-width: 1240px; }
+  .tr2-card { display: grid; grid-template-columns: minmax(0, 54%) minmax(0, 1fr); grid-template-rows: repeat(5, auto); column-gap: 10px; row-gap: 4px; align-content: center; align-items: center; justify-items: center; }
+  .tr2-art { grid-row: 1 / span 5; grid-column: 1; width: 100%; aspect-ratio: auto; height: clamp(110px, calc(50dvh - 170px), 280px); }
+  .tr2-card > :not(.tr2-art) { grid-column: 2; } .tr2-card .tr2-img { object-fit: contain; } .tr2-card.t-green .tr2-img { object-fit: cover; }
+  .tr2-prog, .tr2-join { width: 100%; }
+}
