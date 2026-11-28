@@ -385,7 +385,8 @@ console.log('\n[五大游戏：测试币币环境]');
   ok('合成成功：材料消耗、目标进入背包（来源=合成）', sy.success === true && (C.S.games.bag[u]['g_yyj_s1|yyj_synth'] || 0) === 1);
   ok('合成产物默认不能再次合成（待确认）', !C.yyjMaterials(u).some(m => m.source === 'yyj_synth'));
   ok('游戏奖品不能走正式送礼（避免进入真实经济）', throws(() => C.sendGift(u, v, 'g_yyj_s1', 1, null, 'g5gs1', true), 'SIM_GIFT') === true);
-  C.gameBagSend(u, v, 'g_yyj_s1|yyj_synth', 1, 'g5gb1'); ok('游戏奖品测试赠送：仅转移物品（来源=他人赠送）', C.S.games.bag[v]['g_yyj_s1|gifted'] === 1);
+  const vc0 = C.S.users[v].coins; C.gameBagSend(u, v, 'g_yyj_s1|yyj_synth', 1, 'g5gb1'); const gr = C.S.ledger.filter(e => e.userId === v && e.cat === 'gift_recv').slice(-1)[0];
+  ok('游戏奖品送出与背包礼物相同：对方拿 70% 币币、计入魅力（收礼记录）', C.S.users[v].coins === vc0 + 3640 && gr && gr.meta.giftId === 'g_yyj_s1' && gr.meta.value === 5200 && !(C.S.games.bag[v] || {})['g_yyj_s1|gifted']);
   // 夺宝乐园
   C.walletOp(SUPER, v, 'coin', 'add', 10000, '游戏测试', 'g5top1'); C.buyGems(u, 100, 'g5gm1'); C.buyGems(v, 3, 'g5gm2'); ok('100 币币 = 1 颗克拉宝石', C.S.games.treasure.gems[u] === 100);
   const it = C.S.games.treasure.items[0]; C.joinTreasure(v, it.id, 2, 'g5tj1'); ok('夺宝每轮所需 = 向上取整(价值×105%÷100)：5,200 → 55 颗；6 款常驻、不限时', C.trNeed(5200) === 55 && C.trNeed(80000) === 840 && C.S.games.treasure.items.filter(x => x.status === 'on').length === 6 && C.S.games.treasure.items.every(x => x.endAt == null));

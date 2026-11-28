@@ -1566,9 +1566,12 @@
       if (ok) { bagAdd(u, targetId, 'yyj_synth', 1); gameBroadcast(u, 'yyj', t.name, t.price); }
       return gameRecord({ uid: u, game: 'yyj', kind: 'synth', target: targetId, used: Object.assign({}, mats), matValue: value, prob: p, success: ok, rewardType: ok ? 'gift' : 'none', reward: ok ? t.price : 0, gifts: ok ? { [targetId]: 1 } : {}, cost: 0 }); }));
   }
-  function gameBagSend(u, to, key, n, reqId) { // 测试阶段：游戏奖品赠送仅转移物品，不产生币币入账、不计魅力（待确认）
-    return tx(() => once(reqId, () => { n = +n; if (!isInt(n) || n < 1) fail('BAD_QTY'); if (!S.users[to]) fail('NOT_FOUND'); bagTake(u, key, n); const gid = key.split('|')[0]; bagAdd(to, gid, to === u ? 'self' : 'gifted', n);
-      gameRecord({ uid: u, game: 'bag', kind: 'send', to, gifts: { [gid]: n }, rewardType: 'none', reward: 0, cost: 0 }); return true; }));
+  function gameBagSend(u, to, key, n, reqId) { // 2026-11-28 已确认：游戏奖品送出与背包礼物相同 —— 收礼方获得礼物价值 70% 币币（平台承担）并增加魅力
+    return tx(() => once(reqId, () => { n = +n; if (!isInt(n) || n < 1) fail('BAD_QTY'); const toU = S.users[to]; if (!toU) fail('NOT_FOUND'); if (to !== u && (S.blacklist[to] || []).includes(u)) fail('BLOCKED', [to]);
+      const gid = key.split('|')[0]; const g = S.gifts.find(x => x.id === gid); if (!g) fail('NOT_FOUND'); bagTake(u, key, n);
+      const value = g.price * n; const { recv } = splitGift(value); const txId = uid('TX');
+      postEntry(toU, 'coin', recv, 'gift_recv', { from: u, giftId: gid, qty: n, value, backpack: true, gameBag: true, self: to === u }, txId); collect(to, gid);
+      gameRecord({ uid: u, game: 'bag', kind: 'send', to, gifts: { [gid]: n }, rewardType: 'none', reward: 0, cost: 0, value, recv }); return { txId, value, recv }; }));
   }
 
   /* ---------- 03 克兔挖萝卜 ---------- */
