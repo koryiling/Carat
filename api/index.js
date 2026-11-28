@@ -132,6 +132,17 @@ async function reconcileTreasure() {
   const list = []; Object.keys(wins).forEach(k => { const [uid, gid] = k.split('|'); const held = C.gameBagCount(uid, gid); const miss = wins[k] - held - (sent[k] || 0); if (miss > 0) list.push({ uid, giftId: gid, n: miss }); });
   console.log('[treasure] reconcile', JSON.stringify(list)); return commit('trCompensate', [list, 'trComp2'], Date.now());
 }
+// 2026-11-28 指示：yueyue 赢过的所有夺宝礼物，背包里都要有（中奖次数 − 背包剩余 = 补发数量；之前送出去的也补回）—— 只做一次
+let yueChecked = false;
+async function reconcileYue() {
+  const G = C.S.games; if (yueChecked || !G || !G.treasure || G.trCompYue) return; yueChecked = true;
+  const cands = Object.values(C.S.users).filter(u => ['yueyue', 'yeuyue'].includes(String(u.username || '').toLowerCase()) || ['yueyue', 'yeuyue'].includes(String(u.nickname || '').toLowerCase()));
+  if (cands.length !== 1) { console.warn('[yueyue] match count', cands.length); yueChecked = false; return; } const uid = cands[0].id; const wins = {};
+  G.treasure.rounds.filter(r => r.status === 'drawn' && r.winner === uid).forEach(r => { const it = G.treasure.items.find(i => i.id === r.itemId); if (it) wins[it.giftId] = (wins[it.giftId] || 0) + 1; });
+  if (!Object.keys(wins).length) { yueChecked = false; return; }
+  const list = Object.keys(wins).map(gid => ({ uid, giftId: gid, n: wins[gid] - C.gameBagCount(uid, gid) })).filter(x => x.n > 0);
+  console.log('[yueyue] wins', JSON.stringify(wins), 'grant', JSON.stringify(list)); return commit('trCompensate', [list, 'trCompYue'], Date.now());
+}
 async function saveSnap(runner) { flushNow(); await compactState(); await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
 async function catchUp(runner) { // 套用快照之后的新事件
   for (;;) {
@@ -327,7 +338,7 @@ module.exports = async (req, res) => {
       const g = {}; if (S.games) for (const k of Object.keys(S.games)) g[k] = [sz(S.games[k]), Array.isArray(S.games[k]) ? S.games[k].length : (S.games[k] && typeof S.games[k] === 'object' ? Object.keys(S.games[k]).length : 0)];
       const cats = {}; (S.ledger || []).forEach(e => { cats[e.cat] = (cats[e.cat] || 0) + 1; });
       const rm = {}; Object.keys(S.roomMsgs || {}).forEach(k => { rm[k] = S.roomMsgs[k].length; });
-      const tr = S.games && S.games.treasure; const trInfo = tr ? { drawn: tr.rounds.filter(r => r.status === 'drawn').length, compDone: !!S.games.trComp2, comp: (tr.comp || []).map(x => ({ giftId: x.giftId, n: x.n })) } : null;
+      const tr = S.games && S.games.treasure; const trInfo = tr ? { drawn: tr.rounds.filter(r => r.status === 'drawn').length, compDone: !!S.games.trComp2, yueDone: !!S.games.trCompYue, comp: (tr.comp || []).map(x => ({ giftId: x.giftId, n: x.n })) } : null;
       return send(res, 200, { ok: true, top: out, games: g, ledgerCats: cats, roomMsgs: rm, treasure: trInfo });
     }
     if (op === 'ping') { await readState(); return send(res, 200, { ok: true, m: maintAt(), b: BUILD, t: Date.now(), v: curV, users: Object.keys(C.S.users).length, bytes: cur ? cur.length : 0, wipedNow: wiped }); }
@@ -386,7 +397,7 @@ module.exports = async (req, res) => {
       return send(res, 200, { ok: true, evs, seq: last, more: last < curV, dg: last === curV ? C.digest() : null, b: BUILD, t: Date.now(), m: maintAt() });
     }
     if (op === 'state') {
-      await readState(); await reconcileTreasure().catch(e => { trChecked = false; console.warn('[treasure reconcile]', e.message); }); await tickGames(); await sweepOffline().catch(e => console.warn('[sweep]', e.message));
+      await readState(); await reconcileTreasure().catch(e => { trChecked = false; console.warn('[treasure reconcile]', e.message); }); await reconcileYue().catch(e => { yueChecked = false; console.warn('[yueyue]', e.message); }); await tickGames(); await sweepOffline().catch(e => console.warn('[sweep]', e.message));
       const v = +url.searchParams.get('v');
       if (v === curV) return send(res, 200, { v: curV, m: maintAt(), b: BUILD, t: Date.now(), same: true, me });
       const body = stateResp(me);
