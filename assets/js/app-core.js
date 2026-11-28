@@ -751,7 +751,15 @@
     return { list, seat };
   }
   function qtyValid(G0) { return G0.qtyIn === '' ? G0.qty : (/^[1-9]\d{0,3}$/.test(G0.qtyIn) ? +G0.qtyIn : null); }
+  // 送礼面板重画时：保留分类那排 / 礼物格子 / 面板本身的滑动位置（不会跳回第一页）；选中的分类自动滑到看得见的地方
   function renderGift() {
+    const box = document.getElementById('giftBody'); if (!box) return; const SEL = '.chips, .gift-grid';
+    const keep = [...box.querySelectorAll(SEL)].map(el => [el.scrollLeft, el.scrollTop]); const bt = box.scrollTop; const mb = box.closest('.modal-b'); const mt = mb ? mb.scrollTop : 0; const prevCat = box.dataset.cat;
+    renderGift0();
+    box.querySelectorAll(SEL).forEach((el, i) => { if (keep[i]) { el.scrollLeft = keep[i][0]; el.scrollTop = prevCat === ui.gift.cat || !el.classList.contains('gift-grid') ? keep[i][1] : 0; } }); box.scrollTop = bt; if (mb) mb.scrollTop = mt; box.dataset.cat = ui.gift.cat;
+    const on = box.querySelector('[data-a="giftCat"].on'); if (on && on.parentElement) { const p = on.parentElement; const l = on.offsetLeft, r = l + on.offsetWidth; if (l < p.scrollLeft || r > p.scrollLeft + p.clientWidth) p.scrollLeft = Math.max(0, l - 12); }
+  }
+  function renderGift0() {
     const box = document.getElementById('giftBody'); if (!box) return; const G0 = ui.gift; const u = meU();
     const { list, seat } = giftTargets(); const bag = bagAll();
     const gifts = G0.cat === 'bag' ? S().gifts.filter(g => bag[g.id] > 0) : giftsOf(G0.cat);

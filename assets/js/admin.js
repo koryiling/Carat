@@ -128,6 +128,11 @@
       guilds: (sup() ? s.guildApps.filter(r => r.status === 'pending').length : 0) + (g ? s.guildJoinApps.filter(a => a.guildId === g.id && a.status === 'pending').length + s.guildExits.filter(x => x.guildId === g.id && x.status === 'pending').length : 0),
       users: can('user.pwreset') ? s.pwRequests.filter(r => r.status === 'pending').length : 0 };
   }
+  const INNER_SCROLL = '#a-main .gr-grid, #a-main .tbl-wrap, #a-main .a-scroll, #a-main textarea, #a-main .filters, #a-main .tabs';
+  // 正在操作输入框 / 日期时间 / 下拉选单时，先不自动重画（不然日期选择器会被关掉、打的字会跳）；离开后再补画
+  let pendingRender = false;
+  const busyUI = () => { const a = document.activeElement; return !!(a && a.closest && a.closest('#a-main') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && !['checkbox', 'radio', 'button', 'submit', 'file'].includes(a.type)); };
+  document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender && me && !busyUI()) { pendingRender = false; render(); } }, 400));
   function render() {
     if (!me) return loginView();
     if (!sessionOk()) { me = null; sessionStorage.removeItem(AK); return loginView(L('你的管理员权限已被暂停或撤销，已自动退出。普通玩家账号不受影响。', 'Your admin access was suspended or revoked; you have been signed out. Your player account is unaffected.')); }
@@ -136,6 +141,7 @@
     const keep = {}; document.querySelectorAll('#a-main input[id], #a-main textarea[id], #a-main select[id]').forEach(el => { if (el.type !== 'checkbox' && el.type !== 'file') keep[el.id] = el.value; });
     const ae = document.activeElement && document.activeElement.id;
     const sy = window.scrollY;
+    const inner = [...document.querySelectorAll(INNER_SCROLL)].map(el => [el.scrollTop, el.scrollLeft]); // 内部可滑动区域的位置（重画后恢复，不会弹回去）
     const off = S().meta.timeOffset;
     document.getElementById('admin').innerHTML = `<div class="a-shell">
       <aside class="a-side"><div class="a-logo">${A.logoDiamond(30)}<div><b>Carat</b><span>${L('管理后台', 'Admin Console')}</span></div></div>
@@ -154,6 +160,7 @@
     Object.keys(keep).forEach(k => { const el = document.getElementById(k); if (el) el.value = keep[k]; });
     if (ae) { const el = document.getElementById(ae); if (el) { el.focus(); if (el.setSelectionRange && /^(text|search|)$/.test(el.type || '')) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* ignore */ } } }
     window.scrollTo(0, sy);
+    document.querySelectorAll(INNER_SCROLL).forEach((el, i) => { if (inner[i]) { el.scrollTop = inner[i][0]; el.scrollLeft = inner[i][1]; } });
     if (ui.drawer && canMod('users')) openDrawer(ui.drawer, true);
   }
   function go(k) { if (!canMod(k)) { toast(L('没有权限访问该模块', 'No permission for this module'), 'err'); k = 'dash'; } ui.mod = k; ui.drawer = null; if (k === 'privacy') plog(sub('privacy', [['views'], ['visits'], ['chat']]) === 'chat' ? 'chat_open' : sub('privacy', [['views'], ['visits'], ['chat']]), 'all'); if (location.hash.replace('#', '') !== k) history.replaceState(null, '', '#' + k); }
@@ -487,9 +494,9 @@
           ${sel ? `<div class="notice-bar mt8">${L('已选', 'Selected')}：<b>${esc(sel.nickname)}</b>（ID ${esc(sel.displayId || sel.id)} · @${esc(sel.username)}）</div>` : ''}</div>
         <div class="field"><label>2. ${L('选择礼物', 'Gift')}</label><input class="input sm" id="grGq" value="${esc(q.gq)}" data-input="grGq" placeholder="${L('搜索礼物名称', 'Search gifts')}">
           <div class="gr-grid mt8">${pool.map(x => `<button class="gr-cell ${q.gift === x.id ? 'on' : ''}" data-a="grGift" data-id="${x.id}">${A.giftArt(x.art, 44)}<b>${esc(T(x.name))}</b><span>${num(x.price)}${x.gameOnly ? ' · ' + L('游戏', 'Game') : x.box ? ' · ' + L('盲盒', 'Box') : ''}</span></button>`).join('')}</div></div>
-        <div class="row wrap" style="gap:12px"><div class="field"><label>3. ${L('数量', 'Qty')}</label><input class="input sm" id="grQty" inputmode="numeric" value="${q.qty}" style="width:100px"></div>
+        <div class="gr-form"><div class="field"><label>3. ${L('数量', 'Qty')}</label><input class="input sm" id="grQty" inputmode="numeric" value="${q.qty}"></div>
           <div class="field"><label>4. ${L('方式', 'Mode')}</label><div class="seg"><button class="${q.mode === 'bag' ? 'on' : ''}" data-a="grMode" data-k="bag">${L('放进背包', 'Into backpack')}</button><button class="${q.mode === 'send' ? 'on' : ''}" data-a="grMode" data-k="send">${L('直接送', 'Send directly')}</button></div></div>
-          <div class="field grow"><label>${L('备注（选填，对方看得到）', 'Note (optional, user sees it)')}</label><input class="input" id="grNote" maxlength="60"></div></div>
+          <div class="field gr-note"><label>${L('备注（选填，对方看得到）', 'Note (optional, user sees it)')}</label><input class="input" id="grNote" maxlength="60"></div></div>
         ${g ? `<p class="small">${L('预览', 'Preview')}：${esc(T(g.name))} × <b id="grPrevQ">${q.qty}</b>${q.mode === 'send' ? L('，对方获得约 ', ' — they get about ') + num(Math.floor(g.price * (+q.qty || 0) * S().config.giftReceiverPct / 100)) + L(' 币币 + 魅力', ' coins + charm') : L('，放进对方背包', ' — into their backpack')}</p>` : ''}
         <button class="btn" data-a="grGo" ${sel && g ? '' : 'disabled'}>${L('确认补发', 'Grant')}</button></div>
         <h4 class="mt16 mb8">${L('补发记录', 'Grant log')}</h4>` + table('grlog', [[L('时间', 'Time'), x => `<span class="tiny">${ft(x.at)}</span>`], [L('管理员', 'Admin'), x => esc(uname(x.admin))], [L('用户', 'User'), x => plainUser(x.userId)], [L('礼物', 'Gift'), x => { const gg = s.gifts.find(y => y.id === x.giftId); return gg ? `<div class="row">${A.giftArt(gg.art, 28)}<span class="small">${esc(T(gg.name))} ×${x.qty}</span></div>` : x.giftId; }], [L('方式', 'Mode'), x => x.mode === 'send' ? L('直接送', 'Direct') + ' · ' + num(x.recv) : L('放进背包', 'Backpack')], [L('备注', 'Note'), x => `<span class="small">${esc(x.note)}</span>`]], s.giftGrants || [], 10); }
@@ -787,15 +794,21 @@
         <section class="card mt12"><h3>${L('一致性检查', 'Consistency check')}</h3><button class="btn sm" data-a="gAudit">${L('检查重复结算 / 测试余额与流水', 'Check duplicates / balances vs ledger')}</button>${ui.q.gaudit ? `<div class="mt8 small">${ui.q.gaudit.length ? ui.q.gaudit.map(esc).join('<br>') : '✔ ' + L('未发现问题', 'No issues found')}</div>` : ''}</section>
         <section class="card mt12"><h3>${L('测试币币', 'Test coins')}</h3><div class="filters"><input class="input sm" id="gsU" placeholder="${L('用户名 / ID', 'Username / ID')}"><input class="input sm" id="gsA" placeholder="1000000" inputmode="numeric"><button class="btn sm" data-a="gSetSim">${L('设置余额', 'Set balance')}</button></div><p class="tiny muted">${L('测试数据与正式用户钱包分开。', 'Test data is separate from real wallets.')}</p></section>`; }
     const players = k => new Set(G.records.filter(r => r.game === k).map(r => r.uid)).size;
-    return head + table('gov', [[L('游戏', 'Game'), k => `<b>${L(...GNAMES[k])}</b>`], [L('状态', 'Status'), k => `<select class="select sm" data-change="gStatus" data-k="${k}">${[['test', '测试', 'Testing'], ['bug', 'Bug', 'Bug'], ['maint', '维修', 'Maintenance']].map(([v, zh, en]) => `<option value="${v}" ${(G.cfg[k].status || 'test') === v ? 'selected' : ''}>${L(zh, en)}</option>`).join('')}</select>`],
-      [L('开放', 'Open'), k => { const c = G.cfg[k]; const at = c.openAt ? new Date(c.openAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''; return `<div class="g-open"><label class="switch"><input type="checkbox" ${c.open ? 'checked' : ''} data-change="gOpen" data-k="${k}"><span></span></label>
-        <input class="input sm" type="datetime-local" value="${at}" data-change="gOpenAt" data-k="${k}" title="${L('开放时间（不填 = 马上）', 'Open at (empty = now)')}"></div>`; }], [L('参与人数', 'Players'), k => num(players(k))], [L('记录数', 'Records'), k => num(G.records.filter(r => r.game === k).length)], [L('当前', 'Now'), k => C.gameLive(k) ? `<span class="tag green">${L('正式运营 · 真实币币', 'Live · real coins')}</span>` : G.cfg[k].open && G.cfg[k].openAt ? `<span class="tag gold">${L('定时开放', 'Scheduled')} ${new Date(G.cfg[k].openAt).toLocaleString()}</span>` : `<span class="tag gold">${L('仅管理员测试', 'Admins testing')}</span>`]], Object.keys(GNAMES), 10);
+    // 每款游戏一张卡片（手机也看得清楚）：状态、开放开关 + 开放时间、参与人数、记录数、当前情况
+    return head + '<div class="g-cards">' + Object.keys(GNAMES).map(k => { const c = G.cfg[k]; const at = c.openAt ? new Date(c.openAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+      const now = C.gameLive(k) ? '<span class="tag green">' + L('正式运营 · 真实币币', 'Live · real coins') + '</span>' : c.open && c.openAt ? '<span class="tag gold">' + L('定时开放', 'Scheduled') + ' ' + new Date(c.openAt).toLocaleString() + '</span>' : '<span class="tag gold">' + L('仅管理员测试', 'Admins testing') + '</span>';
+      return '<div class="g-card"><div class="g-card-h"><b>' + L(...GNAMES[k]) + '</b>' + now + '</div>' +
+        '<div class="g-card-row"><label class="small muted">' + L('状态', 'Status') + '</label><select class="select sm" id="gst_' + k + '" data-change="gStatus" data-k="' + k + '">' + [['test', '测试', 'Testing'], ['bug', 'Bug', 'Bug'], ['maint', '维修', 'Maintenance']].map(([v, zh, en]) => '<option value="' + v + '" ' + ((c.status || 'test') === v ? 'selected' : '') + '>' + L(zh, en) + '</option>').join('') + '</select></div>' +
+        '<div class="g-card-row"><label class="small muted">' + L('开放', 'Open') + '</label><label class="switch"><input type="checkbox" ' + (c.open ? 'checked' : '') + ' data-change="gOpen" data-k="' + k + '"><span></span></label></div>' +
+        '<div class="g-card-row"><label class="small muted">' + L('开放时间', 'Open at') + '</label><input class="input sm" type="datetime-local" id="gat_' + k + '" value="' + (ui.q['gat_' + k] != null ? ui.q['gat_' + k] : at) + '" data-change="gOpenAt" data-k="' + k + '"></div>' +
+        '<p class="tiny muted" style="margin:2px 0 6px">' + L('开放时间不填 = 打开开关马上开放；先选时间再打开开关 = 定时开放。', 'Leave empty to open now; pick a time first to schedule.') + '</p>' +
+        '<div class="g-card-stats"><span>' + L('参与人数', 'Players') + ' <b>' + num(players(k)) + '</b></span><span>' + L('记录数', 'Records') + ' <b>' + num(G.records.filter(r => r.game === k).length) + '</b></span></div></div>'; }).join('') + '</div>';
   };
   act.gcfgSel = el => { ui.q.gcfg = el.value; render(); };
   act.gcfgSave = el => { let obj; try { obj = JSON.parse(document.getElementById('gcfgTxt').value); } catch (e) { return toast(L('JSON 格式错误', 'Invalid JSON'), 'err'); } if (guard(() => C.setGameConfig(me, el.dataset.k, obj, document.getElementById('gcfgNote').value))) toast(L('已保存，版本已更新', 'Saved; version bumped'), 'ok'); };
   const openAtOf = k => { const i = document.querySelector('[data-change="gOpenAt"][data-k="' + k + '"]'); return i && i.value ? new Date(i.value).getTime() : null; };
-  act.gOpen = el => { const at = el.checked ? openAtOf(el.dataset.k) : null; if (!guard(() => C.setGameOpen(me, el.dataset.k, el.checked, at))) el.checked = !el.checked; else toast(el.checked ? (at && at > Date.now() ? L('已设定定时开放', 'Scheduled') : L('已开放', 'Opened')) : L('已关闭', 'Closed'), 'ok'); };
-  act.gOpenAt = el => { const k = el.dataset.k; const c = C.gameCfg()[k]; if (!c.open) return; guard(() => C.setGameOpen(me, k, true, el.value ? new Date(el.value).getTime() : null)); };
+  act.gOpen = el => { const at = el.checked ? openAtOf(el.dataset.k) : null; if (!guard(() => C.setGameOpen(me, el.dataset.k, el.checked, at))) el.checked = !el.checked; else { delete ui.q['gat_' + el.dataset.k]; toast(el.checked ? (at && at > Date.now() ? L('已设定定时开放', 'Scheduled') : L('已开放', 'Opened')) : L('已关闭', 'Closed'), 'ok'); } };
+  act.gOpenAt = el => { const k = el.dataset.k; ui.q['gat_' + k] = el.value; const c = C.gameCfg()[k]; if (!c.open) return toast(L('已记下开放时间，打开右边的开关就会生效', 'Time saved — switch it on to apply'), 'ok'); guard(() => C.setGameOpen(me, k, true, el.value ? new Date(el.value).getTime() : null)); };
   act.gStatus = el => { if (guard(() => C.setGameStatus(me, el.dataset.k, el.value))) toast(L('状态已更新', 'Status updated'), 'ok'); };
   act.grQ = () => { const v = id => document.getElementById(id).value.trim(); ui.q.grec = { user: v('grU'), game: v('grG'), id: v('grI'), from: v('grF'), to: v('grT') }; ui.page.grec = 1; render(); };
   act.gSim = () => { const g = document.getElementById('gsG').value, n = +document.getElementById('gsN').value; const out = C.simulateGame(g, n); const c = C.gameCfg()[g]; const exp = {};
@@ -852,7 +865,7 @@
   /* ---------- boot ---------- */
   document.addEventListener('DOMContentLoaded', () => {
     C.load(); C.processAutoExits();
-    let tm = 0; C.subscribe(() => { if (tm) return; tm = setTimeout(() => { tm = 0; if (me) render(); }, 16); });
+    let tm = 0; C.subscribe(() => { if (tm) return; tm = setTimeout(() => { tm = 0; if (!me) return; if (busyUI()) { pendingRender = true; return; } render(); }, 16); }); // 自动重画：正在输入时延后
     window.addEventListener('storage', e => { if (e.key === 'carat_v1_state') { C.load(); if (me) render(); } });
     document.addEventListener('click', e => { const el = e.target.closest('[data-a]'); if (!el) return; const fn = act[el.dataset.a]; if (!fn) return; e.preventDefault(); fn(el, e); });
     document.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.enter && act[e.target.dataset.enter]) { e.preventDefault(); act[e.target.dataset.enter](e.target); } if (e.key === 'Escape') { const o = [...document.getElementById('modal-root').children].pop(); if (o) o._close(); else act.closeDrawer(); } });

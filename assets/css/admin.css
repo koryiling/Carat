@@ -117,3 +117,19 @@ body { background: #F4F3E6; }
 .gr-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: 12px; background: #FBF8EE; border: 1.5px solid #EFE3C4; font-size: 12px; text-align: center; cursor: pointer; min-width: 0; }
 .gr-cell.on { border-color: #2E5440; box-shadow: 0 0 0 2px rgba(46,84,64,.25); background: #EEF6EE; }
 .gr-cell b { font-size: 12px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; } .gr-cell span { color: #8A7A63; font-size: 11px; }
+
+/* 礼物补发表单：电脑一排，手机一栏一栏 */
+.gr-form { display: grid; grid-template-columns: 120px auto minmax(0, 1fr); gap: 12px; align-items: end; }
+.gr-form .field { min-width: 0; margin: 0; } .gr-form .input { width: 100%; }
+@media (max-width: 760px) { .gr-form { grid-template-columns: 1fr; } }
+/* 后台表格在手机上：不折行，整张表可以左右滑 */
+@media (max-width: 760px) { .a-main .tbl th, .a-main .tbl td { white-space: nowrap; } .a-main .tbl td .u-cell b, .a-main .tbl td .u-cell i { white-space: nowrap; } .a-main .tbl-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; } }
+
+/* 游戏管理总览：卡片 */
+.g-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.g-card { padding: 14px; border-radius: 16px; background: #FFFDF6; border: 1px solid #EDE2C6; }
+.g-card-h { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; } .g-card-h b { font-size: 15px; }
+.g-card-row { display: grid; grid-template-columns: 72px 1fr; align-items: center; gap: 8px; margin: 6px 0; } .g-card-row .select, .g-card-row .input { width: 100%; min-width: 0; }
+.g-card-stats { display: flex; gap: 16px; font-size: 12.5px; color: #6E6252; border-top: 1px dashed #E9DFC6; padding-top: 8px; }
+/* 选用户的小卡（后台没有前台样式） */
+.to-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 18px; background: #F6F1E3; border: 1.5px solid #E9DFC6; font-size: 12.5px; } .to-chip.on { border-color: #2E5440; background: #EAF3EA; }
