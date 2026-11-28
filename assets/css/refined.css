@@ -937,3 +937,11 @@ html, body { max-width: 100%; overflow-x: hidden; }
 /* 粉丝勋章：手机快捷栏放不下 → 放在「更多功能」（电脑版快捷栏已有，就不重复） */
 .mg-only-m { display: none; }
 @media (max-width: 767px) { .mg-only-m { display: flex; } }
+
+/* 萝卜图鉴（玩法说明里） */
+.ca-guide { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ca-gi { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 14px; background: #FBF8EE; border: 1.5px solid #EFE3C4; text-align: center; }
+.ca-gi.rare { background: linear-gradient(180deg, #FFF6D8, #FDEBF4); border-color: #F2C14E; }
+.ca-gi-img { width: 52px; height: 52px; object-fit: contain; }
+.ca-gi b { font-size: 12.5px; color: #5C3A20; }
+.ca-gi span { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; font-weight: 900; color: #2E8F55; } .ca-gi span svg { width: 13px; height: 13px; color: #9C7BE0; }

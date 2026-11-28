@@ -284,7 +284,9 @@
     treasure: () => L(`100 币币 = 1 颗克拉宝石。每款礼物的每轮所需总量 = 礼物价值 × 105%，向上取整至 100 币币（例：5,200 → 55 颗）。达到 100% 后按个人投入占比随机抽出唯一得主，投入少也有机会；不人为指定、不暗中调整。未到期自动开启下一轮。活动到期未完成的回合直接取消、不开奖、已投入宝石不退还。得主投入占比 ≤ 5% 时显示为幸运夺宝（只影响通报文案）。`, `100 coins = 1 Carat Gem. Each round needs gift value × 105%, rounded up to 100 coins (e.g. 5,200 → 55 gems). At 100% one winner is drawn in proportion to their share — small entries can win; no manual picks or hidden adjustments. A new round opens automatically until expiry. Rounds unfinished at expiry are cancelled with no draw and no refund. Winners with ≤ 5% share are shown as lucky wins (announcement wording only).`),
     slot: () => L('三格转轮，图案只有克拉、克拉男孩、克兔。三个相同拿回 1.5 倍（赚 50%），两个相同拿回下注金额，三个不同没有奖励。只有三个相同会在公屏「游戏」发送纯文字通报。', 'Three reels with Cara, Carao and Ketu only. Three of a kind ×5, two ×0.5, none ×0 (includes stake). Only three of a kind posts a plain text notice in the Games feed.')
   };
-  act.gRules = () => modal({ id: 'gSub', title: gname(ui.game.k) + ' · ' + L('玩法说明', 'Rules'), body: `<p class="small" style="margin-top:0">${RULES[ui.game.k]()}</p>` });
+  // 萝卜图鉴：全部萝卜的图、名称、价值（读后台设定，改了这里自动跟着变）
+  const carrotGuide = () => { const c = C.gameCfg().carrot; return `<h4 class="mt12 mb8">${L('萝卜图鉴', 'Carrot guide')}（${C.CARROTS.length} ${L('种', 'types')}）</h4><div class="ca-guide">${C.CARROTS.map(k => `<div class="ca-gi ${RARE.includes(k.id) ? 'rare' : ''}">${carrotIc(k.id, 'ca-gi-img')}<b>${esc(T(k.name))}</b><span>${icon('diamond')}${num(c.rewards[k.id] || 0)}</span></div>`).join('')}</div>`; };
+  act.gRules = () => modal({ id: 'gSub', title: gname(ui.game.k) + ' · ' + L('玩法说明', 'Rules'), body: `${ui.game.k === 'carrot' ? carrotGuide() : ''}<p class="small" style="margin-top:${ui.game.k === 'carrot' ? '12px' : '0'}">${RULES[ui.game.k]()}</p>` });
   act.gRecords = () => {
     if (ui.game.k === 'dww') return dwwMyRecords();
     const k = ui.game.k; const G = C.ensureGames(); const mine = G.records.filter(r => r.uid === App.me && (r.game === k || (k === 'yyj' && r.game === 'bag'))).slice(-200).reverse();
