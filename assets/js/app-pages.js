@@ -530,7 +530,7 @@
           <div class="chips mb12">${catsHere.map(k => `<button class="chip ${cat === k ? 'on' : ''}" data-a="ledgerCat" data-k="${k}">${L(...CATS[k])}</button>`).join('')}</div>
           <div class="ledger-sum"><div><span class="tiny muted">${L('合计', 'Total')} · ${L(...CATS[cat])}</span><b class="${sum >= 0 ? 'amt-pos' : 'amt-neg'}">${fmt(sum)}</b></div><div><span class="tiny muted">${L('笔数', 'Count')}</span><b>${list.length}</b></div>${giftVal ? `<div><span class="tiny muted">${L('礼物原价合计', 'Gift face value')}</span><b>${num(giftVal)}</b></div>` : ''}</div>
           <div class="ledger">${list.slice(0, 200).map(e => ledgerRow(e, w)).join('') || `<div class="empty small">${L('暂无记录', 'No records')}</div>`}</div>
-          ${w === 'coin' && (cat === 'all' || cat === 'game') && window.CaratCloud && window.CaratCloud.live ? `<button class="chip mt8" data-a="olderGame">${icon('clock')} ${L('查看 3 天前的游戏账单', 'Game bills older than 3 days')} ›</button>` : ''}</section>
+          ${w === 'coin' && (cat === 'all' || cat === 'game') && window.CaratCloud && window.CaratCloud.live ? `<button class="chip mt8" data-a="olderGame">${icon('clock')} ${L('查看更早的游戏账单', 'Older game bills')} ›</button>` : ''}</section>
       </div>`;
     }
   };

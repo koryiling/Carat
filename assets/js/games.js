@@ -335,7 +335,7 @@
   // 萝卜图鉴：全部萝卜的图、名称、价值（读后台设定，改了这里自动跟着变）
   const carrotGuide = () => { const c = C.gameCfg().carrot; return `<h4 class="mt12 mb8">${L('萝卜图鉴', 'Carrot guide')}（${C.CARROTS.length} ${L('种', 'types')}）</h4><div class="ca-guide">${C.CARROTS.map(k => `<div class="ca-gi ${RARE.includes(k.id) ? 'rare' : ''}">${carrotIc(k.id, 'ca-gi-img')}<b>${esc(T(k.name))}</b><span>${icon('diamond')}${num(c.rewards[k.id] || 0)}</span></div>`).join('')}</div>`; };
   act.gRules = () => modal({ id: 'gSub', title: gname(ui.game.k) + ' · ' + L('玩法说明', 'Rules'), body: `${ui.game.k === 'carrot' ? carrotGuide() : ''}<p class="small" style="margin-top:${ui.game.k === 'carrot' ? '12px' : '0'}">${RULES[ui.game.k]()}</p>` });
-  const olderBtn = () => window.CaratCloud && window.CaratCloud.live ? `<div class="center mt8"><button class="chip" data-a="gOlder">${icon('clock')} ${L('查看 3 天前的记录', 'Records older than 3 days')} ›</button></div>` : '';
+  const olderBtn = () => window.CaratCloud && window.CaratCloud.live ? `<div class="center mt8"><button class="chip" data-a="gOlder">${icon('clock')} ${L('查看更早的记录', 'Older records')} ›</button></div>` : '';
   act.gOlder = () => App.olderGame && App.olderGame(ui.game.k === 'bag' ? 'yyj' : ui.game.k, gname(ui.game.k) + ' · ' + L('更早的记录', 'Older records'));
   act.gRecords = () => {
     if (ui.game.k === 'dww') return dwwMyRecords();
