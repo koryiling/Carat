@@ -538,6 +538,16 @@ console.log('金钱诱惑 · 工作系统');
   C.adminWorkCfg(SUPER, { expIdleHour: 170 }, 'wkc2'); C.idleStart(p, 'delivery', 12, 'wi6'); adv(12 * HOUR); C.idleClaim(p, 'all', 'wic6');
   ok('一次跨过多个奖励等级：Lv.5/10 奖励全部补发（RM10 + RM25），只发一次', C.jobInfo(p, 'delivery').lv >= 10 && C.S.work[p].rewards.delivery.includes(5) && C.S.work[p].rewards.delivery.includes(10) && C.S.ledger.filter(e => e.userId === p && e.cat === 'work_reward' && e.meta.job === 'delivery').reduce((a, e) => a + e.amount, 0) === 3500);
   ok('Lv.10 工资倍率 ×1.2，挂机每小时 RM6', C.jobInfo(p, 'delivery').mult === 1.2 && C.jobInfo(p, 'delivery').idleHourCents === 600);
+  // 农场
+  r = C.workStart(p, 'farm', 2, 'wf1'); const fo = r.order; const fsum = Object.values(fo.items).reduce((a, b) => a + b, 0);
+  ok('农场困难订单：3–4 种作物、7–12 份，作物都在启用名单内', Object.keys(fo.items).length >= 3 && Object.keys(fo.items).length <= 4 && fsum >= 7 && fsum <= 12 && Object.keys(fo.items).every(k => C.FARM_CROPS.some(c => c[0] === k)), fo);
+  adv(30000); const fw = C.workSubmit(p, 'farm', r.sess, { packed: Object.assign({}, fo.items, { pumpkin: (fo.items.pumpkin || 0) + 1 }), boxed: true }, 'wf2');
+  ok('农场：多放一个作物算错（不扣钱）', !fw.correct); adv(30000); const fo2 = fw.order;
+  ok('农场：种类和数量完全符合、已封箱才算对', C.workSubmit(p, 'farm', r.sess, { packed: Object.assign({}, fo2.items), boxed: true }, 'wf3').correct === true);
+  ok('农场：没有封箱算错', C.checkBuild('farm', fo2, { packed: fo2.items, boxed: false }).ok === false); C.workSettle(p, 'farm', r.sess, 'wf4');
+  C.adminWorkCfg(SUPER, { games: { farm: { crops: { pumpkin: { grow: 30, on: false } }, fert: 0.4 } } }, 'wfc1');
+  ok('后台可改农场：南瓜停用后不会出现在订单、施肥比例可改', (() => { for (let i = 0; i < 20; i++) { const q = C.workStart(p, 'farm', 2, 'wfx' + i); const has = 'pumpkin' in q.order.items; C.workSettle(p, 'farm', q.sess, 'wfy' + i); if (has) return false; } return C.workCfg().games.farm.fert === 0.4; })());
+  C.adminWorkCfg(SUPER, { games: { farm: { crops: { pumpkin: { grow: 18, on: true } }, fert: 0.3 } } }, 'wfc2');
   C.adminWorkCfg(SUPER, { expIdleHour: 10, open: false }, 'wkc3');
   ok('工作记录永久保存、只含自己', C.S.workRecs.filter(x => x.uid === p).length >= 8);
   C.tx(() => { C.S.meta.timeOffset = 0; });
