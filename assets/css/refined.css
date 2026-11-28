@@ -1043,3 +1043,23 @@ button:active, [data-a]:active { filter: brightness(.96); }
 @keyframes gstTw { 0%, 100% { transform: scale(.3); opacity: .2; } 50% { transform: scale(1.4); opacity: 1; } }
 .gst-cap { position: absolute; bottom: max(14vh, 90px); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 20px; border-radius: 20px; background: linear-gradient(180deg, rgba(90,60,140,.82), rgba(60,40,100,.82)); border: 1.5px solid rgba(255,226,150,.8); color: #FFF3D6; text-align: center; animation: gstPop .6s .2s both; }
 .gst-cap b { font-size: 20px; letter-spacing: 1px; } .gst-cap span { font-size: 13px; opacity: .9; }
+
+/* 游戏奖品特效 v2：满屏场景背景 + 礼物主体 + 光芒，按屏幕尺寸自适应（直屏 / 横屏都铺满） */
+.ganim.gstatic { inset: 0; width: 100vw; height: 100dvh; overflow: hidden; }
+.gst-bg { position: absolute; inset: 0; overflow: hidden; }
+.gst-bg img { width: 100%; height: 100%; object-fit: cover; animation: gstZoom 5.5s ease-out forwards; }
+.gst-bg.blur img { filter: blur(14px) saturate(1.2) brightness(.95); transform: scale(1.15); animation: none; }
+@keyframes gstZoom { from { transform: scale(1.12); } to { transform: scale(1); } }
+.gst-shade { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 45%, rgba(255,255,255,0) 35%, rgba(20,10,40,.35) 100%), linear-gradient(180deg, rgba(0,0,0,0) 60%, rgba(20,10,40,.55) 100%); }
+.gst-rays { width: max(160vw, 160vh); mix-blend-mode: screen; opacity: .8; }
+.gst-glow { width: min(90vw, 72vh); }
+.gst-art { width: min(84vw, 66vh, 620px); }
+.gst-spark { width: min(96vw, 80vh); }
+.gst-spark i { width: clamp(10px, 2.2vmin, 22px); height: clamp(10px, 2.2vmin, 22px); }
+.gst-cap { bottom: max(9vh, 64px); max-width: 92vw; padding: clamp(6px, 1.4vmin, 12px) clamp(14px, 3vmin, 28px); }
+.gst-cap b { font-size: clamp(18px, 3.6vmin, 30px); } .gst-cap span { font-size: clamp(12px, 2vmin, 16px); }
+@media (orientation: landscape) { .gst-art { width: min(56vw, 62vh, 620px); } .gst-cap { bottom: 6vh; } }
+
+.gst-rays { opacity: .38; }
+.gst-cap { animation: gstPop .6s ease-out both; z-index: 3; }
+.gst-art, .gst-spark, .gst-glow, .gst-rays { z-index: 2; }

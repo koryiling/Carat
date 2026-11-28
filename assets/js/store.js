@@ -1657,6 +1657,9 @@
   function trRefundOpen(it, why) { ensureGames().treasure.rounds.filter(r => r.itemId === it.id && r.status === 'open').forEach(r => trRefundRound(r, why)); }
   // 游戏奖品（夺宝 / 星月…）还没有正式动画：先用静态礼物图 + 光效（以后上传正式动画会自动取代）
   function migrateGameFx() { if (S.meta.gameFxV1) return false; S.meta.gameFxV1 = true; S.gifts.filter(g => g.gameOnly && !g.anim && g.price >= 5200).forEach(g => { g.anim = { kind: 'static', dur: 4 }; }); return true; }
+  // 暂时特效加上每款礼物自己的纯场景背景（没有场景图的用礼物图模糊 / 水晶宫殿）
+  function migrateGameFx2() { if (S.meta.gameFxV2) return false; S.meta.gameFxV2 = true; const T = 'assets/games/treasure/'; const BG = { g_tr_flower: T + 'scenes/sakura.webp', g_tr_ocean: T + 'scenes/ocean.webp', g_tr_forest: T + 'gifts/forest.jpg', g_tr_dream: T + 'scenes/cloud.webp', g_tr_star: T + 'scenes/aurora.webp', g_tr_moon: T + 'scenes/galaxy.webp' };
+    S.gifts.filter(g => g.anim && g.anim.kind === 'static').forEach(g => { g.anim.bg = BG[g.id] || T + 'bg/palace.webp'; if (g.id === 'g_tr_forest') g.anim.blurBg = true; g.anim.dur = 5; }); return true; }
   function migrateTreasureV2() { const G = ensureGames(); if (G.trV2) return false; G.trV2 = true;
     TREASURE_GIFTS.forEach(([id, zh, en, v, img, st]) => { const g = S.gifts.find(x => x.id === id); if (g) { g.name = { zh, en }; if (img) g.art = 'asset:assets/games/treasure/gifts/' + img; }
       const it = G.treasure.items.find(x => x.giftId === id); if (!it) return; it.endAt = null; it.value = v; if (st === 'off') { if (it.status !== 'off') trRefundOpen(it, 'off'); it.status = 'off'; } else it.status = 'on'; });
@@ -1742,7 +1745,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）

@@ -718,7 +718,7 @@
     const g = it.g; const dur = ((g.anim && g.anim.dur) || 3) * 1000; const layer = fxLayer();
     if (g.anim && g.anim.kind === 'static' && !g.anim.src) { // 还没有正式动画：静态礼物图 + 光效
       const src = g.art && g.art.startsWith('asset:') ? g.art.slice(6) : g.art && g.art.startsWith('img:') ? g.art.slice(4) : null;
-      const el = document.createElement('div'); el.className = 'ganim full gstatic'; el.innerHTML = '<div class="gst-rays"></div><div class="gst-glow"></div><div class="gst-spark"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="gst-art">' + (src ? '<img src="' + src + '" alt="">' : A.giftArt(g.art, 220)) + '</div><div class="gst-cap"><b>' + esc(T(g.name)) + '</b><span>' + (it.info || '') + '</span></div>';
+      const el = document.createElement('div'); el.className = 'ganim full gstatic'; el.innerHTML = (g.anim.bg ? '<div class="gst-bg' + (g.anim.blurBg ? ' blur' : '') + '"><img src="' + g.anim.bg + '" alt=""></div><div class="gst-shade"></div>' : '') + '<div class="gst-rays"></div><div class="gst-glow"></div><div class="gst-spark"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="gst-art">' + (src ? '<img src="' + src + '" alt="">' : A.giftArt(g.art, 220)) + '</div><div class="gst-cap"><b>' + esc(T(g.name)) + '</b><span>' + (it.info || '') + '</span></div>';
       layer.appendChild(el); playSound(g); setTimeout(() => { el.classList.add('out'); }, dur - 500); setTimeout(() => { el.remove(); nextAnim(); }, dur + 60); return;
     }
     if (g.anim && g.anim.src) { // 正式动画资源（视频 / 动图）优先
