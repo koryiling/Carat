@@ -35,7 +35,7 @@
     const inner = u.avatarImg ? `<img src="${u.avatarImg}" alt="">` : A.avatar(u.avatarSeed, size);
     const hf = o.frame !== false && size >= 28 && hostLv(id) >= 1; // 主播 Lv.1：初声花环头像框
     const df = eq.frame && eq.frame.deco && eq.frame.art ? eq.frame.art.main : null; // 装饰商城头像框（中央透明，按原比例围在头像外）
-    return `<span class="ava-wrap ${hf ? 'has-hf' : ''} ${df ? 'has-df' : ''}" ${o.link === false ? '' : `data-a="profile" data-id="${id}"`} style="width:${size}px;height:${size}px"><span class="ava${o.blur ? ' blur' : ''}" style="width:${size}px;height:${size}px">${inner}</span>${hf && !df ? '<img class="host-frame" src="assets/host/item1.webp" alt="">' : ''}${df ? `<img class="deco-frame" src="${df}" alt=""${frameFit(df)}>` : eq.frame ? `<i class="frame" style="--fc:${eq.frame.color}"></i>` : ''}${o.dot && isOnline(id) ? '<i class="online-dot"></i>' : ''}${size >= 40 && pendantOf(id) ? `<img class="pendant" src="${pendantOf(id)}" alt="" title="${L('小兔赖着你', 'Bunny Cuddle')}">` : ''}</span>`;
+    return `<span class="ava-wrap ${hf ? 'has-hf' : ''} ${df ? 'has-df' : ''}" ${o.link === false ? '' : `data-a="profile" data-id="${id}"`} style="width:${size}px;height:${size}px"><span class="ava${o.blur ? ' blur' : ''}" style="${df ? avaInRing(df, size) : `width:${size}px;height:${size}px`}">${inner}</span>${hf && !df ? '<img class="host-frame" src="assets/host/item1.webp" alt="">' : ''}${df ? `<img class="deco-frame" src="${df}" alt=""${frameStyle(df)}>` : eq.frame ? `<i class="frame" style="--fc:${eq.frame.color}"></i>` : ''}${o.dot && isOnline(id) ? '<i class="online-dot"></i>' : ''}${size >= 40 && pendantOf(id) ? `<img class="pendant" src="${pendantOf(id)}" alt="" title="${L('小兔赖着你', 'Bunny Cuddle')}">` : ''}</span>`;
   }
   // ===== 装饰商城：聊天气泡 / 聊天尾灯 =====
   const DECO_AR = { emerald_blossom: [1.189, 6.53], sakura_story: [1.247, 7.138], celestial_dream: [1.151, 7.05], crystal_frost: [1.165, 7.47], creamy_teddy: [1.163, 6.709], bunny_wish: [1.207, 6.451], ocean_dream: [1.151, 7.277], rose_promise: [1.078, 7.53], butterfly_waltz: [1.178, 6.951], angel_heart: [1.149, 7.662] };
@@ -45,14 +45,19 @@
   function bubbleFor(it, inner, text, cls) { const ar = DECO_AR[it.theme] || [1.2, 7]; const ink = DECO_DARK[it.theme] ? ' dbub-dark' : '';
     const t = String(text || ''); const len = [...t].reduce((a, ch) => a + (/[\u0000-\u00ff]/.test(ch) ? 0.55 : 1), 0);
     const base = 'assets/decorations/chat-bubbles/chat_bubble_' + it.theme;
-    if (len <= 7 && !/\n/.test(t) && !/rm-quote/.test(inner)) { const w = Math.round(Math.min(200, Math.max(96, 34 + len * 23))); // 扣掉两边装饰（约 32%）后，整句一定放得下 // 短消息：短版，宽高比例永远跟原图一样（不变形）
+    if (len <= 7 && !/\n/.test(t) && !/rm-quote/.test(inner)) { const w = Math.round(Math.min(168, Math.max(84, 30 + len * 19))); // 扣掉两边装饰（约 32%）后，整句一定放得下 // 短消息：短版，宽高比例永远跟原图一样（不变形）
       return `<div class="${cls} dbub dbub-s${ink}" style="background-image:url('${base}_short.png');--ar:${ar[0]};width:${w}px">${inner}</div>`; }
     if (false) return `<div class="${cls} dbub dbub-l${ink}" style="background-image:url('${base}_mid.png');--car:${(ar[1] * 0.3).toFixed(3)}"><i class="dbl dbl-l" style="background-image:url('${base}_capL.png')"></i><i class="dbl dbl-r" style="background-image:url('${base}_capR.png')"></i><span class="dbt">${inner}</span></div>`; // 一行的长消息：长版三段式（两端装饰与中间等高，不变形）
     return `<div class="${cls} dbub dbub-m${ink}" style="border-image-source:url('${base}_short.png')"><span class="dbt">${inner}</span></div>`; } // 多行：短版做九宫格（四角装饰按原比例，只有边线与底色延伸）
   App.decoBubble = decoBubble;
   // 每个头像框中间圆洞的位置与大小都不同（量图得到：圆心 cx/cy、半径 r 以图宽为单位、图高/图宽 ar）→ 各自对准头像；头像比圆洞大 6%，边缘藏在框下
   const FRAME_FIT = {"angel_heart":[0.4832,0.5274,0.308,1.0602],"bunny_wish":[0.5781,0.4668,0.2892,1.0378],"butterfly_waltz":[0.463,0.4304,0.3061,1.06],"celestial_dream":[0.5138,0.4861,0.2652,0.9804],"creamy_teddy":[0.4479,0.4605,0.3193,1.0103],"crystal_frost":[0.4784,0.4972,0.3142,1.0201],"emerald_blossom":[0.5879,0.4634,0.3099,1.0962],"ocean_dream":[0.4684,0.4085,0.2532,0.9739],"rose_promise":[0.5177,0.4501,0.3347,1.1073],"sakura_story":[0.5292,0.4993,0.3018,0.9283]};
-  function frameFit(src) { const k = (String(src).match(/avatar_frame_([a-z_]+).png/) || [])[1]; const f = FRAME_FIT[k]; if (!f) return ''; const W = 53 / f[2]; return ` style="width:${W.toFixed(2)}%;height:${(W * f[3]).toFixed(2)}%;left:calc(50% - ${(f[0] * W).toFixed(2)}%);top:calc(50% - ${(f[1] * W * f[3]).toFixed(2)}%);transform:none"`; }
+  const FR_W = 1.36; // 框的宽度 = 头像位置的 136%（跟以前一样，不会压到旁边的字）
+  const fitOf = src => FRAME_FIT[(String(src).match(/avatar_frame_([a-z_]+)[.]png/) || [])[1]];
+  function frameStyle(src) { const f = fitOf(src); return f ? ` style="height:auto"` : ''; } // 保持原图比例，置中
+  function avaInRing(src, S) { const f = fitOf(src); if (!f) return `width:${S}px;height:${S}px`; // 头像缩到框的内圈大小（大 6% 让边缘藏在框下），圆心对准内圈圆心
+    const W = FR_W * S, H = W * f[3]; const x = S / 2 - W / 2 + f[0] * W, y = S / 2 - H / 2 + f[1] * H; const d = Math.min(S, 2 * f[2] * W * 1.06);
+    return `position:absolute;width:${d.toFixed(1)}px;height:${d.toFixed(1)}px;left:${(x - d / 2).toFixed(1)}px;top:${(y - d / 2).toFixed(1)}px`; }
   function decoTail(uid) { const it = C.equippedOf(uid).chattail; return it && it.deco && it.art ? `<img class="deco-tail t-${it.theme}" src="${it.art.main}" alt="" loading="lazy">` : ''; }
   App.decoTail = decoTail;
   App.nameCard = (uid, nc) => { const u = user(uid); const on = isOnline(uid); const sx = u.gender === 'female' ? '♀' : u.gender === 'male' ? '♂' : '';
