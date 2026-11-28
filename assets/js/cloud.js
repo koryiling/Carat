@@ -103,7 +103,7 @@
     'setAdminStatus', 'walletOp', 'takedownMoment', 'dismissReport', 'reviewRoomApp', 'createOfficialRoom', 'setRoomStatus', 'adminSetRoomAdmin', 'assignRoomToGuild',
     'dissolveGuild', 'updateGuildProfile', 'saveGift', 'setGiftListed', 'saveMallItem', 'setMallListed', 'setCodeActive', 'createCode', 'setUserStatus', 'resetUserPw',
     'deleteUserPw', 'reviewGuildApp', 'guildRemoveMember', 'privacyLog', 'openBox', 'yyjBuy', 'yyjUse', 'yyjSynth', 'digCarrot', 'openCarrotChest', 'buyGems',
-    'joinTreasure', 'slotSpin', 'setGameOpen', 'saveTreasureItem', 'setSim', 'setGameConfig', 'setGameStatus', 'gameBagSend', 'logMomentView', 'logProfileVisit',
+    'joinTreasure', 'gameBagGive', 'slotSpin', 'setGameOpen', 'saveTreasureItem', 'setSim', 'setGameConfig', 'setGameStatus', 'gameBagSend', 'logMomentView', 'logProfileVisit',
     'enterRoom', 'leaveRoom', 'updateRoomSettings', 'claimHostTask', 'setCollThresholds', 'roomEnterMsg', 'ackPopup', 'readNotifs', 'openDm', 'reverse', 'roomSend', 'roomSticker', 'seatAction', 'setRoomAdmin', 'clearHeart', 'processAutoExits'];
   const q = []; let sending = false;
   function enqueue(p) { q.push(p); if (!sending) next(); }

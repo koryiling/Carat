@@ -748,7 +748,7 @@
   function qtyValid(G0) { return G0.qtyIn === '' ? G0.qty : (/^[1-9]\d{0,3}$/.test(G0.qtyIn) ? +G0.qtyIn : null); }
   function renderGift() {
     const box = document.getElementById('giftBody'); if (!box) return; const G0 = ui.gift; const u = meU();
-    const { list, seat } = giftTargets(); const bag = S().backpack[App.me] || {};
+    const { list, seat } = giftTargets(); const bag = bagAll();
     const gifts = G0.cat === 'bag' ? S().gifts.filter(g => bag[g.id] > 0) : giftsOf(G0.cat);
     const g = gift(G0.giftId); const n = G0.tos.length; const q = qtyValid(G0);
     const isBag = G0.cat === 'bag'; const bagBox = isBag && g && g.box;
@@ -772,14 +772,22 @@
   App.renderGift = renderGift;
   act.giftTo = el => { const id = el.dataset.id; const l = ui.gift.tos; const i = l.indexOf(id); if (i >= 0) l.splice(i, 1); else l.push(id); renderGift(); };
   act.giftAll = () => { const { seat } = giftTargets(); const G0 = ui.gift; const all = seat.every(x => G0.tos.includes(x)); G0.tos = all ? G0.tos.filter(x => !seat.includes(x)) : [...new Set([...G0.tos, ...seat])]; renderGift(); };
-  act.giftCat = el => { const G0 = ui.gift; G0.cat = el.dataset.k; const bag = S().backpack[App.me] || {}; const f = G0.cat === 'bag' ? S().gifts.find(g => bag[g.id] > 0) : giftsOf(G0.cat)[0]; G0.giftId = f ? f.id : null; renderGift(); };
+  act.giftCat = el => { const G0 = ui.gift; G0.cat = el.dataset.k; const bag = bagAll(); const f = G0.cat === 'bag' ? S().gifts.find(g => bag[g.id] > 0) : giftsOf(G0.cat)[0]; G0.giftId = f ? f.id : null; renderGift(); };
   act.giftPick = el => { ui.gift.giftId = el.dataset.id; renderGift(); };
   act.giftQ = el => { ui.gift.qty = +el.dataset.q; ui.gift.qtyIn = ''; renderGift(); };
   act.giftQtyIn = el => { ui.gift.qtyIn = el.value.trim(); renderGift(); const i = document.getElementById('giftQtyIn'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
   act.giftSound = () => { try { localStorage.setItem('carat_gift_sound', soundOn() ? 'off' : 'on'); } catch (e) { /* ignore */ } renderGift(); };
+  function bagAll() { const o = Object.assign({}, S().backpack[App.me] || {}); const gb = (C.ensureGames().bag || {})[App.me] || {}; Object.keys(gb).forEach(k => { const id = k.split('|')[0]; if (gb[k] > 0) o[id] = (o[id] || 0) + gb[k]; }); return o; } // 背包 = 首充 / 盲盒 + 游戏奖品
   act.sendGift = () => {
     const G0 = ui.gift; const g = gift(G0.giftId); const n = G0.tos.length; const q = qtyValid(G0);
     if (!q) return toast(I.errMsg({ code: 'BAD_QTY' }), 'err');
+    if (G0.cat === 'bag' && g.gameOnly) { // 游戏奖品（夺宝 / 星月…）：与背包礼物相同
+      const ok = once(() => C.gameBagGive(App.me, G0.tos.slice(), g.id, q, G0.rid, rid())); if (!ok || ok.duplicate) return;
+      const who = n === 1 ? (G0.tos[0] === App.me ? L('自己', 'yourself') : user(G0.tos[0]).nickname) : L(`${n} 人`, `${n} people`);
+      toast(L(`已送给${who} ${T(g.name)} ×${q}`, `Sent ${T(g.name)} ×${q} to ${who}`), 'ok');
+      if (ok.anim && G0.rid) { for (let i = 0; i < Math.min(5, q * n); i++) enqueueAnim(g, `${esc(meU().nickname)} → ${esc(who)} ×${q}`); } else playSound(g);
+      if (!(bagAll()[g.id] > 0)) ui.gift.giftId = null; setTimeout(renderGift, 30); return;
+    }
     const CL = window.CaratCloud;
     if (g.box && CL && CL.live) { // 盲盒：以服务器开出的奖品为准（同房间所有人看到同一个结果）
       if (ui.giftBusy) return; ui.giftBusy = true;
@@ -794,7 +802,7 @@
       const who = n === 1 ? (G0.tos[0] === App.me ? L('自己', 'yourself') : user(G0.tos[0]).nickname) : L(`${n} 人`, `${n} people`);
       toast(L(`已送给${who} ${T(g.name)} ×${q}`, `Sent ${T(g.name)} ×${q} to ${who}`), 'ok');
       if (ok.anim && G0.rid) { for (let i = 0; i < Math.min(5, q * n); i++) enqueueAnim(g, `${esc(meU().nickname)} → ${esc(who)} ×${q}`); } else playSound(g); // 送几个播几次，一次最多 5 次
-      if (G0.cat === 'bag' && !((S().backpack[App.me] || {})[G0.giftId] > 0)) ui.gift.giftId = null; setTimeout(renderGift, 30);
+      if (G0.cat === 'bag' && !(bagAll()[G0.giftId] > 0)) ui.gift.giftId = null; setTimeout(renderGift, 30);
     }
   };
   act.openBag = () => { closeAll(); App.openBackpack && App.openBackpack('box'); };

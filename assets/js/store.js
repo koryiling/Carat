@@ -1566,6 +1566,24 @@
       if (ok) { bagAdd(u, targetId, 'yyj_synth', 1); gameBroadcast(u, 'yyj', t.name, t.price); }
       return gameRecord({ uid: u, game: 'yyj', kind: 'synth', target: targetId, used: Object.assign({}, mats), matValue: value, prob: p, success: ok, rewardType: ok ? 'gift' : 'none', reward: ok ? t.price : 0, gifts: ok ? { [targetId]: 1 } : {}, cost: 0 }); }));
   }
+  // 送礼面板送出游戏奖品：可以多人、可以在房间里（与背包礼物相同：收礼方 70% 币币 + 魅力；房间加热度、公屏显示）
+  function gameBagCount(u, gid) { const b = (ensureGames().bag[u] || {}); return Object.keys(b).filter(k => k.split('|')[0] === gid).reduce((a, k) => a + (b[k] || 0), 0); }
+  function gameBagGive(u, tos, gid, qty, roomId, reqId) {
+    return tx(() => once(reqId, () => { const list = [...new Set(Array.isArray(tos) ? tos : [tos])].filter(Boolean); if (!list.length) fail('NO_RECIPIENT'); qty = +qty; if (!isInt(qty) || qty < 1 || qty > 9999) fail('BAD_QTY');
+      if (list.some(t => !S.users[t])) fail('NOT_FOUND'); const blocked = list.filter(t => t !== u && (S.blacklist[t] || []).includes(u)); if (blocked.length) fail('BLOCKED', blocked);
+      const g = S.gifts.find(x => x.id === gid); if (!g) fail('NOT_FOUND'); if (gameBagCount(u, gid) < qty * list.length) fail('NO_BACKPACK');
+      const b = ensureGames().bag[u]; let need = qty * list.length; Object.keys(b).filter(k => k.split('|')[0] === gid).sort((x, y) => (x.endsWith('|treasure') ? 0 : 1) - (y.endsWith('|treasure') ? 0 : 1)).forEach(k => { const t = Math.min(need, b[k] || 0); if (t) { b[k] -= t; need -= t; if (!b[k]) delete b[k]; } });
+      const value = g.price * qty; const { recv } = splitGift(value); const txId = uid('TX');
+      list.forEach(to => { postEntry(S.users[to], 'coin', recv, 'gift_recv', { from: u, giftId: gid, qty, value, backpack: true, gameBag: true, roomId, self: to === u }, txId); collect(to, gid);
+        if (roomId) addHeart(roomId, to, value); if (roomId && S.roomMsgs[roomId]) S.roomMsgs[roomId].push({ id: uid('RM'), uid: u, kind: 'gift', to, giftId: gid, qty, at: now() }); });
+      if (roomId && S.roomMsgs[roomId] && S.roomMsgs[roomId].length > 300) S.roomMsgs[roomId].splice(0, S.roomMsgs[roomId].length - 300);
+      gameRecord({ uid: u, game: 'bag', kind: 'send', to: list[0], tos: list, gifts: { [gid]: qty * list.length }, rewardType: 'none', reward: 0, cost: 0, value: value * list.length, roomId });
+      return { txId, value, recv, count: list.length, anim: !!(g.anim && g.price >= (S.config.animMinPrice || 5200)) }; }));
+  }
+  // 只由服务器调用（不在玩家可用的动作清单里）：补发对账后少给的夺宝礼物
+  function trCompensate(list) { return tx(() => { const G = ensureGames(); if (G.trComp1) return false; G.trComp1 = true; G.treasure.comp = [];
+    (list || []).forEach(x => { const g = S.gifts.find(y => y.id === x.giftId); if (!g || !S.users[x.uid] || !(x.n > 0)) return; bagAdd(x.uid, g.id, 'treasure', x.n); G.treasure.comp.push({ uid: x.uid, giftId: g.id, n: x.n, at: now() }); });
+    return G.treasure.comp.length; }); }
   function gameBagSend(u, to, key, n, reqId) { // 2026-11-28 已确认：游戏奖品送出与背包礼物相同 —— 收礼方获得礼物价值 70% 币币（平台承担）并增加魅力
     return tx(() => once(reqId, () => { n = +n; if (!isInt(n) || n < 1) fail('BAD_QTY'); const toU = S.users[to]; if (!toU) fail('NOT_FOUND'); if (to !== u && (S.blacklist[to] || []).includes(u)) fail('BLOCKED', [to]);
       const gid = key.split('|')[0]; const g = S.gifts.find(x => x.id === gid); if (!g) fail('NOT_FOUND'); bagTake(u, key, n);
@@ -1927,7 +1945,7 @@
     walletOp, takedownMoment, dismissReport, reviewRoomApp, createOfficialRoom, setRoomStatus, canAdminRoom, adminSetRoomAdmin, assignRoomToGuild, dissolveGuild, updateGuildProfile,
     saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
     heartOf, clearHeart, roomStep, setFanMedalName,
-    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
+    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, trCompensate, gameBagCount, gameBagGive, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
     gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwBets, dwwSettleRound, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
     CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,
