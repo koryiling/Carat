@@ -4,7 +4,7 @@
    每个动作都在服务器上用同一套规则（assets/js/store.js）执行，执行者一律取自登录身份，不能冒充别人。
    需要 Vercel 环境变量：DATABASE_URL（Supabase Transaction pooler 连接字符串） */
 const postgres = require('postgres');
-const crypto = require('crypto');
+const crypto = require('crypto'); const zlib = require('zlib');
 
 const SUPA_URL = 'https://plkqudzorxqkoueiurix.supabase.co';
 const SUPA_KEY = 'sb_publishable_M81kgc9rsP47K3RYwDWbhQ_i3HXkAR8';
@@ -205,6 +205,7 @@ async function ensureUser(who) {
 
 /* ---------- 发给每个人的数据：去掉密码、别人的私聊和隐私记录 ---------- */
 let viewCache = { v: -1, parsed: null, out: new Map() };
+const gzCache = { v: -1, m: new Map() }; // 压缩好的整份资料（资料没变就重复用）
 function viewFor(me) {
   if (viewCache.v !== curV) { flushNow(); viewCache = { v: curV, parsed: JSON.parse(cur), out: new Map() }; }
   if (viewCache.out.has(me)) return viewCache.out.get(me);
@@ -373,7 +374,11 @@ module.exports = async (req, res) => {
       await readState(); await tickGames(); await sweepOffline().catch(e => console.warn('[sweep]', e.message));
       const v = +url.searchParams.get('v');
       if (v === curV) return send(res, 200, { v: curV, m: maintAt(), b: BUILD, t: Date.now(), same: true, me });
-      return send(res, 200, null, stateResp(me));
+      const body = stateResp(me);
+      if (/gzip/.test(req.headers['accept-encoding'] || '') && body.length > 50000) { // 整份资料压缩后再送（Vercel 每次回应上限 4.5 MB；压缩后约十分之一，也省流量）
+        const ck = curV + '|' + me; if (gzCache.v !== curV) { gzCache.v = curV; gzCache.m.clear(); } let gz = gzCache.m.get(ck); if (!gz) { gz = zlib.gzipSync(body, { level: 6 }); gzCache.m.set(ck, gz); } res.statusCode = 200; res.setHeader('Content-Type', 'application/json; charset=utf-8'); res.setHeader('Content-Encoding', 'gzip'); res.setHeader('Vary', 'Accept-Encoding'); res.setHeader('Cache-Control', 'no-store'); return res.end(gz);
+      }
+      return send(res, 200, null, body);
     }
     if (op === 'act' && req.method === 'POST') {
       const b = req.body || {}; const fn = String(b.fn || ''); const args = Array.isArray(b.args) ? b.args.slice() : [];
