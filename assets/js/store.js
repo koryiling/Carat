@@ -330,7 +330,11 @@
     Object.keys(S.notifications || {}).forEach(k => { const n = S.notifications[k]; if (n.length > 100) n.length = 100; });
     if (S.boxOpens && S.boxOpens.length > 300) S.boxOpens.length = 300; if (S.broadcasts && S.broadcasts.length > 30) S.broadcasts.splice(0, S.broadcasts.length - 30);
   }
-  function save() { scheduleExternalize(); try { let js = JSON.stringify(S); if (js.length > 3500000) { prune(); js = JSON.stringify(S); } LS.setItem(KEY, js); lastRaw = js; } catch (e) { if (e && (e.name === 'QuotaExceededError' || e.code === 22)) { prune(); lastRaw = JSON.stringify(S); LS.setItem(KEY, lastRaw); } else throw e; } listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
+  // 懒存档（只在服务器打开）：动作只改内存，标记「有改动」；要用文字版时再 flush()
+  let lazy = false, dirty = false, mut = 0;
+  function setLazy(on) { lazy = !!on; }
+  function flush() { if (!dirty) return false; const js = JSON.stringify(S); LS.setItem(KEY, js); lastRaw = js; dirty = false; return true; }
+  function save() { mut++; if (lazy) { dirty = true; return; } scheduleExternalize(); try { let js = JSON.stringify(S); if (js.length > 3500000) { prune(); js = JSON.stringify(S); } LS.setItem(KEY, js); lastRaw = js; } catch (e) { if (e && (e.name === 'QuotaExceededError' || e.code === 22)) { prune(); lastRaw = JSON.stringify(S); LS.setItem(KEY, lastRaw); } else throw e; } listeners.forEach(fn => { try { fn(); } catch (e) { console.error(e); } }); }
   function reset() { LS.removeItem(KEY); if (G.ImgStore) G.ImgStore.clear().catch(() => {}); seed(); return S; }
   /* 图片 / 动效 / 音效转存 IndexedDB（ImgStore）：localStorage 只保留 "idb:key" 引用，避免本地存储已满 */
   let extTimer = null; const DATA_RE = /^(img:)?(data:(?:image|video|audio)\/[\s\S]*)$/;
@@ -352,6 +356,7 @@
   function tx(fn) {
     gTest = false;
     if (seedClock != null) return fn();
+    if (lazy) { const r = fn(); save(); return r; } // 懒存档：失败时由服务器自己恢复（回到上次 flush 的版本再补事件）
     // 存储没变就不重新解析（加快每个动作）；其他分页改过才重新读取
     try { const raw = LS.getItem(KEY); if (raw && raw !== lastRaw) { const s = JSON.parse(raw); if (s.meta && s.meta.version === VERSION) { S = s; migrateAll(); lastRaw = raw; } } } catch (e) { /* ignore */ }
     const backupRaw = lastRaw; const backup = backupRaw ? null : clone(S);
@@ -1407,8 +1412,8 @@
         jackpot: { enabled: false, threshold: 0, total: 0 } }, // 全服大奖：释放门槛 / 数量待确认
       carrot: { open: false, prices: { 1: 100, 10: 1000, 100: 10000 },
         rewards: { c_normal: 20, c_jade: 50, c_emerald: 80, c_sakura: 120, c_star: 200, c_amethyst: 400, c_gold: 1000, c_diamond: 3000, c_rainbow: 8000 },
-        weights: { c_normal: 4700, c_jade: 2600, c_emerald: 1300, c_sakura: 700, c_star: 400, c_amethyst: 200, c_gold: 70, c_diamond: 25, c_rainbow: 5 }, // 普通田约 81%（含宝箱）
-        goldenWeights: { c_normal: 4037, c_jade: 2600, c_emerald: 1600, c_sakura: 900, c_star: 500, c_amethyst: 250, c_gold: 80, c_diamond: 25, c_rainbow: 8 }, // 黄金田约 92%（含宝箱）
+        weights: { c_normal: 4405, c_jade: 2600, c_emerald: 1400, c_sakura: 800, c_star: 450, c_amethyst: 230, c_gold: 80, c_diamond: 30, c_rainbow: 5 }, // 普通田约 87.5%（含宝箱）
+        goldenWeights: { c_normal: 3941, c_jade: 2600, c_emerald: 1600, c_sakura: 900, c_star: 550, c_amethyst: 280, c_gold: 90, c_diamond: 30, c_rainbow: 9 }, // 黄金田约 97.5%（含宝箱）
         harvestPerDig: 1, decayPct: 10, chest: [[200, 60], [500, 25], [1000, 10], [3000, 4], [10000, 1]],
         golden: { slots: ['00:00', '06:00', '12:00', '18:00'], minutes: 10 }, superHarvest: { enabled: false, chance: 0.002, mode: 'allNine' } }, // 超级大丰收：规则未确认，暂不启用
       treasure: { open: false, gemPrice: 100, luckyShare: 0.05,
@@ -1673,6 +1678,7 @@
   }
   function migrateCarrotV2() { const G = ensureGames(); if (G.carrotV2) return false; G.carrotV2 = true; G.cfg.carrot.superHarvest.enabled = false; return true; } // 超级大丰收暂不启用
   function migrateSlotV2() { const G = ensureGames(); if (G.slotV2) return false; G.slotV2 = true; G.cfg.slot.mult = { three: 1.5, two: 1, none: 0 }; return true; }
+  function migrateCarrotV4() { const G = ensureGames(); if (G.carrotV4) return false; G.carrotV4 = true; const c = G.cfg.carrot; c.weights = { c_normal: 4405, c_jade: 2600, c_emerald: 1400, c_sakura: 800, c_star: 450, c_amethyst: 230, c_gold: 80, c_diamond: 30, c_rainbow: 5 }; c.goldenWeights = { c_normal: 3941, c_jade: 2600, c_emerald: 1600, c_sakura: 900, c_star: 550, c_amethyst: 280, c_gold: 90, c_diamond: 30, c_rainbow: 9 }; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; } // 回报率稍微调高：普通 ~87.5% / 黄金 ~97.5%
   function migrateDwwChips2() { const G = ensureGames(); if (G.dwwChips2) return false; G.dwwChips2 = true; G.cfg.dww.chips = [100, 1000, 5000, 10000]; return true; } // 筹码改成 100 / 1,000 / 5,000 / 10,000
   function migrateCarrotV3() { const G = ensureGames(); if (G.carrotV3) return false; G.carrotV3 = true; const c = G.cfg.carrot; c.weights = { c_normal: 4700, c_jade: 2600, c_emerald: 1300, c_sakura: 700, c_star: 400, c_amethyst: 200, c_gold: 70, c_diamond: 25, c_rainbow: 5 }; c.goldenWeights = { c_normal: 4037, c_jade: 2600, c_emerald: 1600, c_sakura: 900, c_star: 500, c_amethyst: 250, c_gold: 80, c_diamond: 25, c_rainbow: 8 }; c.chest = [[200, 60], [500, 25], [1000, 10], [3000, 4], [10000, 1]]; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; } // 回报率调低：原本普通 124% / 黄金 223%（平台亏钱）→ 约 81% / 92%
   function migrateSlotV3() { const G = ensureGames(); if (G.slotV3) return false; G.slotV3 = true; G.cfg.slot.odds = { three: 0.10, two: 0.55 }; return true; } // 玩家长期约拿回 70%
@@ -1685,7 +1691,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -1865,7 +1871,7 @@
     try { return withTime(e.t, () => tx(() => { if (e.me && S.users[e.me]) sweepExpired(e.me); return RAW[e.fn](...(e.args || [])); })); }
     finally { rng = prev; evSalt = ps; evCtr = pc; }
   }
-  function setStateQuiet(obj) { S = obj; const js = JSON.stringify(S); LS.setItem(KEY, js); lastRaw = js; } // 换成确认过的数据（不通知页面）
+  function setStateQuiet(obj) { S = obj; const js = JSON.stringify(S); LS.setItem(KEY, js); lastRaw = js; dirty = false; } // 换成确认过的数据（不通知页面）
   function adminPatch(actor, perm, patch) { // 后台的批量修改：本机算出改动，服务器按权限套用
     return adminTx(actor, perm, s => { Object.keys(patch.top || {}).forEach(k => { if (k === 'users' || k === 'meta' || k === 'processed' || k === 'rooms') return; s[k] = patch.top[k]; });
       Object.keys(patch.items || {}).forEach(k => { const arr = s[k]; if (!Array.isArray(arr) || k === 'ledger') return; (patch.items[k] || []).forEach(it => { if (!it || !it.id) return; const i = arr.findIndex(x => x && x.id === it.id);
@@ -1891,7 +1897,7 @@
     });
   }
   G.CaratStore = {
-    get S() { return S; }, setStateQuiet, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
+    get S() { return S; }, setStateQuiet, setLazy, flush, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,

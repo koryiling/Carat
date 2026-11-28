@@ -933,3 +933,7 @@ html, body { max-width: 100%; overflow-x: hidden; }
 .ca-res-ic { width: 34px; height: 34px; object-fit: contain; } .ca-res-row span { display: inline-flex; align-items: center; gap: 3px; font-weight: 800; color: #6E4527; } .ca-res-row span svg { width: 13px; height: 13px; color: #9C7BE0; }
 .ca-res-sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; } .ca-res-sum span { display: flex; flex-direction: column; align-items: center; padding: 6px; border-radius: 12px; background: #F4F8EF; font-size: 12px; color: #5D7A63; } .ca-res-sum b { font-size: 16px; color: #2F5A3D; } .ca-res-sum b.up { color: #2E8F55; } .ca-res-sum b.down { color: #C0504D; }
 @media (max-width: 400px) { .ca-modes button { font-size: 13px; } .ca-dig b { font-size: 14px; } .ca-pill { font-size: 11.5px; } }
+
+/* 粉丝勋章：手机快捷栏放不下 → 放在「更多功能」（电脑版快捷栏已有，就不重复） */
+.mg-only-m { display: none; }
+@media (max-width: 767px) { .mg-only-m { display: flex; } }

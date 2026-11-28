@@ -20,7 +20,9 @@ globalThis.localStorage = {
   removeItem: k => { if (k === KEY) cur = null; }
 };
 require('../assets/js/store.js');
-const C = globalThis.CaratStore;
+const C = globalThis.CaratStore; C.setLazy(true); // 每个动作不再整份转文字（资料再大也一样快）
+let flushV = -1; // 文字版（cur）对应的事件编号：动作失败时回到这里再补事件
+function flushNow() { C.flush(); flushV = curV; }
 
 /* 每个动作中「执行者」是第几个参数（服务器会强制换成登录的人） */
 const ACT = {
@@ -95,11 +97,11 @@ function queue(fn) { const run = () => guard(Promise.resolve().then(fn)); const 
 async function loadSnapshot() {
   let [r] = await db()`select version, data from carat_state where id = 1`;
   if (!r) { cur = null; C.reset(); await db()`insert into carat_state (id, version, data) values (1, 0, ${cur}) on conflict (id) do nothing`; [r] = await db()`select version, data from carat_state where id = 1`; }
-  cur = r.data; curV = +r.version; snapV = curV; C.load();
+  cur = r.data; curV = +r.version; snapV = curV; C.load(); flushV = curV;
   if (await externState()) await db()`update carat_state set data = ${cur}, updated_at = now() where id = 1 and version = ${curV}`; // 旧快照里的媒体搬出去后马上存回
 }
 const SNAP_EVERY = 50; // 每 50 个事件存一次快照（冷启动最多只需补 50 个）
-async function saveSnap(runner) { await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
+async function saveSnap(runner) { flushNow(); await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
 async function catchUp(runner) { // 套用快照之后的新事件
   for (;;) {
     const rows = await runner`select seq, ev from carat_events where seq > ${curV} order by seq limit 1000`;
@@ -109,6 +111,7 @@ async function catchUp(runner) { // 套用快照之后的新事件
     if (rows.length < 1000) return;
   }
 }
+function restore() { if (flushV < 0 || !cur) { curV = -1; return; } C.load(); curV = flushV; } // 回到上次 flush 的版本（之后的事件会由 catchUp 补上）
 async function readState() {
   return queue(async () => { await init(); try { if (curV < 0 || !cur) await loadSnapshot(); await catchUp(db()); } catch (e) { curV = -1; throw e; } return null; });
 }
@@ -122,8 +125,9 @@ async function commit(fn, args, t, extra) {
         await tx`select pg_advisory_xact_lock(4242)`;
         await catchUp(tx);
         const ev = Object.assign({ fn, args: args || [], t: t || Date.now(), seed: crypto.randomInt(1, 2147483646) }, extra || {});
-        const before = cur; const result = C.applyEvent(ev); // 规则不通过会直接抛出错误（不记事件）
-        if (cur === before) return { result, seq: curV };
+        const before = C.mutCount(); let result;
+        try { result = C.applyEvent(ev); } catch (e) { restore(); throw e; } // 规则不通过：内存可能改了一半 → 回到上次的文字版，下次补事件
+        if (C.mutCount() === before) return { result, seq: curV };
         const stored = Object.assign({}, ev); if (fn === 'resetUserPw') { stored.args = stored.args.slice(); stored.args[2] = '******'; } // 密码不进事件
         const [row] = await tx`insert into carat_events (ev) values (${JSON.stringify(stored)}) returning seq`;
         curV = +row.seq;
@@ -185,7 +189,7 @@ async function ensureUser(who) {
 /* ---------- 发给每个人的数据：去掉密码、别人的私聊和隐私记录 ---------- */
 let viewCache = { v: -1, parsed: null, out: new Map() };
 function viewFor(me) {
-  if (viewCache.v !== curV) viewCache = { v: curV, parsed: JSON.parse(cur), out: new Map() };
+  if (viewCache.v !== curV) { flushNow(); viewCache = { v: curV, parsed: JSON.parse(cur), out: new Map() }; }
   if (viewCache.out.has(me)) return viewCache.out.get(me);
   const S = viewCache.parsed; const u = S.users[me];
   const admin = (S.adminAccts || []).some(a => a.uid === me && a.status === 'active');

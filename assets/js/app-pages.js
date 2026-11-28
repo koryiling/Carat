@@ -404,7 +404,7 @@
     render() {
       const u = meU(); const g = C.guildOf(App.me); const online = isOnline(App.me);
       const quick = [['shop', 'mall', '商城', 'Mall', ''], ['crown', 'vip', 'VIP 特权', 'VIP', ''], ['eye', 'visitors', '访客', 'Visitors', ''], ['shield', 'guild', '我的公会', 'My guild', ''], g ? ['task', 'host', '任务中心', 'Tasks', ''] : ['badge', 'badges', '成就勋章', 'Badges', ''], ['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'q-hide-m']];
-      const more = [['room', 'roommedals', '房间勋章', 'Room medals'], ['gift', 'gifts', '礼物与背包', 'Gifts & backpack'], ['settings', 'settings', '设置', 'Settings']];
+      const more = [['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'mg-only-m'], ...(g ? [['badge', 'badges', '成就勋章', 'Badges']] : []), ['room', 'roommedals', '房间勋章', 'Room medals'], ['gift', 'gifts', '礼物与背包', 'Gifts & backpack'], ['settings', 'settings', '设置', 'Settings']];
       const adm = C.adminAcct(App.me); if (adm && adm.status === 'active') more.unshift(['shield', 'admin', '管理后台', 'Admin console']); // 仅管理员可见
       return `<div class="page me2">
         <div class="me2-main">
@@ -430,7 +430,7 @@
             <div class="g-hall">${giftHall(App.me, true, L('收到的礼物展馆', 'Gifts received'))}</div>
             <div class="g-notice">${noticeCard()}${badgeCard()}</div>
           </div>
-          <section class="lux-card more-list"><div class="lux-h"><span class="lh-ic">${icon('grid')}</span><b>${L('更多功能', 'More')}</b></div><div class="more-grid">${more.map(([ic, to, zh, en]) => `<div class="mg-i" data-a="go" data-to="${to}"><span class="e-ic">${icon(ic)}</span><span class="small b grow">${L(zh, en)}</span>${icon('next')}</div>`).join('')}</div>
+          <section class="lux-card more-list"><div class="lux-h"><span class="lh-ic">${icon('grid')}</span><b>${L('更多功能', 'More')}</b></div><div class="more-grid">${more.map(([ic, to, zh, en, cls]) => `<div class="mg-i ${cls || ''}" data-a="go" data-to="${to}"><span class="e-ic">${icon(ic)}</span><span class="small b grow">${L(zh, en)}</span>${icon('next')}</div>`).join('')}</div>
             ${g ? '' : `<p class="tiny muted" style="margin:8px 0 0">${L('「任务中心」仅公会成员可见，加入公会后出现。', '"Tasks" appear after you join a guild.')}</p>`}</section>
         </div>
       </div>`;
