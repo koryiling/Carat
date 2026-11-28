@@ -1271,3 +1271,112 @@ button:active, [data-a]:active { filter: brightness(.96); }
 @media (max-width: 767px) { .yy2-fu { padding: 8px; gap: 6px; } .yy2-fu .yy-tg-img { height: clamp(34px, 5.5dvh, 60px); } .yy2-fu .yy-tg b { font-size: 11px; } .yy2-fu .yy-mats { max-height: clamp(110px, calc(100dvh - 590px), 300px); } .yy2-fu .yy-sub { margin-bottom: 4px; } }
 
 @media (max-width: 767px) and (max-height: 700px) { .yy2-fu .yy-targets { display: flex; overflow-x: auto; gap: 6px; padding-bottom: 2px; } .yy2-fu .yy-tg { flex: 0 0 78px; } .yy2-fu .yy-tg-img { height: 34px; } .yy2-fu .yy-mats { max-height: 104px; } .yy2-fu .yy-bar { padding: 5px 8px; gap: 2px 8px; } .yy2-fu .yy-fuse { min-height: 40px; } }
+
+/* ===================== 装饰商城：实际显示 ===================== */
+/* 头像框：按原比例围在头像外（中央透明），不影响头像本身与排列 */
+.ava-wrap.has-df { overflow: visible; }
+.ava-wrap .deco-frame { position: absolute; left: 50%; top: 50%; width: 136%; height: 136%; transform: translate(-50%, -50%); object-fit: contain; pointer-events: none; z-index: 2; }
+.ava-wrap.has-df .frame { display: none; }
+/* 聊天气泡（短版）：宽高比例 = 原图，文字多一点就整体等比放大 */
+.dbub { position: relative; color: #3E2F22; word-break: break-word; overflow-wrap: anywhere; }
+.dbub.dbub-dark { color: #FFFFFF; text-shadow: 0 1px 2px rgba(40,20,80,.45); }
+.rm-bubble.dbub, .bub.dbub { background-color: transparent !important; box-shadow: none !important; border-width: 0 !important; border-radius: 0 !important; }
+.dbub-s { display: inline-flex !important; align-items: center; justify-content: center; text-align: center; aspect-ratio: var(--ar); max-width: 80%; background-position: center !important; background-size: 100% 100% !important; background-repeat: no-repeat !important; padding: 9% 16% 18% 16% !important; font-size: 14px; line-height: 1.3; }
+/* 聊天气泡（长版）：中间段延伸；左右两端装饰按原比例（单行 = 原图样子；多行时固定在左上 / 右下） */
+.dbub-l { display: inline-block !important; max-width: min(86%, 560px); min-height: 42px; padding: 11px calc(42px * var(--car) * .62) 11px calc(42px * var(--car) * .62) !important; background-position: center !important; background-size: 100% 100% !important; background-repeat: no-repeat !important; border-radius: 22px !important; font-size: 14px; line-height: 1.45; text-align: left; }
+.dbub-l .dbl { position: absolute; height: 42px; aspect-ratio: var(--car); background-position: center; background-size: contain; background-repeat: no-repeat; pointer-events: none; }
+.dbub-l .dbl-l { left: 0; top: 0; } .dbub-l .dbl-r { right: 0; bottom: 0; }
+.dbub .rm-quote { margin-bottom: 4px; font-size: 12px; opacity: .8; }
+.bub-row.mine .dbub { text-align: left; }
+/* 聊天尾灯：昵称后面的小装饰（不拉伸、不挡字） */
+.deco-tail { height: 18px; width: auto; max-width: 70px; object-fit: contain; vertical-align: middle; margin-left: 2px; filter: drop-shadow(0 0 3px rgba(255,236,170,.55)); animation: tailFloat 2.6s ease-in-out infinite alternate; }
+@media (min-width: 768px) { .deco-tail { height: 20px; max-width: 78px; } } @media (min-width: 1024px) { .deco-tail { height: 22px; max-width: 86px; } }
+@keyframes tailFloat { from { transform: translateY(1px); opacity: .88; } to { transform: translateY(-1.5px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .deco-tail { animation: none; } }
+/* 个人名片：美工底图 + 真实资料（位置对准图上的框；图上的示范文字被资料框盖住） */
+.ncard { position: relative; width: min(100%, 460px); aspect-ratio: 2.2; margin: 0 auto 12px; background-position: center; background-size: 100% 100%; background-repeat: no-repeat; container-type: inline-size; color: #3E2F22; }
+.nc-ava { position: absolute; left: 12.5%; top: 21%; width: 19%; aspect-ratio: 1; display: grid; place-items: center; }
+.nc-ava .ava-wrap, .nc-ava .ava { width: 100% !important; height: 100% !important; }
+.nc-dot { position: absolute; right: 6%; bottom: 6%; width: 12%; aspect-ratio: 1; border-radius: 50%; background: #B8B8B8; box-shadow: 0 0 0 2px #fff; } .nc-dot.on { background: #3FBF6A; }
+.nc-f { position: absolute; left: 40%; display: flex; align-items: center; gap: 4px; padding: 0 3cqw; border-radius: 99px; background: rgba(255,255,255,.94); font-size: clamp(10px, 3.1cqw, 14px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
+.nc-name { top: 16%; height: 12%; width: 37%; } .nc-name b { overflow: hidden; text-overflow: ellipsis; } .nc-sx { font-style: normal; font-weight: 900; } .nc-sx.female { color: #E86A9A; } .nc-sx.male { color: #4C8DDC; }
+.nc-id { top: 31%; height: 12%; width: 37%; color: #6E6252; }
+.nc-lv { top: 46%; height: 12%; width: 31%; } .nc-lv > * { transform: scale(.85); transform-origin: left center; flex: none; }
+.nc-sig { left: 17%; top: 66.5%; height: 13%; width: 57%; color: #7A6A92; font-size: clamp(10px, 2.9cqw, 13px); }
+.ncard.t-celestial_dream { color: #fff; } .ncard.t-celestial_dream .nc-f { background: rgba(255,255,255,.92); color: #4A3560; }
+
+/* 气泡图片的优先级要高过「拿掉原本底色」那条 */
+.dbub.dbub-s { background-size: 100% 100% !important; }
+.dbub.dbub-l { background-size: 100% 100% !important; }
+
+/* 气泡 · 一行长消息（三段式，固定一行高）与多行（九宫格） */
+.dbub.dbub-l { white-space: nowrap; height: 42px; min-height: 0; padding-top: 0 !important; padding-bottom: 0 !important; display: inline-flex !important; align-items: center; padding-left: calc(42px * var(--car) * .66) !important; padding-right: calc(42px * var(--car) * .66) !important; }
+.dbub .dbt { position: relative; z-index: 1; }
+.dbub-l .dbl { z-index: 0; height: 100%; }
+.dbub.dbub-m { display: inline-block !important; max-width: min(86%, 520px); border-style: solid !important; border-color: transparent !important; border-width: 26px 26px 30px 26px !important; border-image-slice: 38% 32% 42% 32% fill; border-image-width: 26px 26px 30px 26px; border-image-repeat: stretch; padding: 0 4px !important; font-size: 14px; line-height: 1.45; text-align: left; }
+.dbub.dbub-m .dbt { display: block; margin: -6px 0 -8px; }
+
+/* 名片资料框：完全盖住图上的示范文字 */
+.nc-f { left: 38.5%; } .nc-name { top: 14.5%; height: 14%; width: 39%; } .nc-id { top: 29.5%; height: 14%; width: 39%; } .nc-lv { top: 44.5%; height: 14%; width: 33%; } .nc-sig { left: 16%; top: 65%; height: 15.5%; width: 59%; }
+
+/* 私聊：短气泡不被压窄 */
+.bub-row .dbub { flex: none; } .bub-row .dbub-s { flex-shrink: 0; }
+/* 名片：资料区一整块底板，完全盖住图上的示范文字 */
+.ncard::before { content: ""; position: absolute; left: 38%; top: 12.5%; width: 41%; height: 47.5%; border-radius: 14px; background: rgba(255,255,255,.95); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.ncard .nc-f { background: transparent; box-shadow: none; } .ncard .nc-sig { background: rgba(255,255,255,.95); }
+.nc-name { top: 15%; } .nc-id { top: 30%; } .nc-lv { top: 44.5%; }
+.ncard .nc-name, .ncard .nc-id, .ncard .nc-lv { border-bottom: 1px dashed rgba(160,130,90,.25); border-radius: 0; width: 37%; left: 40%; }
+.ncard .nc-lv { border-bottom: 0; }
+
+.ncard .nc-sig { left: 14.5%; width: 62.5%; }
+.dbub-s { white-space: nowrap; }
+
+/* ===================== 装饰商城页面（暖绿 · 奶油，延续 App 主题） ===================== */
+.dshop { max-width: 1280px; margin: 0 auto; }
+.ds-coin { display: inline-flex; align-items: center; gap: 4px; padding: 5px 12px; border-radius: 18px; background: #FFF8E6; border: 1px solid #EBDDBA; font-weight: 800; } .ds-coin svg { width: 15px; height: 15px; color: #B58B3C; }
+.ds-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 10px; }
+.ds-body { display: block; }
+.ds-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 10px; scrollbar-width: none; } .ds-tabs::-webkit-scrollbar { display: none; }
+.ds-tabs button { flex: none; min-height: 40px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; border-radius: 20px; font-weight: 800; font-size: 14px; color: #3F5A47; background: #FFFDF6; border: 1.5px solid #E6DDC4; }
+.ds-tabs button i { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 10px; background: #EEF3E8; color: #5E7A63; }
+.ds-tabs button.on { color: #fff; background: linear-gradient(180deg, #4F7C5F, #3A6249); border-color: #3A6249; } .ds-tabs button.on i { background: rgba(255,255,255,.25); color: #fff; }
+.ds-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.ds-card { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 8px 10px; border-radius: 18px; background: #FFFDF6; border: 1.5px solid #EFE6CE; box-shadow: 0 2px 8px rgba(80,70,40,.06); min-width: 0; }
+.ds-prev { width: 100%; aspect-ratio: 4 / 3; display: grid; place-items: center; border-radius: 14px; background: radial-gradient(circle at 50% 45%, #FFFFFF, #F3EEDF); overflow: hidden; }
+.dp-img { max-width: 92%; max-height: 92%; object-fit: contain; }
+.ds-name { font-size: 14px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ds-price { display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; font-weight: 800; color: #9A7A3A; } .ds-price svg { width: 12px; height: 12px; }
+.ds-own { font-size: 11px; font-weight: 800; color: #4F7C5F; padding: 1px 8px; border-radius: 10px; background: #EAF3E6; } .ds-own.perm { color: #8A5A10; background: #FFF1C8; } .ds-own.exp { color: #8E8E8E; background: #EFEFEF; }
+.ds-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; margin-top: 2px; } .ds-acts .btn { min-height: 36px; }
+/* 预览 */
+.dp { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
+.dp-frame .ava-wrap { position: relative; display: inline-block; } .dp-frame .ava { border-radius: 50%; overflow: hidden; display: block; } .dp-frame .ava img { width: 100%; height: 100%; object-fit: cover; }
+.dp-tail { flex-direction: row; gap: 4px; padding: 8px 12px; border-radius: 14px; background: #2E4A3A; } .dp-name { color: #fff; font-weight: 800; font-size: 13px; } .dp-tail .deco-tail { height: 22px; max-width: 96px; }
+.dp-bubble { width: 100%; align-items: stretch; gap: 10px; padding: 10px; border-radius: 14px; background: #2E4A3A; } .dp-say b { display: block; color: #E8F0E4; font-size: 12px; margin-bottom: 2px; }
+/* 详情 / 购买窗口 */
+.ds-modal { width: min(560px, 96vw); }
+.ds-big { display: grid; place-items: center; min-height: 150px; padding: 12px; border-radius: 16px; background: radial-gradient(circle at 50% 40%, #FFFFFF, #F3EEDF); margin-bottom: 8px; }
+.ds-big .ncard { width: min(100%, 420px); margin: 0; }
+.ds-ownbar { padding: 8px 12px; border-radius: 12px; background: #EAF3E6; color: #3F5A47; font-size: 13px; font-weight: 700; margin-bottom: 8px; }
+.ds-durs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ds-dur { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 4px; border-radius: 14px; border: 2px solid #E6DDC4; background: #FFFDF6; cursor: pointer; min-height: 56px; }
+.ds-dur input { position: absolute; opacity: 0; pointer-events: none; } .ds-dur b { font-size: 14px; } .ds-dur span { display: inline-flex; align-items: center; gap: 3px; font-weight: 800; color: #9A7A3A; } .ds-dur span svg { width: 12px; height: 12px; }
+.ds-dur.on { border-color: #3A6249; background: #EEF6EE; box-shadow: 0 0 0 3px rgba(58,98,73,.15); }
+.ds-sum { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 10px; font-size: 13px; color: #5E6B5F; } .ds-sum b { color: #2F4A38; }
+.ds-short { margin: 8px 0 0; padding: 8px 12px; border-radius: 12px; background: #FDECEC; color: #B43C3C; font-size: 13px; font-weight: 700; }
+/* 我的装饰 */
+.dm-list { display: flex; flex-direction: column; gap: 8px; }
+.dm-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; background: #FFFDF6; border: 1.5px solid #EFE6CE; }
+.dm-row.on { border-color: #4F7C5F; background: #F2F8EF; } .dm-row.exp { opacity: .6; }
+.dm-img { width: 64px; height: 56px; display: grid; place-items: center; border-radius: 12px; background: #F6F1E3; } .dm-img img { max-width: 100%; max-height: 100%; object-fit: contain; } .dm-img .sw { width: 32px; height: 32px; border-radius: 50%; display: block; }
+.dm-t { min-width: 0; } .dm-t b { margin-right: 6px; } .dm-t .tag { margin-right: 4px; font-size: 10.5px; }
+.dm-act .btn { min-height: 36px; min-width: 64px; }
+/* 平板 */
+@media (min-width: 768px) { .ds-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; } }
+/* 电脑：左边分类、右边商品 */
+@media (min-width: 1024px) {
+  .ds-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .ds-body .ds-tabs { flex-direction: column; position: sticky; top: 12px; overflow: visible; } .ds-body .ds-tabs button { justify-content: space-between; min-height: 46px; }
+  .ds-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+}
+@media (max-width: 767px) { .overlay:has(.ds-modal) { align-items: flex-end; padding: 0; } .ds-modal { width: 100vw; max-height: 92dvh; border-radius: 22px 22px 0 0; padding-bottom: env(safe-area-inset-bottom); } .dm-row { grid-template-columns: 52px minmax(0, 1fr); } .dm-img { width: 52px; height: 48px; } .dm-act { grid-column: 1 / -1; display: flex; justify-content: flex-end; } }

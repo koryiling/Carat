@@ -93,7 +93,7 @@
     const peer = d.users.find(x => x !== App.me) || App.me; const u = user(peer); const m = C.convMeta(App.me, d.id);
     const msgs = d.msgs.filter(x => x.at > m.deletedBefore); const blocked = (S().blacklist[App.me] || []).includes(peer);
     return `<div class="conv"><header class="conv-h"><button class="icon-btn" data-a="goChat">${icon('back')}</button>${ava(peer, 38, { dot: true })}<div class="grow"><b>${esc(u.nickname)}</b> ${gMark(peer)}<div class="tiny ${isOnline(peer) ? 'on-txt' : 'muted'}">${isOnline(peer) ? 'Online' : 'Offline'}</div></div><button class="icon-btn" data-a="profile" data-id="${peer}">${icon('more')}</button></header>
-      <div class="conv-msgs" id="convMsgs" data-scroll="conv-${d.id}" data-stick="bottom">${msgs.map((x, i) => { const mine = x.from === App.me; const showT = i === 0 || x.at - msgs[i - 1].at > 600000; return `${showT ? `<div class="conv-time">${fullTime(x.at)}</div>` : ''}<div class="bub-row ${mine ? 'mine' : ''}">${mine ? '' : ava(x.from, 32)}${x.sticker ? `<div class="bub stk"><img class="stk-msg" src="${(C.STICKERS.find(s => s.id === x.sticker) || {}).src}" alt=""></div>` : `<div class="bub">${esc(x.text)}${x.auto ? ` <span class="tag-sim">◎ ${L('模拟回复', 'Auto')}</span>` : ''}</div>`}${mine ? ava(x.from, 32) : ''}</div>`; }).join('')}</div>
+      <div class="conv-msgs" id="convMsgs" data-scroll="conv-${d.id}" data-stick="bottom">${msgs.map((x, i) => { const mine = x.from === App.me; const showT = i === 0 || x.at - msgs[i - 1].at > 600000; return `${showT ? `<div class="conv-time">${fullTime(x.at)}</div>` : ''}<div class="bub-row ${mine ? 'mine' : ''}">${mine ? '' : ava(x.from, 32)}${x.sticker ? `<div class="bub stk"><img class="stk-msg" src="${(C.STICKERS.find(s => s.id === x.sticker) || {}).src}" alt=""></div>` : (App.decoBubble && App.decoBubble(x.from, esc(x.text), x.text, 'bub')) || `<div class="bub">${esc(x.text)}${x.auto ? ` <span class="tag-sim">◎ ${L('模拟回复', 'Auto')}</span>` : ''}</div>`}${mine ? ava(x.from, 32) : ''}</div>`; }).join('')}</div>
       ${blocked ? `<div class="conv-blocked">${L('你已将对方加入黑名单', 'You blocked this user')} <button class="btn xs ghost" data-a="toggleBlock" data-id="${peer}">${L('移出黑名单', 'Unblock')}</button></div>` : `<div class="conv-input"><button class="icon-btn" data-a="dmEmoji" title="${L('表情', 'Stickers')}">${icon('smile')}</button><input id="dmText" maxlength="500" placeholder="${L('发消息…', 'Message…')}" data-enter="sendDm" autocomplete="off"><button class="btn sm" data-a="sendDm" data-id="${peer}">${icon('send')}</button></div>`}</div>`;
   }
   act.goChat = () => go('chat');
@@ -403,8 +403,8 @@
     tab: 'me', title: () => L('我', 'Me'),
     render() {
       const u = meU(); const g = C.guildOf(App.me); const online = isOnline(App.me);
-      const quick = [['shop', 'mall', '商城', 'Mall', ''], ['crown', 'vip', 'VIP 特权', 'VIP', ''], ['eye', 'visitors', '访客', 'Visitors', ''], ['shield', 'guild', '我的公会', 'My guild', ''], g ? ['task', 'host', '任务中心', 'Tasks', ''] : ['badge', 'badges', '成就勋章', 'Badges', ''], ['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'q-hide-m']];
-      const more = [['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'mg-only-m'], ...(g ? [['badge', 'badges', '成就勋章', 'Badges']] : []), ['room', 'roommedals', '房间勋章', 'Room medals'], ['gift', 'gifts', '礼物与背包', 'Gifts & backpack'], ['settings', 'settings', '设置', 'Settings']];
+      const quick = [['shop', 'mall', '装饰商城', 'Decor Shop', ''], ['crown', 'vip', 'VIP 特权', 'VIP', ''], ['eye', 'visitors', '访客', 'Visitors', ''], ['shield', 'guild', '我的公会', 'My guild', ''], g ? ['task', 'host', '任务中心', 'Tasks', ''] : ['badge', 'badges', '成就勋章', 'Badges', ''], ['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'q-hide-m']];
+      const more = [['shop', 'myDeco', '我的装饰', 'My decorations'], ['medal', 'fanmedals', '粉丝勋章', 'Fan medals', 'mg-only-m'], ...(g ? [['badge', 'badges', '成就勋章', 'Badges']] : []), ['room', 'roommedals', '房间勋章', 'Room medals'], ['gift', 'gifts', '礼物与背包', 'Gifts & backpack'], ['settings', 'settings', '设置', 'Settings']];
       const adm = C.adminAcct(App.me); if (adm && adm.status === 'active') more.unshift(['shield', 'admin', '管理后台', 'Admin console']); // 仅管理员可见
       return `<div class="page me2">
         <div class="me2-main">
@@ -430,7 +430,7 @@
             <div class="g-hall">${giftHall(App.me, true, L('收到的礼物展馆', 'Gifts received'))}</div>
             <div class="g-notice">${noticeCard()}${badgeCard()}</div>
           </div>
-          <section class="lux-card more-list"><div class="lux-h"><span class="lh-ic">${icon('grid')}</span><b>${L('更多功能', 'More')}</b></div><div class="more-grid">${more.map(([ic, to, zh, en, cls]) => `<div class="mg-i ${cls || ''}" data-a="go" data-to="${to}"><span class="e-ic">${icon(ic)}</span><span class="small b grow">${L(zh, en)}</span>${icon('next')}</div>`).join('')}</div>
+          <section class="lux-card more-list"><div class="lux-h"><span class="lh-ic">${icon('grid')}</span><b>${L('更多功能', 'More')}</b></div><div class="more-grid">${more.map(([ic, to, zh, en, cls]) => `<div class="mg-i ${cls || ''}" data-a="${to === 'myDeco' ? 'myDeco' : 'go'}" data-to="${to}"><span class="e-ic">${icon(ic)}</span><span class="small b grow">${L(zh, en)}</span>${icon('next')}</div>`).join('')}</div>
             ${g ? '' : `<p class="tiny muted" style="margin:8px 0 0">${L('「任务中心」仅公会成员可见，加入公会后出现。', '"Tasks" appear after you join a guild.')}</p>`}</section>
         </div>
       </div>`;
@@ -503,7 +503,7 @@
   /* =====================================================================
    * 钱包（双钱包，最高优先级）
    * ===================================================================== */
-  const CATS = { all: ['全部', 'All'], recharge: ['充值', 'Top-up'], gift_recv: ['收礼', 'Gifts received'], gift_send: ['送礼', 'Gifts sent'], withdraw: ['提现', 'Withdraw'], cashback: ['返现', 'Cashback'], redeem: ['兑换码', 'Redeem'], reward: ['奖励', 'Rewards'], mall: ['商城', 'Mall'], game: ['游戏', 'Games'], admin_adjust: ['Admin 调整', 'Admin adj.'], reversal: ['冲正', 'Reversal'], init: ['新人福利', 'Welcome'] };
+  const CATS = { all: ['全部', 'All'], deco: ['装饰商城消费', 'Decoration Purchase'], recharge: ['充值', 'Top-up'], gift_recv: ['收礼', 'Gifts received'], gift_send: ['送礼', 'Gifts sent'], withdraw: ['提现', 'Withdraw'], cashback: ['返现', 'Cashback'], redeem: ['兑换码', 'Redeem'], reward: ['奖励', 'Rewards'], mall: ['商城', 'Mall'], game: ['游戏', 'Games'], admin_adjust: ['Admin 调整', 'Admin adj.'], reversal: ['冲正', 'Reversal'], init: ['新人福利', 'Welcome'] };
   App.CATS = CATS;
   P.wallet = {
     tab: 'me', title: () => L('钱包', 'Wallet'),
@@ -555,6 +555,7 @@
     if (e.cat === 'redeem') sub = L('兑换码 ', 'Code ') + m.code;
     if (e.cat === 'mall') { const it = S().mall.find(x => x.id === m.itemId); sub = (it ? T(it.name) : m.itemId) + ' · ' + ({ d7: L('7天', '7d'), d30: L('30天', '30d'), perm: L('永久', 'Perm') })[m.dur]; }
     if (e.cat === 'admin_adjust') sub = L('原因：', 'Reason: ') + m.reason;
+    if (e.cat === 'deco') sub = (m.name ? T(m.name) : m.itemId) + ' · ' + ({ d7: L('7 天', '7 days'), d30: L('30 天', '30 days'), perm: L('永久', 'Permanent') }[m.dur] || m.dur);
     if (e.cat === 'reversal') sub = L('冲正 ', 'Reversal of ') + m.reversalOf + ' · ' + m.reason;
     if (e.cat === 'init') sub = L('新用户赠送', 'New user bonus');
     if (e.cat === 'game_bet' || e.cat === 'game_reward') {
@@ -726,34 +727,74 @@
     return '';
   }
   App.itemPreview = itemPreview;
+  /* ===================== 装饰商城（头像框 / 聊天气泡 / 聊天尾灯 / 个人名片） ===================== */
+  const DCATS = [['frame', '头像框', 'Avatar Frame'], ['bubble', '聊天气泡', 'Chat Bubble'], ['chattail', '聊天尾灯', 'Chat Tail'], ['namecard', '个人名片', 'Profile Card']];
+  const DSRC = { mall: ['普通商城购买', 'Shop purchase'], vip: ['VIP 专属', 'VIP perk'], host: ['主播等级专属', 'Host level perk'], rank: ['排行榜奖励', 'Ranking reward'], event: ['活动奖励', 'Event reward'], admin: ['Admin 发放', 'Admin grant'], redeem: ['兑换码领取', 'Redeem code'] };
+  const DUR3 = [['d7', '7 天', '7 days'], ['d30', '30 天', '30 days'], ['perm', '永久', 'Permanent']];
+  const fmtLeftD = ms => { if (ms === Infinity) return L('永久', 'Permanent'); const d = Math.floor(ms / C.DAY), h = Math.floor(ms % C.DAY / 3600000); return d ? L(d + ' 天 ' + h + ' 小时', d + 'd ' + h + 'h') : L(h + ' 小时 ' + Math.floor(ms % 3600000 / 60000) + ' 分', h + 'h ' + Math.floor(ms % 3600000 / 60000) + 'm'); };
+  const myDeco = id => (S().inventory[App.me] || []).find(i => i.itemId === id && i.source === 'mall');
+  // 真实预览：用自己的头像 / 昵称 / 资料
+  function decoPreview(it, big) { const me = meU(); const n = esc(me.nickname);
+    if (it.cat === 'frame') return '<div class="dp dp-frame"><span class="ava-wrap has-df" style="width:' + (big ? 96 : 58) + 'px;height:' + (big ? 96 : 58) + 'px"><span class="ava" style="width:100%;height:100%">' + (me.avatarImg ? '<img src="' + me.avatarImg + '" alt="">' : A.avatar(me.avatarSeed, big ? 96 : 58)) + '</span><img class="deco-frame" src="' + it.art.main + '" alt=""></span></div>';
+    if (it.cat === 'bubble') return big ? '<div class="dp dp-bubble"><div class="dp-say"><b>' + n + '</b>' + (App.decoBubbleOf ? App.decoBubbleOf(it, L('你好～', 'Hi~')) : '') + '</div><div class="dp-say"><b>' + n + '</b>' + (App.decoBubbleOf ? App.decoBubbleOf(it, L('今晚一起来玩游戏吧！', 'Play with us tonight!')) : '') + '</div><div class="dp-say"><b>' + n + '</b>' + (App.decoBubbleOf ? App.decoBubbleOf(it, L('这是一段比较长的消息，气泡会跟着文字长度自动调整，装饰不会变形。', 'A longer message: the bubble grows with the text and the decorations never stretch.')) : '') + '</div></div>' : '<img class="dp-img" src="' + it.art.preview + '" alt="" loading="lazy">';
+    if (it.cat === 'chattail') return '<div class="dp dp-tail"><span class="dp-name">' + n + '</span><img class="deco-tail" src="' + it.art.main + '" alt=""></div>' + (big ? '<div class="dp-tail-note tiny muted">' + L('显示在公屏昵称后面', 'Shown after your name in room chat') + '</div>' : '');
+    return big && App.nameCard ? App.nameCard(App.me, it) : '<img class="dp-img" src="' + it.art.preview + '" alt="" loading="lazy">'; }
   P.mall = {
-    tab: 'me', title: () => L('商城', 'Mall'),
+    tab: 'me', title: () => L('装饰商城', 'Decoration Shop'),
     render() {
-      const u = meU();
-      if (ui.mallMine) return mallMine();
-      const items = S().mall.filter(m => m.listed && m.cat === ui.mallCat);
-      return `<div class="page mall">${back(L('商城', 'Mall'), `<button class="btn sm soft" data-a="mallMine">${icon('me')} ${L('我的', 'Mine')}</button>`)}
-        <div class="row between mb8"><span class="small">${L('币币余额', 'Coins')}: <b>${num(u.coins)}</b></span><span class="tiny muted">${L('首次装备才开始计时，卸下暂停', 'Timer starts on first equip; pauses when unequipped')}</span></div>
-        <div class="chips mb12">${MCATS.map(([k, zh, en]) => `<button class="chip ${ui.mallCat === k ? 'on' : ''}" data-a="mallCat" data-k="${k}">${L(zh, en)}</button>`).join('')}</div>
-        ${ui.mallCat === 'voiceprint' ? `` : ''}
-        <div class="mall-grid">${items.map(it => `<div class="mall-item card" data-a="buyItem" data-id="${it.id}"><div class="mi-prev">${itemPreview(it)}</div><b class="small">${esc(T(it.name))}</b><div class="mi-prices">${Object.entries(it.prices).map(([d, p]) => `<span><i>${({ d7: L('7天', '7d'), d30: L('30天', '30d'), perm: L('永久', 'Perm') })[d]}</i> ${icon('diamond')}${num(p)}</span>`).join('')}</div></div>`).join('')}</div>
-        
-      </div>`;
+      const u = meU(); if (ui.mallMine) return mallMine();
+      if (!DCATS.some(c => c[0] === ui.mallCat)) ui.mallCat = 'frame';
+      const items = S().mall.filter(m => m.deco && m.listed && m.cat === ui.mallCat).sort((a, b) => (a.sort || 0) - (b.sort || 0));
+      return '<div class="page dshop">' + back(L('装饰商城', 'Decoration Shop'), '<span class="ds-coin">' + icon('diamond') + '<b>' + num(u.coins) + '</b></span>') +
+        '<div class="ds-bar"><button class="btn sm soft" data-a="mallMine">' + icon('me') + ' ' + L('我的装饰', 'My decorations') + '</button><button class="btn sm ghost" data-a="decoOrders">' + icon('list') + ' ' + L('购买记录', 'Purchases') + '</button></div>' +
+        '<div class="ds-body"><div class="ds-tabs">' + DCATS.map(([k, zh, en]) => '<button class="' + (ui.mallCat === k ? 'on' : '') + '" data-a="mallCat" data-k="' + k + '">' + L(zh, en) + '<i>' + S().mall.filter(m => m.deco && m.listed && m.cat === k).length + '</i></button>').join('') + '</div>' +
+        '<div class="ds-grid">' + items.map(it => { const own = myDeco(it.id); const exp = own && C.isExpired(own); const min = Math.min(...Object.values(it.prices));
+          const st = own ? (own.perm ? '<span class="ds-own perm">' + L('永久拥有', 'Owned forever') + '</span>' : exp ? '<span class="ds-own exp">' + L('已过期', 'Expired') + '</span>' : '<span class="ds-own">' + L('已拥有 · 剩 ', 'Owned · ') + fmtLeftD(C.remainingOf(own)) + '</span>') : '';
+          return '<div class="ds-card"><button class="ds-prev" data-a="decoOpen" data-id="' + it.id + '">' + decoPreview(it, false) + '</button><b class="ds-name">' + esc(T(it.name)) + '</b><span class="ds-price">' + icon('diamond') + num(min) + L(' 币币起', '+') + '</span>' + st +
+            '<div class="ds-acts"><button class="btn xs ghost" data-a="decoOpen" data-id="' + it.id + '">' + L('预览', 'Preview') + '</button>' + (own && own.perm ? '<button class="btn xs" disabled>' + L('已永久', 'Owned') + '</button>' : '<button class="btn xs" data-a="decoOpen" data-id="' + it.id + '">' + (own && !exp ? L('续费', 'Renew') : L('购买', 'Buy')) + '</button>') + '</div></div>'; }).join('') + '</div></div></div>';
     }
   };
-  function mallMine() {
-    const inv = (S().inventory[App.me] || []).slice().sort((a, b) => (b.equipped - a.equipped) || (C.isExpired(a) - C.isExpired(b)));
-    return `<div class="page mall">${back(L('我的商品', 'My items'), `<button class="btn sm soft" data-a="mallMine">${icon('shop')} ${L('返回商城', 'Shop')}</button>`)}
-      <div class="list card">${inv.map(i => { const it = S().mall.find(m => m.id === i.itemId); const exp = C.isExpired(i); const rem = C.remainingOf(i); const started = i.perm || i.activeSince != null || i.remainingMs < ({ d7: 7, d30: 30 }[Object.keys(it.prices).find(k => k !== 'perm')] || 0) * C.DAY;
-        return `<div class="li inv ${exp ? 'expired' : ''}"><div class="mi-prev sm">${itemPreview(it, 44)}</div><div class="grow"><div class="row"><b class="small">${esc(T(it.name))}</b><span class="tag gray">${L(...MCATS.find(c => c[0] === it.cat).slice(1))}</span></div>
-          <div class="tiny muted">${exp ? `<span style="color:var(--red)">${L('已过期失效', 'Expired')}</span>` : i.perm ? L('永久', 'Permanent') : `${L('剩余', 'Left')} <b>${dur(rem)}</b> · ${i.equipped ? L('计时中', 'Counting') : i.activeSince == null && !started ? L('未开始计时', 'Not started') : L('已暂停', 'Paused')}`}</div></div>
-          ${exp ? '' : i.equipped ? `<button class="btn xs ghost" data-a="unequip" data-id="${i.instId}">${L('卸下', 'Unequip')}</button>` : `<button class="btn xs" data-a="equip" data-id="${i.instId}">${L('装备', 'Equip')}</button>`}</div>`; }).join('') || `<div class="empty">${A.emblem(90, 'sleep')}<div>${L('还没有商品，去商城逛逛吧', 'No items yet')}</div></div>`}</div>
-      <p class="tiny muted mt8">${L('同类商品同一时间只能装备一件；装备新的会自动暂停旧的。到期自动失效。', 'One item per category; equipping another pauses the old one. Expired items deactivate automatically.')}</p></div>`;
-  }
+  // 商品详情 / 购买窗口（期限单选、显示最终扣除）
+  act.decoOpen = el => { const it = S().mall.find(m => m.id === el.dataset.id); if (!it) return; const own = myDeco(it.id); ui.dbuy = { id: it.id, dur: own && !C.isExpired(own) ? 'd30' : 'd7', req: rid(), busy: false };
+    modal({ id: 'dbuy', cls: 'ds-modal', title: esc(T(it.name)) + ' · ' + L(...(DCATS.find(c => c[0] === it.cat) || ['', '', '']).slice(1)), body: '<div id="dbuyBody"></div>' }); renderDBuy(); };
+  function renderDBuy() { const b = document.getElementById('dbuyBody'); if (!b || !ui.dbuy) return; const it = S().mall.find(m => m.id === ui.dbuy.id); const u = meU(); const own = myDeco(it.id); const exp = own && C.isExpired(own);
+    const price = it.prices[ui.dbuy.dur]; const short = u.coins < price; const permOwned = own && own.perm;
+    const newExp = ui.dbuy.dur === 'perm' ? L('永久', 'Permanent') : new Date(Math.max(own && !exp && own.expiresAt ? own.expiresAt : 0, C.now()) + (ui.dbuy.dur === 'd7' ? 7 : 30) * C.DAY).toLocaleString();
+    b.innerHTML = '<div class="ds-big">' + decoPreview(it, true) + '</div><p class="small muted center">' + esc(T(it.desc || { zh: '', en: '' })) + '</p>' +
+      (own ? '<div class="ds-ownbar">' + (permOwned ? L('你已永久拥有这款装饰', 'You own this permanently') : exp ? L('你的这款装饰已过期', 'Yours has expired') : L('你已拥有，剩余 ', 'You own it — ') + fmtLeftD(C.remainingOf(own)) + L('（到期：' + new Date(own.expiresAt).toLocaleString() + '）', ' (until ' + new Date(own.expiresAt).toLocaleString() + ')')) + '</div>' : '') +
+      (permOwned ? '' : '<div class="ds-durs">' + DUR3.map(([k, zh, en]) => '<label class="ds-dur ' + (ui.dbuy.dur === k ? 'on' : '') + '"><input type="radio" name="ddur" value="' + k + '" ' + (ui.dbuy.dur === k ? 'checked' : '') + '><b>' + L(zh, en) + '</b><span>' + icon('diamond') + num(it.prices[k]) + '</span></label>').join('') + '</div>' +
+        '<div class="ds-sum"><span>' + L('币币余额', 'Balance') + ' <b>' + num(u.coins) + '</b></span><span>' + L('本次扣除', 'You pay') + ' <b class="amt-neg">' + num(price) + '</b></span><span>' + L('购买后到期', 'New expiry') + ' <b>' + newExp + '</b></span></div>' +
+        (short ? '<p class="ds-short">' + L('余额不足：需要 ' + num(price) + ' 币币，现有 ' + num(u.coins) + ' 币币', 'Not enough coins: need ' + num(price) + ', you have ' + num(u.coins)) + '</p>' : '') +
+        '<button class="btn block mt8" id="dbuyGo" ' + (short ? 'disabled' : '') + '>' + L('确认购买（扣 ' + num(price) + ' 币币）', 'Buy for ' + num(price) + ' coins') + '</button>');
+    b.querySelectorAll('input[name=ddur]').forEach(r => r.addEventListener('change', () => { ui.dbuy.dur = r.value; ui.dbuy.req = rid(); renderDBuy(); }));
+    const go = b.querySelector('#dbuyGo'); if (go) go.addEventListener('click', () => { if (ui.dbuy.busy) return; ui.dbuy.busy = true; go.disabled = true; // 防连点
+      const r = guard(() => C.buyDeco(App.me, it.id, ui.dbuy.dur, ui.dbuy.req)); ui.dbuy.busy = false; if (!r) { renderDBuy(); return; } if (r.duplicate) return;
+      const iid = r.instId; closeAll(); App.render();
+      modal({ id: 'dok', cls: 'ds-modal', title: L('购买成功', 'Purchased'), body: '<div class="ds-big">' + decoPreview(it, false) + '</div><p class="center small">' + esc(T(it.name)) + ' · ' + (r.perm ? L('永久', 'Permanent') : L('到期：', 'Until ') + new Date(r.expiresAt).toLocaleString()) + '</p><p class="tiny muted center">' + L('已放入「我的装饰」，不会自动替换你正在佩戴的装饰。', 'Added to My decorations — your current one stays on until you switch.') + '</p>',
+        foot: '<div class="row" style="gap:8px"><button class="btn ghost grow" data-a="closeModal">' + L('稍后佩戴', 'Later') + '</button><button class="btn grow" data-a="decoWearNow" data-id="' + iid + '">' + L('立即佩戴', 'Wear now') + '</button></div>' }); }); }
+  act.decoWearNow = el => { if (guard(() => C.equip(App.me, el.dataset.id))) { closeAll(); toast(L('已佩戴', 'Now wearing'), 'ok'); App.render(); } };
+  // 我的装饰
+  function mallMine() { if (!DCATS.some(c => c[0] === ui.decoMineCat)) ui.decoMineCat = 'frame'; const k = ui.decoMineCat;
+    const inv = (S().inventory[App.me] || []).map(i => ({ i, it: S().mall.find(m => m.id === i.itemId) })).filter(x => x.it && (x.it.cat === k || (k === 'chattail' && x.it.cat === 'taillight')));
+    const live = inv.filter(x => !C.isExpired(x.i)).sort((a, b) => (b.i.equipped - a.i.equipped) || ((a.i.perm ? 0 : 1) - (b.i.perm ? 0 : 1))); const past = inv.filter(x => C.isExpired(x.i));
+    const row = ({ i, it }) => { const exp = C.isExpired(i); const src = DSRC[i.source] || [i.source ? i.source : '商城（旧）', i.source || 'Shop (old)'];
+      return '<div class="dm-row ' + (exp ? 'exp' : '') + ' ' + (i.equipped ? 'on' : '') + '"><div class="dm-img">' + (it.art ? '<img src="' + (it.art.preview || it.art.main) + '" alt="">' : '<i class="sw" style="background:' + (it.color || '#ddd') + '"></i>') + '</div><div class="dm-t"><b>' + esc(T(it.name)) + '</b>' + (i.equipped ? '<span class="tag green">' + L('佩戴中', 'Wearing') + '</span>' : '') + (i.perm ? '<span class="tag gold">' + L('永久', 'Permanent') + '</span>' : '') + (exp ? '<span class="tag gray">' + L('已过期', 'Expired') + '</span>' : '') +
+        '<div class="tiny muted">' + L('来源：', 'Source: ') + L(src[0], src[1]) + ' · ' + L('获得：', 'Got: ') + new Date(i.acquiredAt || 0).toLocaleDateString() + '</div><div class="tiny">' + (i.perm ? L('永久拥有', 'Owned forever') : exp ? L('已于 ', 'Expired ') + (i.expiresAt ? new Date(i.expiresAt).toLocaleString() : '') + L(' 到期', '') : L('剩余 ', 'Left ') + '<b>' + fmtLeftD(C.remainingOf(i)) + '</b>' + (i.expiresAt ? L(' · 到期 ', ' · until ') + new Date(i.expiresAt).toLocaleString() : L(' · 佩戴时计时（旧规则）', ' · counts while worn (old rule)'))) + '</div></div>' +
+        '<div class="dm-act">' + (exp ? '' : i.equipped ? '<button class="btn xs ghost" data-a="unequip" data-id="' + i.instId + '">' + L('卸下', 'Take off') + '</button>' : '<button class="btn xs" data-a="equip" data-id="' + i.instId + '">' + L('佩戴', 'Wear') + '</button>') + '</div></div>'; };
+    return '<div class="page dshop">' + back(L('我的装饰', 'My decorations'), '<button class="btn sm soft" data-a="mallMine">' + icon('shop') + ' ' + L('装饰商城', 'Shop') + '</button>') +
+      '<div class="ds-tabs row-tabs">' + DCATS.map(([kk, zh, en]) => '<button class="' + (k === kk ? 'on' : '') + '" data-a="decoMineCat" data-k="' + kk + '">' + L(zh, en) + '</button>').join('') + '</div>' +
+      '<div class="dm-list">' + (live.map(row).join('') || '<div class="empty small muted">' + L('这个分类还没有装饰，去商城看看吧', 'Nothing here yet — visit the shop') + '</div>') + '</div>' +
+      (past.length ? '<h4 class="mt16 mb8">' + L('已过期（历史）', 'Expired (history)') + '</h4><div class="dm-list">' + past.map(row).join('') + '</div>' : '') +
+      '<p class="tiny muted mt8">' + L('每个分类同时只能佩戴一款；换装会自动卸下原来的（不会删除）。有效期从获得时开始连续计算，卸下不会暂停；到期自动卸下、恢复默认。装饰不能当礼物赠送或交易。', 'One per category; switching takes the old one off (not deleted). Time counts continuously from purchase — taking it off does not pause it. Expired items come off automatically. Decorations cannot be gifted or traded.') + '</p></div>'; }
+  act.decoMineCat = el => { ui.decoMineCat = el.dataset.k; App.render(); };
+  act.myDeco = () => { ui.mallMine = true; go('mall'); };
+  // 购买记录
+  act.decoOrders = () => { const list = (S().decoOrders || []).filter(o => o.uid === App.me).slice().reverse(); const fx = v => v === 'perm' ? L('永久', 'Perm') : v ? new Date(v).toLocaleString() : '—';
+    modal({ id: 'gSub', cls: 'ds-modal', title: L('购买记录', 'Purchase history'), body: '<div class="rc-list">' + (list.map(o => '<div class="rc-item"><div class="rc-top"><span class="rc-dt">' + new Date(o.at).toLocaleString() + '</span><span class="rc-tag ' + (o.status === 'grant' ? 'gold' : '') + '">' + (o.status === 'grant' ? L('Admin 发放', 'Admin grant') : L('购买', 'Purchase')) + '</span></div><div class="rc-body"><b class="small">' + esc(T(o.name)) + '</b><span class="rc-tag">' + ({ d7: L('7 天', '7d'), d30: L('30 天', '30d'), perm: L('永久', 'Perm') }[o.dur] || o.dur) + '</span></div><div class="rc-foot"><span>' + L('支付', 'Paid') + ' ' + num(o.paid) + '</span>' + (o.before != null ? '<span>' + L('余额 ', 'Balance ') + num(o.before) + ' → ' + num(o.after) + '</span>' : '') + '<span>' + L('到期 ', 'Expiry ') + fx(o.expBefore) + ' → ' + fx(o.expAfter) + '</span></div></div>').join('') || '<div class="empty small muted">' + L('还没有购买记录', 'No purchases yet') + '</div>') + '</div>' }); };
   act.mallCat = el => { ui.mallCat = el.dataset.k; App.render(); };
   act.mallMine = () => { ui.mallMine = !ui.mallMine; App.render(); };
-  act.equip = el => { if (guard(() => C.equip(App.me, el.dataset.id))) toast(L('已装备，开始/继续计时', 'Equipped — timer running'), 'ok'); };
-  act.unequip = el => { if (guard(() => C.unequip(App.me, el.dataset.id))) toast(L('已卸下，计时暂停', 'Unequipped — timer paused')); };
+  act.equip = el => { if (guard(() => C.equip(App.me, el.dataset.id))) { toast(L('已佩戴', 'Now wearing'), 'ok'); App.render(); } };
+  act.unequip = el => { if (guard(() => C.unequip(App.me, el.dataset.id))) { toast(L('已卸下', 'Taken off')); App.render(); } };
   act.buyItem = el => {
     const it = S().mall.find(m => m.id === el.dataset.id); ui.buy = { id: it.id, dur: Object.keys(it.prices)[0], req: rid() };
     modal({ id: 'buy', sheet: true, title: esc(T(it.name)), body: '<div id="buyBody"></div>' }); renderBuy();

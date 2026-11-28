@@ -124,6 +124,19 @@
     { id: 'g_sw_love', name: { zh: '兔兔爱你', en: 'Bunny Loves You' }, price: 520, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p520_love.png', fx: 'hearts' },
     { id: 'g_sw_carriage', name: { zh: '甜蜜童话', en: 'Sweet Fairytale' }, price: 1314, cat: 'box', boxOnly: true, art: 'img:assets/gifts/sweet/p1314_carriage.png', fx: 'fairytale' }
   ];
+  // ===== 装饰商城（2026-11-28 规格）：四个分类、32 款，价格统一放在这里（Admin 可改；改价不影响历史订单） =====
+  const DECO_T = { emerald_blossom: ['翡翠花语', 'Emerald Blossom'], sakura_story: ['樱花物语', 'Sakura Story'], celestial_dream: ['星月梦境', 'Celestial Dream'], crystal_frost: ['冰晶幻影', 'Crystal Frost'], creamy_teddy: ['奶油熊熊', 'Creamy Teddy'], bunny_wish: ['克兔星愿', 'Bunny Wish'], ocean_dream: ['蔚蓝鲸梦', 'Ocean Dream'], rose_promise: ['玫瑰之约', 'Rose Promise'], butterfly_waltz: ['幻蝶之舞', 'Butterfly Waltz'], angel_heart: ['天使之心', 'Angel Heart'] };
+  const DECO_CATS = [['frame', '头像框', 'Avatar Frame'], ['bubble', '聊天气泡', 'Chat Bubble'], ['chattail', '聊天尾灯', 'Chat Tail Effect'], ['namecard', '个人名片', 'Profile Card']];
+  const DECO_PRICE = { // [7 天, 30 天, 永久]
+    frame: { emerald_blossom: [500, 1500, 5000], sakura_story: [500, 1500, 5000], celestial_dream: [800, 2400, 8000], crystal_frost: [800, 2400, 8000], creamy_teddy: [500, 1500, 5000], bunny_wish: [800, 2400, 8000], ocean_dream: [1000, 3000, 10000], rose_promise: [1314, 3942, 13140], butterfly_waltz: [1500, 4500, 15000], angel_heart: [2000, 6000, 20000] },
+    bubble: { emerald_blossom: [300, 900, 3000], sakura_story: [300, 900, 3000], celestial_dream: [500, 1500, 5000], crystal_frost: [500, 1500, 5000], creamy_teddy: [300, 900, 3000], bunny_wish: [500, 1500, 5000], ocean_dream: [660, 1980, 6600], rose_promise: [800, 2400, 8000], butterfly_waltz: [1000, 3000, 10000], angel_heart: [1314, 3942, 13140] },
+    chattail: { emerald_blossom: [800, 2400, 8000], sakura_story: [800, 2400, 8000], celestial_dream: [1000, 3000, 10000], crystal_frost: [1000, 3000, 10000], bunny_wish: [1314, 3942, 13140], butterfly_waltz: [1500, 4500, 15000] },
+    namecard: { emerald_blossom: [1000, 3000, 10000], sakura_story: [1000, 3000, 10000], celestial_dream: [1500, 4500, 15000], crystal_frost: [1500, 4500, 15000], bunny_wish: [2000, 6000, 20000], butterfly_waltz: [2500, 7500, 25000] } };
+  const DECO_DESC = { frame: ['围绕头像显示，中央透明，不遮挡真实头像。', 'Shown around your avatar; the centre stays clear.'], bubble: ['房间公屏与私聊的发言气泡，会按文字长度自动调整。', 'Your chat bubble in rooms and DMs; adapts to message length.'], chattail: ['显示在公屏昵称后面的小装饰。', 'A small flourish after your name in room chat.'], namecard: ['别人在房间点你头像时看到的个人名片。', 'The card others see when they tap your avatar in a room.'] };
+  const DA = 'assets/decorations/';
+  function decoCatalog() { const out = []; let sort = 0; DECO_CATS.forEach(([cat]) => Object.keys(DECO_PRICE[cat]).forEach(t => { const [p7, p30, pp] = DECO_PRICE[cat][t];
+    const art = cat === 'frame' ? { main: DA + 'avatar-frames/avatar_frame_' + t + '.png', preview: DA + 'previews/frame_' + t + '.webp' } : cat === 'bubble' ? { short: DA + 'chat-bubbles/chat_bubble_' + t + '_short.png', long: DA + 'chat-bubbles/chat_bubble_' + t + '_long.png', preview: DA + 'previews/bubble_' + t + '.webp' } : cat === 'chattail' ? { main: DA + 'chat-tails/chat_tail_' + t + '.png', preview: DA + 'previews/tail_' + t + '.webp' } : { main: DA + 'profile-cards/profile_card_' + t + '.png', preview: DA + 'previews/card_' + t + '.webp' };
+    out.push({ id: 'dc_' + cat + '_' + t, cat, theme: t, name: { zh: DECO_T[t][0], en: DECO_T[t][1] }, desc: { zh: DECO_DESC[cat][0], en: DECO_DESC[cat][1] }, art, prices: { d7: p7, d30: p30, perm: pp }, listed: true, sort: ++sort, deco: true, color: '#E9C987' }); })); return out; }
   const MALL = [
     { id: 'vp_star', cat: 'voiceprint', name: { zh: '星光声纹', en: 'Starlight Voiceprint' }, color: '#83AA75', prices: { d7: 600, d30: 2000, perm: 9000 } },
     { id: 'vp_peach', cat: 'voiceprint', name: { zh: '蜜桃声纹', en: 'Peach Voiceprint' }, color: '#E9A47E', prices: { d7: 600, d30: 2000 } },
@@ -605,14 +618,47 @@
       return { txId, instId: inst.instId };
     }));
   }
+  // 装饰商城购买：选期限 → 检查余额 → 扣币币 → 发放（同款续费 / 升级永久）→ 账单 + 订单（保存当时价格与到期时间）
+  function decoGive(userId, it, ms, source, sourceId) { const inv = S.inventory[userId] = S.inventory[userId] || []; let inst = inv.find(i => i.itemId === it.id && i.source === source && i.expiresAt !== undefined);
+    const before = inst ? (inst.perm ? 'perm' : inst.expiresAt) : null;
+    if (!inst) { inst = { instId: uid('I'), itemId: it.id, cat: it.cat, perm: ms == null, expiresAt: ms == null ? null : now() + ms, equipped: false, acquiredAt: now(), source, sourceId: sourceId || null }; inv.push(inst); }
+    else if (ms == null) { inst.perm = true; inst.expiresAt = null; } // 升级永久：不重复生成同款
+    else inst.expiresAt = Math.max(inst.expiresAt || 0, now()) + ms; // 未过期：原到期 + 期限；已过期：现在 + 期限
+    return { inst, before, after: inst.perm ? 'perm' : inst.expiresAt }; }
+  function buyDeco(userId, itemId, dur, reqId) {
+    return tx(() => once(reqId, () => { const u = S.users[userId]; const it = S.mall.find(m => m.id === itemId && m.deco); if (!u || !it || !it.listed) fail('NOT_FOUND');
+      const price = +it.prices[dur]; if (!(price > 0) || !(dur in DUR)) fail('BAD_DURATION');
+      const own = (S.inventory[userId] || []).find(i => i.itemId === itemId && i.source === 'mall'); if (own && own.perm) fail('ALREADY_PERM');
+      if (u.coins < price) fail('INSUFFICIENT_COINS', { need: price, have: u.coins });
+      const txId = uid('TX'); const b0 = u.coins; postEntry(u, 'coin', -price, 'deco', { itemId, dur, name: it.name }, txId); S.platform.mallIncome = (S.platform.mallIncome || 0) + price;
+      const g = decoGive(userId, it, DUR[dur], 'mall', txId);
+      const order = { id: uid('DO'), uid: userId, itemId, cat: it.cat, name: Object.assign({}, it.name), dur, paid: price, at: now(), before: b0, after: u.coins, expBefore: g.before, expAfter: g.after, status: 'ok', txId };
+      (S.decoOrders = S.decoOrders || []).push(order); return { orderId: order.id, instId: g.inst.instId, expiresAt: g.inst.expiresAt, perm: g.inst.perm, paid: price }; }));
+  }
+  function adminGrantDeco(actor, userId, itemId, days, note, reqId) {
+    return tx(() => once(reqId, () => { need(actor, 'shop.manage'); const u = S.users[userId]; const it = S.mall.find(m => m.id === itemId && m.deco); if (!u || !it) fail('NOT_FOUND');
+      const ms = days == null || days === '' ? null : (+days > 0 && isInt(+days) ? +days * DAY : fail('BAD_DURATION'));
+      const g = decoGive(userId, it, ms, 'admin', actor);
+      (S.decoOrders = S.decoOrders || []).push({ id: uid('DO'), uid: userId, itemId, cat: it.cat, name: Object.assign({}, it.name), dur: ms == null ? 'perm' : 'd' + days, paid: 0, at: now(), expBefore: g.before, expAfter: g.after, status: 'grant', admin: actor, note: note || '' });
+      alog(actor, 'shop', 'grant_deco', userId, 'ok', { itemId, days: ms == null ? 'perm' : +days, note: note || '' });
+      adminNotify(userId, `管理员「${nickOf(actor)}」送给你装饰「${it.name.zh}」${ms == null ? '（永久）' : '（' + days + ' 天）'}，已放入「我的装饰」`, `Admin "${nickOf(actor)}" gave you the decoration "${it.name.en}" ${ms == null ? '(permanent)' : '(' + days + ' days)'}`);
+      return { instId: g.inst.instId }; }));
+  }
+  function saveDecoItem(actor, id, d) {
+    return tx(() => { need(actor, 'shop.manage'); const it = S.mall.find(m => m.id === id && m.deco); if (!it) fail('NOT_FOUND'); const before = JSON.stringify({ name: it.name, prices: it.prices, listed: it.listed, sort: it.sort });
+      const pr = d.prices || {}; ['d7', 'd30', 'perm'].forEach(k => { if (pr[k] != null) { const v = +pr[k]; if (!isInt(v) || v < 1) fail('NOT_INTEGER'); it.prices[k] = v; } });
+      if (d.zh) it.name.zh = String(d.zh).slice(0, 20); if (d.en) it.name.en = String(d.en).slice(0, 40); if (d.descZh != null) it.desc.zh = String(d.descZh).slice(0, 120); if (d.descEn != null) it.desc.en = String(d.descEn).slice(0, 200);
+      if (d.listed != null) it.listed = !!d.listed; if (d.sort != null && isInt(+d.sort)) it.sort = +d.sort; if (d.art) Object.assign(it.art, d.art);
+      alog(actor, 'shop', 'save_deco', id, 'ok', { before, after: JSON.stringify({ name: it.name, prices: it.prices, listed: it.listed, sort: it.sort }) }); return true; });
+  }
   function remainingOf(inst) {
-    if (inst.perm) return Infinity;
+    if (inst.perm) return Infinity; if (inst.expiresAt != null) return Math.max(0, inst.expiresAt - now()); // 新装饰：固定到期时间（不因卸下而暂停）
     return Math.max(0, inst.remainingMs - (inst.activeSince != null ? now() - inst.activeSince : 0));
   }
   function isExpired(inst) { return !inst.perm && remainingOf(inst) <= 0; }
   function sweepExpired(userId) { // 到期自动失效
     const inv = S.inventory[userId] || []; let changed = false;
-    inv.forEach(i => { if (i.equipped && isExpired(i)) { i.equipped = false; i.remainingMs = 0; i.activeSince = null; changed = true; } });
+    inv.forEach(i => { if (i.equipped && isExpired(i)) { i.equipped = false; if (i.expiresAt == null) { i.remainingMs = 0; i.activeSince = null; } changed = true; } }); // 到期：自动卸下、恢复默认，不删记录
     return changed;
   }
   function equip(userId, instId) {
@@ -620,11 +666,11 @@
       const inv = S.inventory[userId] || []; const inst = inv.find(i => i.instId === instId);
       if (!inst) fail('NOT_FOUND'); if (isExpired(inst)) fail('EXPIRED');
       inv.filter(i => i.cat === inst.cat && i.equipped && i !== inst).forEach(pauseInst); // 同类只能装备一件
-      inst.equipped = true; if (!inst.perm) inst.activeSince = now(); // 首次装备才开始计时；再装备继续
+      inst.equipped = true; if (!inst.perm && inst.expiresAt == null) inst.activeSince = now(); // 旧装饰：装备才计时；新装饰：到期时间固定
       return true;
     });
   }
-  function pauseInst(i) { if (!i.perm && i.activeSince != null) { i.remainingMs = Math.max(0, i.remainingMs - (now() - i.activeSince)); } i.activeSince = null; i.equipped = false; }
+  function pauseInst(i) { if (i.expiresAt != null) { i.equipped = false; return; } if (!i.perm && i.activeSince != null) { i.remainingMs = Math.max(0, i.remainingMs - (now() - i.activeSince)); } i.activeSince = null; i.equipped = false; }
   function unequip(userId, instId) {
     return tx(() => { const inst = (S.inventory[userId] || []).find(i => i.instId === instId); if (!inst) fail('NOT_FOUND'); pauseInst(inst); return true; });
   }
@@ -1690,6 +1736,9 @@
   // 2026-11-28 已确认：奖池机率（星星≈52% / 月亮≈50%）与合成系数 k = 5200/6200 为正式参数；全服累计照 caratland（没有累计奖池，只保留计数）；合成礼物可以再当材料
   function migrateYyjV3() { const G = ensureGames(); if (G.yyjV3) return false; G.yyjV3 = true; const c = G.cfg.yyj; c.synth.reuseProducts = true; c.test = null; c.confirmed = { at: now(), note: '奖池机率、合成系数已确认为正式参数；全服累计不设奖池（照 caratland）；合成礼物可再当材料' };
     c.jackpotPools = { star: { enabled: false, hidden: true }, moon: { enabled: false, hidden: true } }; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; }
+  function migrateDecoV1() { if (S.meta.decoV1) return false; S.meta.decoV1 = true;
+    S.mall.forEach(m => { if (!m.deco && !m.vipOnly && !m.hostOnly && !m.rankOnly) { m.listed = false; m.retiredFromShop = true; } });
+    decoCatalog().forEach(d => { if (!S.mall.some(m => m.id === d.id)) S.mall.push(d); }); S.decoOrders = S.decoOrders || []; return true; }
   function migrateTreasureV2() { const G = ensureGames(); if (G.trV2) return false; G.trV2 = true;
     TREASURE_GIFTS.forEach(([id, zh, en, v, img, st]) => { const g = S.gifts.find(x => x.id === id); if (g) { g.name = { zh, en }; if (img) g.art = 'asset:assets/games/treasure/gifts/' + img; }
       const it = G.treasure.items.find(x => x.giftId === id); if (!it) return; it.endAt = null; it.value = v; if (st === 'off') { if (it.status !== 'off') trRefundOpen(it, 'off'); it.status = 'off'; } else it.status = 'on'; });
@@ -1775,7 +1824,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateDecoV1(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -1995,7 +2044,7 @@
     walletOp, takedownMoment, dismissReport, reviewRoomApp, createOfficialRoom, setRoomStatus, canAdminRoom, adminSetRoomAdmin, assignRoomToGuild, dissolveGuild, updateGuildProfile,
     saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
     heartOf, clearHeart, roomStep, setFanMedalName,
-    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, YYJ_STAR, YYJ_MOON, YYJ_FUSION, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, adminGrantGift, trCompensate, gameBagCount, gameBagGive, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
+    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, YYJ_STAR, YYJ_MOON, YYJ_FUSION, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, adminGrantGift, buyDeco, adminGrantDeco, saveDecoItem, DECO_CATS, remainingOf, isExpired, trCompensate, gameBagCount, gameBagGive, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
     gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwBets, dwwSettleRound, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
     CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,

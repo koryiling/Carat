@@ -203,7 +203,7 @@ console.log('Admin 修改指令（本轮）');
   const g2 = S2.guilds.find(g => g.id === 'G2');
   ok('04 解散保留原因 / 操作人 / 时间，成员与房间记录不删除', g2.status === 'dissolved' && g2.dissolveReason === '测试解散' && g2.dissolvedBy === SUPER && g2.members.length > 0 && S2.rooms.some(r => r.guildId === 'G2'));
   // 05 礼物与商城
-  ok('05 直送礼物与商城商品已清理（停用保留历史）', S2.gifts.filter(g => !g.box && !g.boxOnly && !g.series && !String(g.name.zh).startsWith('测试')).every(g => g.retired && !g.listed) && S2.mall.filter(m => !m.name.zh.startsWith('测试')).every(m => m.retired));
+  ok('05 直送礼物与商城商品已清理（停用保留历史）', S2.gifts.filter(g => !g.box && !g.boxOnly && !g.series && !String(g.name.zh).startsWith('测试')).every(g => g.retired && !g.listed) && S2.mall.filter(m => !m.deco && !m.name.zh.startsWith('测试')).every(m => m.retired));
   ok('05 已清理礼物不能直送', throws(() => C.sendGift(aina, kyo, 'g_castle', 1, null, 'gx1'), 'GIFT_UNAVAILABLE') === true);
   ok('05 历史送礼账单仍完整可读', S2.ledger.some(e => e.cat === 'gift_send' && e.meta.giftId === 'g_castle') && !!S2.gifts.find(g => g.id === 'g_castle'));
   C.setRng(() => .05); const bx = C.sendGift(aina, kyo, 'g_box_sweet', 1, 'R1', 'gx2'); C.setRng();
@@ -397,6 +397,26 @@ console.log('\n[五大游戏：测试币币环境]');
   { C.setGameOpen(SUPER, 'yyj', false); C.walletOp(SUPER, SUPER, 'coin', 'add', 1, '', 'g5tb0'); C.yyjBuy(SUPER, 'star', 10, 'g5tb1'); C.yyjUse(SUPER, 'star', 10, 'g5tb2'); const tb = C.S.games.bag[SUPER] || {}; const tk = Object.keys(tb).find(k => k.endsWith('|test_yyj_star'));
     ok('游戏未开放（管理员测试）：奖品进测试背包，可拿来测试合成', !!tk && C.yyjMaterials(SUPER).some(m => m.key === tk));
     ok('测试背包的礼物不能送人、不算进正式背包', throws(() => C.gameBagSend(SUPER, v, tk, 1, 'g5tb3'), 'SIM_GIFT') === true && C.gameBagCount(SUPER, tk.split('|')[0]) === 0); C.setGameOpen(SUPER, 'yyj', true); }
+  { // 装饰商城
+    const DAY = C.DAY; const it = C.S.mall.filter(m => m.deco); ok('装饰商城 32 款：头像框 10 / 气泡 10 / 尾灯 6 / 名片 6', it.length === 32 && ['frame', 'bubble', 'chattail', 'namecard'].map(c => it.filter(m => m.cat === c).length).join() === '10,10,6,6');
+    ok('取消的分类不再出售（坐骑 / 进场等）', !C.S.mall.some(m => m.listed && !m.deco && ['vehicle', 'entrance'].includes(m.cat)));
+    C.walletOp(SUPER, v, 'coin', 'add', 100000, '', 'dc0'); const F = 'dc_frame_emerald_blossom', c0 = C.S.users[v].coins; const r7 = C.buyDeco(v, F, 'd7', 'dc1'); const inst = () => C.S.inventory[v].find(i => i.itemId === F && i.source === 'mall');
+    ok('7 天：扣 500，到期 = 购买时间 + 168 小时', C.S.users[v].coins === c0 - 500 && Math.abs(inst().expiresAt - (C.now() + 7 * DAY)) < 5000);
+    ok('重复提交同一订单不重复扣款', C.buyDeco(v, F, 'd7', 'dc1').duplicate === true && C.S.users[v].coins === c0 - 500);
+    const e1 = inst().expiresAt; C.buyDeco(v, F, 'd30', 'dc2'); ok('未过期续费：原到期 + 30 天，不生成第二件', inst().expiresAt === e1 + 30 * DAY && C.S.inventory[v].filter(i => i.itemId === F).length === 1);
+    C.equip(v, inst().instId); ok('卸下 / 佩戴不暂停有效期', (C.unequip(v, inst().instId), inst().expiresAt === e1 + 30 * DAY));
+    C.buyDeco(v, F, 'perm', 'dc3'); ok('限时升级永久：不再有到期时间', inst().perm === true && inst().expiresAt === null);
+    ok('永久拥有不能再买', throws(() => C.buyDeco(v, F, 'd7', 'dc4'), 'ALREADY_PERM') === true);
+    { const w = Object.keys(C.S.users).find(x => x !== SUPER && x !== v && x !== u); C.tx(() => { C.S.users[w].coins = 100; }); const n0 = (C.S.inventory[w] || []).length; ok('余额不足：不扣款、不发放，提示需要与现有', throws(() => C.buyDeco(w, 'dc_bubble_emerald_blossom', 'd7', 'dc5'), 'INSUFFICIENT_COINS') === true && C.S.users[w].coins === 100 && (C.S.inventory[w] || []).length === n0); }
+    const B1 = 'dc_bubble_sakura_story', B2 = 'dc_bubble_ocean_dream'; C.buyDeco(v, B1, 'd7', 'dc6'); C.buyDeco(v, B2, 'd7', 'dc7'); const i1 = C.S.inventory[v].find(i => i.itemId === B1), i2 = C.S.inventory[v].find(i => i.itemId === B2);
+    C.equip(v, i1.instId); C.equip(v, i2.instId); ok('同分类只能佩戴一款（换装自动卸下原装饰，不删除）', !i1.equipped && i2.equipped && C.equippedOf(v).bubble.id === B2 && C.S.inventory[v].includes(i1));
+    C.equip(v, inst().instId); ok('四个分类互不冲突（头像框 + 气泡同时佩戴）', C.equippedOf(v).frame.id === F && C.equippedOf(v).bubble.id === B2);
+    C.tx(() => { i2.expiresAt = C.now() - 1; }); C.tx(() => C.sweepExpired(v)); ok('到期自动卸下、恢复默认、保留记录', !i2.equipped && !C.equippedOf(v).bubble && C.S.inventory[v].includes(i2));
+    const paid = C.S.decoOrders.filter(o => o.uid === v && o.itemId === F).map(o => o.paid).join(); C.saveDecoItem(SUPER, F, { prices: { d7: 999 } }); ok('Admin 改价：新价生效、历史订单保留当时价格', C.S.mall.find(m => m.id === F).prices.d7 === 999 && C.S.decoOrders.filter(o => o.uid === v && o.itemId === F).map(o => o.paid).join() === paid);
+    C.saveDecoItem(SUPER, F, { listed: false }); ok('下架后不能再买，但已拥有的照常使用', throws(() => C.buyDeco(u, F, 'd7', 'dc8'), 'NOT_FOUND') === true && C.equippedOf(v).frame && C.equippedOf(v).frame.id === F); C.saveDecoItem(SUPER, F, { listed: true });
+    const vc = C.S.users[u].coins; C.adminGrantDeco(SUPER, u, 'dc_namecard_bunny_wish', 3, '活动', 'dc9'); const gi = C.S.inventory[u].find(i => i.itemId === 'dc_namecard_bunny_wish');
+    ok('Admin 发放：不扣币币、来源 = Admin、自定义天数', C.S.users[u].coins === vc && gi.source === 'admin' && Math.abs(gi.expiresAt - (C.now() + 3 * DAY)) < 5000);
+    ok('装饰购买进入账单（装饰商城消费），不计财富等级', C.S.ledger.some(e => e.userId === v && e.cat === 'deco') && C.S.decoOrders.length >= 5); }
   // 夺宝乐园
   C.walletOp(SUPER, v, 'coin', 'add', 10000, '游戏测试', 'g5top1'); C.buyGems(u, 100, 'g5gm1'); C.buyGems(v, 3, 'g5gm2'); ok('100 币币 = 1 颗克拉宝石', C.S.games.treasure.gems[u] === 100);
   const it = C.S.games.treasure.items[0]; C.joinTreasure(v, it.id, 2, 'g5tj1'); ok('夺宝每轮所需 = 向上取整(价值×105%÷100)：5,200 → 55 颗；6 款常驻、不限时', C.trNeed(5200) === 55 && C.trNeed(80000) === 840 && C.S.games.treasure.items.filter(x => x.status === 'on').length === 6 && C.S.games.treasure.items.every(x => x.endAt == null));
