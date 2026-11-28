@@ -34,7 +34,7 @@ const ACT = {
   createOfficialRoom: 0, setRoomStatus: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
   saveGift: 0, setGiftListed: 0, saveMallItem: 0, setMallListed: 0, setCodeActive: 0, createCode: 0, setUserStatus: 0,
   resetUserPw: 0, deleteUserPw: 0, reviewGuildApp: 0, guildRemoveMember: 0, privacyLog: 0, openBox: 0, dwwBet: 0, yyjBuy: 0,
-  transferRm: 0, dcBuy: 0, dcTopup: 0, adminDcGrant: 0, adminDcStatus: 0, adminDcMonthly: 0, adminDcFree: 0, adminXferRule: 0,
+  adminSetNewUserRm: 0, transferRm: 0, dcBuy: 0, dcTopup: 0, adminDcGrant: 0, adminDcStatus: 0, adminDcMonthly: 0, adminDcFree: 0, adminXferRule: 0,
   yyjUse: 0, yyjSynth: 0, gameBagGive: 0, adminGrantGift: 0, buyDeco: 0, adminGrantDeco: 0, saveDecoItem: 0, digCarrot: 0, openCarrotChest: 0, buyGems: 0, joinTreasure: 0, slotSpin: 0, setGameOpen: 0,
   saveTreasureItem: 0, setSim: 0, setGameConfig: 0, setGameStatus: 0, dwwBets: 0, updateRoomSettings: 0, claimHostTask: 0, setCollThresholds: 0, gameBagSend: 0, logMomentView: 0, logProfileVisit: 0, sweepExpired: 0,
   enterRoom: 0, leaveRoom: 0, roomEnterMsg: 0, ackPopup: 0, readNotifs: 0, openDm: 0, adminPatch: 0, reverse: 0,

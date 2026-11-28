@@ -468,7 +468,10 @@ console.log('克拉金转账 + DC 代充');
   ok('代充：玩家拿完整 30,000，DC 得 10% = 3,000，额度扣 30,000', U(b).coins === t0 + 30000 && U(d).coins === d0 + 3000 && C.dcView(d).free === 970000, [U(b).coins - t0, U(d).coins - d0, C.dcView(d).free]);
   ok('10% 奖励四舍五入：15,005 → 1,501；15,004 → 1,500', C.dcReward(15005) === 1501 && C.dcReward(15004) === 1500, [C.dcReward(15005), C.dcReward(15004)]);
   ok('重复提交不重复发币 / 扣额度', C.dcTopup(d, b, 30000, 10000, 'zdc3').duplicate === true && U(b).coins === t0 + 30000 && C.dcView(d).free === 970000);
-  ok('代充不算玩家充值（VIP 另待确认）', !C.S.ledger.some(e => e.userId === b && e.cat === 'recharge'));
+  ok('代充不记成普通充值，但算进玩家的 VIP 充值（2026-11-29 确认）', !C.S.ledger.some(e => e.userId === b && e.cat === 'recharge') && C.vipSpend(b) >= 30000, C.vipSpend(b));
+  const nu0 = C.S.config.newUserRmCents; ok('普通玩家不能改初始克拉金', throws(() => C.adminSetNewUserRm(a, 15000, 'znu0'), 'NO_PERMISSION') === true);
+  C.adminSetNewUserRm(SUPER, 15000, 'znu1'); const nu = C.register({ username: 'xf_new', password: '123456', nickname: 'New' });
+  ok('Super Admin 改初始克拉金：新用户拿 RM150，旧用户不变', C.S.users[nu].rmCents === 15000 && C.S.users[b].rmCents !== 15000); C.adminSetNewUserRm(SUPER, nu0, 'znu2');
   C.walletOp(SUPER, d, 'rm', 'add', 100000, '', 'zdcw'); const rm0 = U(d).rmCents; C.dcBuy(d, 10000, 'zdb1');
   ok('自费额度：RM100 = 40,000，扣 DC 克拉金', U(d).rmCents === rm0 - 10000 && C.dcView(d).paid === 40000);
   C.adminDcFree(SUPER, d, 5000, 'zdf1'); C.dcBuy(d, 5000, 'zdb2'); // 免费 5,000；自费 40,000 + 20,000

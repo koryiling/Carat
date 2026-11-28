@@ -586,7 +586,7 @@
   function vipSpend(userId) {
     const since = now() - S.config.vip.periodDays * DAY;
     // 2026-11-27：只算自己充值得到的币币（含后台代充）；收礼返币、首充额外赠币、奖励都不算
-    return S.ledger.filter(e => e.userId === userId && e.wallet === 'coin' && e.cat === 'recharge' && e.amount > 0 && e.at >= since).reduce((a, e) => a + e.amount, 0);
+    return S.ledger.filter(e => e.userId === userId && e.wallet === 'coin' && (e.cat === 'recharge' || e.cat === 'dc_topup') && e.amount > 0 && e.at >= since).reduce((a, e) => a + e.amount, 0);
   }
   function vipLevel(userId) {
     const u = S.users[userId]; if (!u) return 0;
@@ -2150,6 +2150,8 @@
       if (!r.maxPer && !r.maxDay && !r.maxCount && !r.noOut && !r.noIn) delete S.xferRules[u]; else S.xferRules[u] = r;
       alog(actor, 'wallet', 'xfer_rule', u, 'ok', { before, after: r }); return { ok: true }; })); }
   function dcReward(coins) { const x = coins * DC_REWARD_PCT / 100; return S.meta.dcRound ? Math.round(x) : Math.floor(x); }
+  // Super Admin：新用户初始克拉金（只影响之后注册的人）
+  function adminSetNewUserRm(actor, cents, reqId) { return tx(() => once(reqId, () => { superOnly(actor); cents = +cents; if (!isInt(cents) || cents < 0 || cents > 10000000) fail('BAD_AMOUNT'); const before = S.config.newUserRmCents; S.config.newUserRmCents = cents; alog(actor, 'config', 'new_user_rm', '', 'ok', { before, after: cents }); return { ok: true }; })); }
   function migrateDcRound() { if (S.meta.dcRound) return false; S.meta.dcRound = 1; return true; } // 之后的代充奖励改为四舍五入
   function dcView(u) { const d = dcAcct(u); if (!d) return null; const t = now(); const free = d.status === 'active' || d.status === 'paused' ? dcFreeNow(d, t) : 0; const paid = dcPaidLeft(d);
     const base = d.freeMonth === mytMonth(t) ? (d.freeBase != null ? d.freeBase : DC_FREE) : free; return { status: d.status, grantOn: d.grantOn !== false, free, base: Math.max(base, free), paid, total: free + paid, month: mytMonth(t), nextGrant: nextMonthStart(t), since: d.since }; }
@@ -2158,7 +2160,7 @@
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
-    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
+    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, adminSetNewUserRm, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,

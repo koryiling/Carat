@@ -670,7 +670,7 @@
     const sw = (id, label, val) => `<div class="li"><span class="grow small">${label} ${pend()}</span><label class="switch"><input type="checkbox" id="${id}" ${val ? 'checked' : ''}><span></span></label></div>`;
     return `<div class="notice-bar mb12">${icon('info')}<span>${L('仅 Super Admin。已确认的规则（汇率、提现汇率、70/30 分成、首充）只读展示；标为「待确认」的为可配置示例，保存后写入操作日志。', 'Super Admin only. Confirmed rules (rates, 70/30 split, first packs) are read-only; items marked Pending are configurable samples and saving is logged.')}</span></div>
       <div class="a-grid2">
-        <section class="card"><h3>${L('钱包与交易', 'Wallet & transactions')}</h3><dl class="kv"><dt>${L('充值汇率', 'Top-up rate')}</dt><dd>RM1 = ${c.coinsPerRm} ${L('币币', 'coins')} <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('内部提现汇率', 'Withdraw rate')}</dt><dd>${c.withdrawCoinsPerRm} ${L('币币', 'coins')} = RM1 <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('礼物分成', 'Gift split')}</dt><dd>${c.giftReceiverPct}% / ${c.giftPlatformPct}% <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('新用户', 'New user')}</dt><dd>${rm(c.newUserRmCents)} / ${c.newUserCoins}</dd></dl>
+        <section class="card"><h3>${L('钱包与交易', 'Wallet & transactions')}</h3><dl class="kv"><dt>${L('充值汇率', 'Top-up rate')}</dt><dd>RM1 = ${c.coinsPerRm} ${L('币币', 'coins')} <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('内部提现汇率', 'Withdraw rate')}</dt><dd>${c.withdrawCoinsPerRm} ${L('币币', 'coins')} = RM1 <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('礼物分成', 'Gift split')}</dt><dd>${c.giftReceiverPct}% / ${c.giftPlatformPct}% <span class="tag">${L('已确认', 'Confirmed')}</span></dd><dt>${L('新用户', 'New user')}</dt><dd>${rm(c.newUserRmCents)} / ${c.newUserCoins}${sup() ? ` <span class="row" style="gap:6px;display:inline-flex;margin-left:8px"><input class="input sm" id="nu_rm" inputmode="decimal" style="width:110px" placeholder="RM" value="${(c.newUserRmCents / 100).toFixed(2)}"><button class="btn xs" data-a="nuRmSave">${L('修改初始克拉金', 'Set starting RM')}</button></span>` : ''}</dd></dl>
           ${f('cf_wstep', L('提现步长（币币）', 'Withdraw step'), c.withdrawStep)}${f('cf_minrc', L('自定义充值最低（分）', 'Min custom top-up (cents)'), c.customRechargeMinCents)}${f('cf_budget', L('奖励预算 = 平台 30% 收入 × %', 'Reward budget % of platform income'), c.rewardBudgetPct)}
           <div class="list">${sw('cf_reg', L('开放自助注册', 'Open self sign-up'), c.registrationOpen)}</div></section>
         <section class="card"><h3>${L('收藏等级门槛', 'Collection level thresholds')}</h3><p class="tiny muted">${L('Lv.1–Lv.5 需要收藏的不同礼物种类数（由小到大）。修改不会清除任何用户的收藏记录。', 'Distinct gift types for Lv.1–5. Changing this never clears anyone’s records.')}</p>
@@ -889,6 +889,9 @@
   act.drKind = el => { ui.q.dr = Object.assign({}, ui.q.dr, { kind: el.dataset.k }); ui.page.dcrecs = 1; render(); };
   act.drFilter = () => { ui.q.dr = Object.assign({}, ui.q.dr, { dc: v_('dr_dc'), d1: v_('dr_d1'), d2: v_('dr_d2') }); ui.page.dcrecs = 1; render(); };
 
+  act.nuRmSave = () => { const v = String((document.getElementById('nu_rm') || {}).value || '').trim(); if (!/^d+(.d{1,2})?$/.test(v)) return toast(I.errMsg({ code: 'BAD_AMOUNT' }), 'err'); const c = Math.round(+v * 100);
+    if (!confirm(L(`新用户初始克拉金改为 RM${(c / 100).toFixed(2)}？只影响之后注册的新用户。`, `Set starting Carat Gold to RM${(c / 100).toFixed(2)}? Only affects new sign-ups.`))) return;
+    if (guard(() => C.adminSetNewUserRm(me, c, rid()))) { toast(L('已修改', 'Updated'), 'ok'); render(); } };
   VIEWS.games = () => {
     const G = C.ensureGames();
     const list = [['ov', '总览', 'Overview'], ['cfg', '配置', 'Config'], ['tr', '夺宝礼物', 'Treasure items'], ['yyj', '星月奇遇', 'Star & Moon'], ['rec', '记录查询', 'Records'], ['test', '测试', 'Testing']];
