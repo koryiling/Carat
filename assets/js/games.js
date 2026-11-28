@@ -25,7 +25,7 @@
   };
   act.openGame = el => { const k = el.dataset.k; ui.game = { k, tab: k === 'yyj' ? 'star' : null, chip: null, sel: null, mats: {}, target: null, last: null }; closeAll();
     modal({ id: 'gameM', cls: 'game-modal g-' + k, title: '', body: '<div id="gameBody"></div>', onClose: () => { clearInterval(timer); ui.game = null; } });
-    renderGame(); clearInterval(timer); if (k === 'dww' || k === 'carrot' || k === 'treasure') timer = setInterval(tickGame, 500); };
+    renderGame(); clearInterval(timer); if (k === 'dww' || k === 'carrot' || k === 'treasure' || k === 'yyj') timer = setInterval(tickGame, 500); };
   const gStatusName = () => L('未开放', 'Not open'); // 只有管理员看得到未开放的游戏
   const gLive = k => C.gameLive(k); const rawBal = k => gLive(k) ? ((user(App.me) || {}).coins || 0) : C.simBal(App.me); const gBal = k => Math.max(0, rawBal(k) - held('coins', rawBal(k)));
   // 按下去就先扣：hold 记录扣了多少和当时的真实值；真实值一改变（服务器结果同步回来）就不再额外扣，失败则还原
@@ -42,6 +42,7 @@
   function tickGame() {
     if (!document.getElementById('gameBody') || !ui.game) return clearInterval(timer);
     const k = ui.game.k;
+    if (k === 'yyj') { const v = yInvRaw(); const sig = (v.star || 0) + '|' + (v.moon || 0) + '|' + rawBal('yyj'); if (sig !== ui.game.yySig) { const first = ui.game.yySig == null; ui.game.yySig = sig; if (!first && !ui.game.busy) renderGame(); } return; } // 资料同步回来（星星 / 月亮 / 币币变了）就刷新画面
     if (k === 'treasure') { const G = C.ensureGames(); const sig = G.treasure.rounds.length + '|' + G.treasure.items.map(it => { const r = C.trRound(it, false); return r ? r.filled + ':' + trMine(r) : 0; }).join(',') + '|' + (G.treasure.gems[App.me] || 0); if (sig !== ui.game.trSig) { const first = ui.game.trSig == null; ui.game.trSig = sig; if (!first) renderGame(); } return; } // 别人投入 / 开奖：进度自动更新
     if (k === 'dww') {
       const rd = C.dwwRound(); const G = C.ensureGames(); const CL = window.CaratCloud; const live = !!(CL && CL.live);
