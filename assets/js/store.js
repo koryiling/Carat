@@ -1068,6 +1068,21 @@
   const amtText = (wallet, amount) => wallet === 'rm' ? { zh: 'RM' + (amount / 100).toFixed(2) + ' 克拉金', en: 'RM' + (amount / 100).toFixed(2) + ' Carat Gold' } : { zh: Number(amount).toLocaleString('en-US') + ' 币币', en: Number(amount).toLocaleString('en-US') + ' coins' };
   const noteText = n => (n && String(n).trim() ? { zh: '。备注：' + String(n).trim(), en: '. Note: ' + String(n).trim() } : { zh: '。', en: '.' });
   function adminNotify(userId, zh, en) { if (S.users[userId]) pushNotif(userId, { type: 'system', admin: true, text: { zh, en } }); }
+  // 管理员补发礼物：mode = 'bag'（放进对方背包，对方自己决定何时送） / 'send'（直接送：对方获得 70% 币币 + 魅力，平台承担）
+  function adminGrantGift(actor, userId, giftId, qty, mode, note, reqId) {
+    return tx(() => once(reqId, () => { need(actor, 'wallet.coin.add'); const u = S.users[userId]; if (!u) fail('NOT_FOUND'); const g = S.gifts.find(x => x.id === giftId); if (!g) fail('NOT_FOUND');
+      qty = +qty; if (!isInt(qty) || qty < 1 || qty > 9999) fail('BAD_QTY'); if (mode !== 'bag' && mode !== 'send') fail('BAD_OP'); if (mode === 'send' && g.box) fail('BOX_BACKPACK_PENDING');
+      const value = g.price * qty; let txId = null, recv = 0;
+      if (mode === 'bag') { if (g.gameOnly) { const G = ensureGames(); const b = G.bag[userId] = G.bag[userId] || {}; const k = g.id + '|admin'; b[k] = (b[k] || 0) + qty; } else { const bp = S.backpack[userId] = S.backpack[userId] || {}; bp[g.id] = (bp[g.id] || 0) + qty; } }
+      else { recv = splitGift(value).recv; txId = uid('TX'); postEntry(u, 'coin', recv, 'gift_recv', { from: actor, giftId: g.id, qty, value, backpack: true, adminGrant: true, note: note || '' }, txId); collect(userId, g.id); }
+      const rec = { id: uid('GG'), admin: actor, userId, giftId: g.id, qty, mode, value, recv, note: note || '', txId, at: now() };
+      (S.giftGrants = S.giftGrants || []).unshift(rec); if (S.giftGrants.length > 2000) S.giftGrants.length = 2000;
+      alog(actor, 'wallet', 'grant_gift_' + mode, userId, 'ok', { giftId: g.id, qty, value, recv, note: note || '' });
+      { const who = nickOf(actor), n = noteText(note);
+        if (mode === 'bag') adminNotify(userId, `管理员「${who}」发给你「${g.name.zh}」×${qty}，已放入背包${n.zh}`, `Admin "${who}" sent you "${g.name.en}" ×${qty} — it's in your backpack${n.en}`);
+        else adminNotify(userId, `管理员「${who}」送给你「${g.name.zh}」×${qty}，你获得 ${recv.toLocaleString('en-US')} 币币${n.zh}`, `Admin "${who}" gave you "${g.name.en}" ×${qty} — you received ${recv.toLocaleString('en-US')} coins${n.en}`); }
+      return rec; }));
+  }
   function walletOp(actor, userId, wallet, op, amount, note, reqId) {
     return tx(() => once(reqId, () => {
       const permMap = { recharge: wallet === 'coin' ? 'wallet.recharge' : null, add: wallet === 'coin' ? 'wallet.coin.add' : 'wallet.rm.add', deduct: wallet === 'coin' ? 'wallet.coin.deduct' : 'wallet.rm.deduct' };
@@ -1581,7 +1596,7 @@
       return { txId, value, recv, count: list.length, anim: !!(g.anim && g.price >= (S.config.animMinPrice || 5200)) }; }));
   }
   // 只由服务器调用（不在玩家可用的动作清单里）：补发对账后少给的夺宝礼物
-  function trCompensate(list) { return tx(() => { const G = ensureGames(); if (G.trComp1) return false; G.trComp1 = true; G.treasure.comp = [];
+  function trCompensate(list, tag) { return tx(() => { const G = ensureGames(); const fl = tag || 'trComp1'; if (G[fl]) return false; G[fl] = true; G.treasure.comp = G.treasure.comp || []; // 每一次对账（tag）只做一次
     (list || []).forEach(x => { const g = S.gifts.find(y => y.id === x.giftId); if (!g || !S.users[x.uid] || !(x.n > 0)) return; bagAdd(x.uid, g.id, 'treasure', x.n); G.treasure.comp.push({ uid: x.uid, giftId: g.id, n: x.n, at: now() }); });
     return G.treasure.comp.length; }); }
   function gameBagSend(u, to, key, n, reqId) { // 2026-11-28 已确认：游戏奖品送出与背包礼物相同 —— 收礼方获得礼物价值 70% 币币（平台承担）并增加魅力
@@ -1945,7 +1960,7 @@
     walletOp, takedownMoment, dismissReport, reviewRoomApp, createOfficialRoom, setRoomStatus, canAdminRoom, adminSetRoomAdmin, assignRoomToGuild, dissolveGuild, updateGuildProfile,
     saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
     heartOf, clearHeart, roomStep, setFanMedalName,
-    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, trCompensate, gameBagCount, gameBagGive, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
+    CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, adminGrantGift, trCompensate, gameBagCount, gameBagGive, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,
     gameLive, setGameStatus, GAME_STATUS, dwwRound, dwwResult, dwwBet, dwwBets, dwwSettleRound, dwwSync, dwwBoardDay, dwwRoundTop, yyjBuy, yyjUse, yyjMaterials, yyjProb, yyjSynth, gameBagSend, slotSpin, setGameConfig, setGameOpen, saveTreasureItem, setSim, defaultGameConfig, simulateGame, gameAudit, mytDay,
     CHARM_TABLE, CHARM_TIERS, charmValue, charmOf,
     openBox, tierBroadcast, migratePlayerV3, DIRECT_GIFTS, WEALTH_TABLE, WEALTH_TIERS,

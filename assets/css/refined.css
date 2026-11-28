@@ -1019,3 +1019,9 @@ html, body { max-width: 100%; overflow-x: hidden; }
 * { -webkit-tap-highlight-color: transparent; }
 button:focus:not(:focus-visible), a:focus:not(:focus-visible), [data-a]:focus:not(:focus-visible) { outline: none; }
 button:active, [data-a]:active { filter: brightness(.96); }
+
+/* 后台 · 礼物补发 */
+.gr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; max-height: 320px; overflow-y: auto; padding: 2px; }
+.gr-cell { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border-radius: 12px; background: #FBF8EE; border: 1.5px solid #EFE3C4; font-size: 12px; text-align: center; }
+.gr-cell.on { border-color: #2E5440; box-shadow: 0 0 0 2px rgba(46,84,64,.25); background: #EEF6EE; }
+.gr-cell b { font-size: 12px; } .gr-cell span { color: #8A7A63; font-size: 11px; }

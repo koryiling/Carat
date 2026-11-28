@@ -34,7 +34,7 @@ const ACT = {
   createOfficialRoom: 0, setRoomStatus: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
   saveGift: 0, setGiftListed: 0, saveMallItem: 0, setMallListed: 0, setCodeActive: 0, createCode: 0, setUserStatus: 0,
   resetUserPw: 0, deleteUserPw: 0, reviewGuildApp: 0, guildRemoveMember: 0, privacyLog: 0, openBox: 0, dwwBet: 0, yyjBuy: 0,
-  yyjUse: 0, yyjSynth: 0, gameBagGive: 0, digCarrot: 0, openCarrotChest: 0, buyGems: 0, joinTreasure: 0, slotSpin: 0, setGameOpen: 0,
+  yyjUse: 0, yyjSynth: 0, gameBagGive: 0, adminGrantGift: 0, digCarrot: 0, openCarrotChest: 0, buyGems: 0, joinTreasure: 0, slotSpin: 0, setGameOpen: 0,
   saveTreasureItem: 0, setSim: 0, setGameConfig: 0, setGameStatus: 0, dwwBets: 0, updateRoomSettings: 0, claimHostTask: 0, setCollThresholds: 0, gameBagSend: 0, logMomentView: 0, logProfileVisit: 0, sweepExpired: 0,
   enterRoom: 0, leaveRoom: 0, roomEnterMsg: 0, ackPopup: 0, readNotifs: 0, openDm: 0, adminPatch: 0, reverse: 0,
   roomSend: 1, roomSticker: 1, seatAction: 1, setRoomAdmin: 1, clearHeart: 1,
@@ -121,16 +121,16 @@ async function compactState() {
 // 夺宝对账（一次性）：中奖次数 −（背包剩余 + 已送出）> 0 → 补发；全部参与者都是管理员的轮次 = 测试，不补
 let trChecked = false;
 async function reconcileTreasure() {
-  const G = C.S.games; if (trChecked || !G || !G.treasure || G.trComp1) return; trChecked = true;
+  const G = C.S.games; if (trChecked || !G || !G.treasure || G.trComp2) return; trChecked = true; // 第 2 次对账（2026-11-28）：跟荣耀榜一致 —— 所有已开奖轮次都算（含管理员自己玩的）
   const isAdm = id => (C.S.adminAccts || []).some(a => a.uid === id); const wins = {};
-  G.treasure.rounds.filter(r => r.status === 'drawn' && r.winner).forEach(r => { const who = new Set(G.treasure.entries.filter(e => e.roundId === r.id).map(e => e.uid)); if ([...who].every(isAdm)) return;
+  G.treasure.rounds.filter(r => r.status === 'drawn' && r.winner).forEach(r => {
     const it = G.treasure.items.find(i => i.id === r.itemId); if (!it) return; const k = r.winner + '|' + it.giftId; wins[k] = (wins[k] || 0) + 1; });
   if (!Object.keys(wins).length) { trChecked = false; return; } // 还没有中奖轮次：下次再对
   const sent = {}; const addSent = rec => { if (rec && rec.game === 'bag' && rec.kind === 'send') Object.keys(rec.gifts || {}).forEach(gid => { const k = rec.uid + '|' + gid; sent[k] = (sent[k] || 0) + (rec.gifts[gid] || 0); }); };
   (G.records || []).forEach(addSent);
   const arch = await db()`select data from carat_archive where kind = 'grec' and data like '%"game":"bag"%'`; arch.forEach(r => { try { addSent(JSON.parse(r.data)); } catch (e) { /* 跳过 */ } });
   const list = []; Object.keys(wins).forEach(k => { const [uid, gid] = k.split('|'); const held = C.gameBagCount(uid, gid); const miss = wins[k] - held - (sent[k] || 0); if (miss > 0) list.push({ uid, giftId: gid, n: miss }); });
-  console.log('[treasure] reconcile', JSON.stringify(list)); return commit('trCompensate', [list], Date.now());
+  console.log('[treasure] reconcile', JSON.stringify(list)); return commit('trCompensate', [list, 'trComp2'], Date.now());
 }
 async function saveSnap(runner) { flushNow(); await compactState(); await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
 async function catchUp(runner) { // 套用快照之后的新事件
@@ -327,7 +327,7 @@ module.exports = async (req, res) => {
       const g = {}; if (S.games) for (const k of Object.keys(S.games)) g[k] = [sz(S.games[k]), Array.isArray(S.games[k]) ? S.games[k].length : (S.games[k] && typeof S.games[k] === 'object' ? Object.keys(S.games[k]).length : 0)];
       const cats = {}; (S.ledger || []).forEach(e => { cats[e.cat] = (cats[e.cat] || 0) + 1; });
       const rm = {}; Object.keys(S.roomMsgs || {}).forEach(k => { rm[k] = S.roomMsgs[k].length; });
-      const tr = S.games && S.games.treasure; const trInfo = tr ? { drawn: tr.rounds.filter(r => r.status === 'drawn').length, compDone: !!S.games.trComp1, comp: (tr.comp || []).map(x => ({ giftId: x.giftId, n: x.n })) } : null;
+      const tr = S.games && S.games.treasure; const trInfo = tr ? { drawn: tr.rounds.filter(r => r.status === 'drawn').length, compDone: !!S.games.trComp2, comp: (tr.comp || []).map(x => ({ giftId: x.giftId, n: x.n })) } : null;
       return send(res, 200, { ok: true, top: out, games: g, ledgerCats: cats, roomMsgs: rm, treasure: trInfo });
     }
     if (op === 'ping') { await readState(); return send(res, 200, { ok: true, m: maintAt(), b: BUILD, t: Date.now(), v: curV, users: Object.keys(C.S.users).length, bytes: cur ? cur.length : 0, wipedNow: wiped }); }

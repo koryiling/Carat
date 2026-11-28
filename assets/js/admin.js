@@ -476,8 +476,23 @@
   const giftThumb = g => A.giftArt(g.art, 40);
   VIEWS.shop = () => {
     const s = S(); const retired = s.gifts.filter(g => g.retired).length + s.mall.filter(m => m.retired).length;
-    const list = [['gifts', '礼物', 'Gifts', 0, any('gift.view', 'gift.add', 'gift.edit', 'gift.list')], ['mall', '商城商品', 'Mall items', 0, can('shop.manage')], ['retired', '已清理（保留历史）', 'Retired (history kept)', 0, true]];
+    const list = [['gifts', '礼物', 'Gifts', 0, any('gift.view', 'gift.add', 'gift.edit', 'gift.list')], ['mall', '商城商品', 'Mall items', 0, can('shop.manage')], ['retired', '已清理（保留历史）', 'Retired (history kept)', 0, true], ['grant', '礼物补发', 'Grant gifts', 0, can('wallet.coin.add')]];
     const t = sub('shop', list); const head = tabs('shop', list);
+    if (t === 'grant') { const q = ui.grant = ui.grant || { gift: null, find: '', uid: null, qty: 1, mode: 'bag', gq: '' };
+      const pool = s.gifts.filter(g => !g.retired || g.gameOnly).filter(g => !q.gq || T(g.name).toLowerCase().includes(q.gq.toLowerCase()) || g.id.includes(q.gq));
+      const hits = q.find ? findUsers(q.find).slice(0, 6) : []; const sel = q.uid && user(q.uid); const g = q.gift && s.gifts.find(x => x.id === q.gift);
+      return head + `<div class="card"><h3 style="margin-top:0">${L('礼物补发', 'Grant gifts')}</h3><p class="tiny muted">${L('放进背包：礼物进对方背包（游戏奖品进游戏背包），对方自己决定什么时候送。直接送：当作平台送给对方，对方马上获得礼物价值 70% 的币币并增加魅力。每次操作都会通知对方并记录。', 'Into backpack: the gift goes to their backpack (game prizes to the game backpack) to send later. Send directly: treated as a gift from the platform — they get 70% of the value in coins and gain charm. Every grant notifies the user and is logged.')}</p>
+        <div class="field"><label>1. ${L('选择用户（输入 ID / 用户名 / 昵称）', 'User (ID / username / nickname)')}</label><input class="input" id="grFind" value="${esc(q.find)}" data-input="grFind" placeholder="${L('例：10086 或 yueyue', 'e.g. 10086 or yueyue')}">
+          <div class="chips mt8">${hits.map(u => `<button class="to-chip ${q.uid === u.id ? 'on' : ''}" data-a="grUser" data-id="${u.id}">${ava(u.id, 24)}<span>${esc(u.nickname)} · ID ${esc(u.displayId || u.id)}</span></button>`).join('') || (q.find ? `<span class="tiny muted">${L('找不到这个用户', 'No match')}</span>` : '')}</div>
+          ${sel ? `<div class="notice-bar mt8">${L('已选', 'Selected')}：<b>${esc(sel.nickname)}</b>（ID ${esc(sel.displayId || sel.id)} · @${esc(sel.username)}）</div>` : ''}</div>
+        <div class="field"><label>2. ${L('选择礼物', 'Gift')}</label><input class="input sm" id="grGq" value="${esc(q.gq)}" data-input="grGq" placeholder="${L('搜索礼物名称', 'Search gifts')}">
+          <div class="gr-grid mt8">${pool.map(x => `<button class="gr-cell ${q.gift === x.id ? 'on' : ''}" data-a="grGift" data-id="${x.id}">${A.giftArt(x.art, 44)}<b>${esc(T(x.name))}</b><span>${num(x.price)}${x.gameOnly ? ' · ' + L('游戏', 'Game') : x.box ? ' · ' + L('盲盒', 'Box') : ''}</span></button>`).join('')}</div></div>
+        <div class="row wrap" style="gap:12px"><div class="field"><label>3. ${L('数量', 'Qty')}</label><input class="input sm" id="grQty" inputmode="numeric" value="${q.qty}" style="width:100px"></div>
+          <div class="field"><label>4. ${L('方式', 'Mode')}</label><div class="seg"><button class="${q.mode === 'bag' ? 'on' : ''}" data-a="grMode" data-k="bag">${L('放进背包', 'Into backpack')}</button><button class="${q.mode === 'send' ? 'on' : ''}" data-a="grMode" data-k="send">${L('直接送', 'Send directly')}</button></div></div>
+          <div class="field grow"><label>${L('备注（选填，对方看得到）', 'Note (optional, user sees it)')}</label><input class="input" id="grNote" maxlength="60"></div></div>
+        ${g ? `<p class="small">${L('预览', 'Preview')}：${esc(T(g.name))} × <b id="grPrevQ">${q.qty}</b>${q.mode === 'send' ? L('，对方获得约 ', ' — they get about ') + num(Math.floor(g.price * (+q.qty || 0) * S().config.giftReceiverPct / 100)) + L(' 币币 + 魅力', ' coins + charm') : L('，放进对方背包', ' — into their backpack')}</p>` : ''}
+        <button class="btn" data-a="grGo" ${sel && g ? '' : 'disabled'}>${L('确认补发', 'Grant')}</button></div>
+        <h4 class="mt16 mb8">${L('补发记录', 'Grant log')}</h4>` + table('grlog', [[L('时间', 'Time'), x => `<span class="tiny">${ft(x.at)}</span>`], [L('管理员', 'Admin'), x => esc(uname(x.admin))], [L('用户', 'User'), x => plainUser(x.userId)], [L('礼物', 'Gift'), x => { const gg = s.gifts.find(y => y.id === x.giftId); return gg ? `<div class="row">${A.giftArt(gg.art, 28)}<span class="small">${esc(T(gg.name))} ×${x.qty}</span></div>` : x.giftId; }], [L('方式', 'Mode'), x => x.mode === 'send' ? L('直接送', 'Direct') + ' · ' + num(x.recv) : L('放进背包', 'Backpack')], [L('备注', 'Note'), x => `<span class="small">${esc(x.note)}</span>`]], s.giftGrants || [], 10); }
     const note = `<div class="notice-bar sim mb12">${icon('info')}<span>${L(`本轮已清理所有直送礼物、测试礼物、占位礼物及商城商品（共 ${retired} 项，仅停用，历史账单与送礼记录保留）。盲盒「甜趣日常」及其 8 款奖品保持不变、不可在此修改。素材由你后续提供后在此新增。`, `All direct, test and placeholder gifts and mall items were retired this round (${retired} items; deactivated only, history kept). The "Sweet Days" blind box and its 8 prizes are unchanged and locked here. Add new assets here once supplied.`)}</span></div>`;
     if (t === 'retired') return head + note + table('ret', [[L('素材', 'Art'), x => x.price != null ? giftThumb(x) : `<span class="sw" style="background:${x.color}"></span>`], [L('名称', 'Name'), x => `<b>${esc(x.name.zh)}</b><div class="tiny muted">${esc(x.name.en)}</div>`], [L('类型', 'Type'), x => x.price != null ? L('礼物', 'Gift') : MC()[x.cat]], [L('状态', 'Status'), () => `<span class="tag gray">${L('已清理', 'Retired')}</span>`]], [...s.gifts.filter(g => g.retired), ...s.mall.filter(m => m.retired)], 12);
     if (t === 'mall') {
@@ -791,6 +806,16 @@
     ui.q.gsim = { out, n, exp }; render(); };
   act.gAudit = () => { ui.q.gaudit = C.gameAudit(); render(); };
   act.gSetSim = () => { const u = C.findUser(document.getElementById('gsU').value.trim()); const a = document.getElementById('gsA').value.trim(); if (!u || !/^\d+$/.test(a)) return toast(I.errMsg({ code: 'NOT_FOUND' }), 'err'); if (guard(() => C.setSim(me, u.id, +a))) toast(L('已设置', 'Set'), 'ok'); };
+  // 礼物补发
+  act.grFind = el => { ui.grant.find = el.value; ui.grant.uid = null; const pos = el.selectionStart; render(); const n = document.getElementById('grFind'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
+  act.grGq = el => { ui.grant.gq = el.value; const pos = el.selectionStart; render(); const n = document.getElementById('grGq'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } };
+  act.grUser = el => { ui.grant.uid = el.dataset.id; render(); };
+  act.grGift = el => { ui.grant.qty = +((document.getElementById('grQty') || {}).value || ui.grant.qty) || 1; ui.grant.gift = el.dataset.id; render(); };
+  act.grMode = el => { ui.grant.qty = +((document.getElementById('grQty') || {}).value || ui.grant.qty) || 1; ui.grant.mode = el.dataset.k; render(); };
+  act.grGo = async () => { const q = ui.grant; const qty = (document.getElementById('grQty') || {}).value; const note = ((document.getElementById('grNote') || {}).value || '').trim();
+    if (!/^[1-9]\d*$/.test(String(qty || '').trim())) return toast(I.errMsg({ code: 'BAD_QTY' }), 'err'); const g = S().gifts.find(x => x.id === q.gift); const u = user(q.uid);
+    if (!(await confirmBox(L(`确定${q.mode === 'send' ? '直接送' : '放进背包'}：「${T(g.name)}」×${qty} 给 ${u.nickname}？`, `${q.mode === 'send' ? 'Send' : 'Put into backpack'} "${T(g.name)}" ×${qty} for ${u.nickname}?`)))) return;
+    if (guard(() => C.adminGrantGift(me, q.uid, q.gift, +qty, q.mode, note, rid()))) { toast(L('已补发', 'Granted'), 'ok'); q.qty = 1; render(); } };
   act.trEdit = el => {
     const G = C.ensureGames(); const it = el.dataset.id && G.treasure.items.find(x => x.id === el.dataset.id); const g = it && S().gifts.find(x => x.id === it.giftId);
     const dt = t => { const d = new Date(t + 8 * 3600000); return d.toISOString().slice(0, 16); }; let img = null;
