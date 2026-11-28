@@ -557,7 +557,7 @@
       else if (bc && bc.mode !== 'none' && (bc.mode === 'all' || value >= (+bc.min || 0))) list.forEach(toId => { S.broadcasts.push({ id: uid('BC'), scope: roomId ? 'room' : 'global', from: fromId, to: toId, giftId: g.id, qty, roomId, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); });
       S.ledger.filter(e => e.txId === txId && e.cat === 'gift_recv').forEach(e => collect(e.userId, (e.meta || {}).giftId)); // 收藏：收到的每种礼物
       S.ledger.filter(e => e.txId === txId && e.cat === 'gift_recv').forEach(e => { if (!S.ledger.some(x => x.userId === e.userId && x.cat === 'gift_recv' && x.txId !== txId && (x.meta || {}).giftId === e.meta.giftId)) hostTrack(e.userId, d => { d.newGift++; }); }); // 点亮新礼物图标
-      return { txId, value, recv, platform, count: list.length, total, draws, broadcast: bscope, anim: !!(g.anim && g.price >= (S.config.animMinPrice || 5200)) };
+      return { txId, value, recv, platform, count: list.length, total, draws, broadcast: bscope, anim: g.price >= (S.config.animMinPrice || 5200) };
     }));
   }
 
@@ -1593,7 +1593,7 @@
         if (roomId) addHeart(roomId, to, value); if (roomId && S.roomMsgs[roomId]) S.roomMsgs[roomId].push({ id: uid('RM'), uid: u, kind: 'gift', to, giftId: gid, qty, at: now() }); });
       if (roomId && S.roomMsgs[roomId] && S.roomMsgs[roomId].length > 300) S.roomMsgs[roomId].splice(0, S.roomMsgs[roomId].length - 300);
       gameRecord({ uid: u, game: 'bag', kind: 'send', to: list[0], tos: list, gifts: { [gid]: qty * list.length }, rewardType: 'none', reward: 0, cost: 0, value: value * list.length, roomId });
-      return { txId, value, recv, count: list.length, anim: !!(g.anim && g.price >= (S.config.animMinPrice || 5200)) }; }));
+      return { txId, value, recv, count: list.length, anim: g.price >= (S.config.animMinPrice || 5200) }; }));
   }
   // 只由服务器调用（不在玩家可用的动作清单里）：补发对账后少给的夺宝礼物
   function trCompensate(list, tag) { return tx(() => { const G = ensureGames(); const fl = tag || 'trComp1'; if (G[fl]) return false; G[fl] = true; G.treasure.comp = G.treasure.comp || []; // 每一次对账（tag）只做一次

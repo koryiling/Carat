@@ -694,7 +694,7 @@
     Object.keys(boxes).forEach(k => boxFx(boxes[k], user(k.split('|')[0])));
     fresh.forEach(m => {
       if (m.kind !== 'gift' || m.box || m.uid === App.me || C.now() - m.at > 30000) return;
-      const g = gift(m.giftId); if (!g || !(g.anim && g.price >= (S().config.animMinPrice || 5200))) return;
+      const g = gift(m.giftId); if (!g || !(g.price >= (S().config.animMinPrice || 5200))) return; // 规则（2026-11-28）：≥ 5,200 的礼物一律有特效
       const k = m.uid + '|' + m.giftId + '|' + Math.floor(m.at / 3000); const grp = groups[k] = groups[k] || { g, from: m.uid, tos: [], n: 0, qty: m.qty }; grp.tos.push(m.to); grp.n += m.qty || 1;
     });
     Object.values(groups).forEach(x => { const fu = user(x.from); const tu = x.tos.length > 1 ? L(x.tos.length + ' 人', x.tos.length + ' people') : ((user(x.tos[0]) || {}).nickname || ''); for (let i = 0; i < Math.min(5, x.n); i++) enqueueAnim(x.g, `${esc(fu ? fu.nickname : '')} → ${esc(tu)} ×${x.qty}`); }); // 送几个播几次，一次最多 5 次
@@ -715,10 +715,11 @@
   function enqueueAnim(g, info) { if (!fxOn()) return; if (animQ.length >= 6) { combo++; showCombo(); return; } animQ.push({ g, info }); if (!animBusy) nextAnim(); }
   function nextAnim() {
     const it = animQ.shift(); if (!it) { animBusy = false; combo = 0; if (comboEl) { comboEl.remove(); comboEl = null; } return; } animBusy = true;
-    const g = it.g; const dur = ((g.anim && g.anim.dur) || 3) * 1000; const layer = fxLayer();
-    if (g.anim && g.anim.kind === 'static' && !g.anim.src) { // 还没有正式动画：静态礼物图 + 光效
+    const g = it.g; const scn = (window.CaratAnims || {})[g.id]; const isStatic = g.anim ? (g.anim.kind === 'static' && !g.anim.src) : !(scn && scn.layers); // 没有正式动画也没有场景脚本：静态礼物图 + 光效（≥ 5,200 一律要有特效）
+    const dur = ((g.anim && g.anim.dur) || (isStatic ? 4 : 3)) * 1000; const layer = fxLayer();
+    if (isStatic) {
       const src = g.art && g.art.startsWith('asset:') ? g.art.slice(6) : g.art && g.art.startsWith('img:') ? g.art.slice(4) : null;
-      const el = document.createElement('div'); el.className = 'ganim full gstatic'; el.innerHTML = (g.anim.bg ? '<div class="gst-bg' + (g.anim.blurBg ? ' blur' : '') + '"><img src="' + g.anim.bg + '" alt=""></div><div class="gst-shade"></div>' : '') + '<div class="gst-rays"></div><div class="gst-glow"></div><div class="gst-spark"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="gst-art">' + (src ? '<img src="' + src + '" alt="">' : A.giftArt(g.art, 220)) + '</div><div class="gst-cap"><b>' + esc(T(g.name)) + '</b><span>' + (it.info || '') + '</span></div>';
+      const el = document.createElement('div'); el.className = 'ganim full gstatic'; const an = g.anim || {}; const bgSrc = an.bg || src; const blur = !an.bg || an.blurBg; el.innerHTML = (bgSrc ? '<div class="gst-bg' + (blur ? ' blur' : '') + '"><img src="' + bgSrc + '" alt=""></div><div class="gst-shade"></div>' : '') + '<div class="gst-rays"></div><div class="gst-glow"></div><div class="gst-spark"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="gst-art">' + (src ? '<img src="' + src + '" alt="">' : A.giftArt(g.art, 220)) + '</div><div class="gst-cap"><b>' + esc(T(g.name)) + '</b><span>' + (it.info || '') + '</span></div>';
       layer.appendChild(el); playSound(g); setTimeout(() => { el.classList.add('out'); }, dur - 500); setTimeout(() => { el.remove(); nextAnim(); }, dur + 60); return;
     }
     if (g.anim && g.anim.src) { // 正式动画资源（视频 / 动图）优先
