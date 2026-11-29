@@ -19,7 +19,7 @@
     tab: 'money', title: () => L('金钱诱惑', 'Money Temptation'),
     render() {
       if (!C.workOpenFor(App.me)) return `<div class="page">${back(L('金钱诱惑', 'Money Temptation'))}<div class="empty">${L('金钱诱惑即将开放，敬请期待', 'Coming soon')}</div></div>`;
-      const v = C.workView(App.me); const t = ui.moneyTab || 'work'; const u = meU(); const cap = v.cap;
+      const v = C.workView(App.me); const t = ui.moneyTab || 'work'; const u = meU(); hubTutOnce(); const cap = v.cap;
       const capPct = Math.min(100, Math.round((cap.used + cap.pending) / Math.max(1, cap.cap) * 100));
       return `<div class="page mt-page">
         <section class="mt-hero"><div class="mt-hero-l"><span class="mt-kicker">CARAT ISLAND · ${L('克拉岛', 'Carat Island')}</span><h1>${L('金钱诱惑', 'Money Temptation')}</h1><p>${L('慢慢赚钱，好好存钱，把心愿一点点实现。', 'Earn slowly, save well, make wishes come true.')}</p>
@@ -27,11 +27,12 @@
           <div class="mt-hero-stats"><div class="mt-stat gold"><span>${L('克拉金 · 虚拟余额', 'Carat Gold')}</span><b>${RM(u.rmCents)}</b></div><div class="mt-stat"><span>${L('今日工作收入', "Today's earnings")}</span><b>${RM(todayIncome())}</b></div>
             <div class="mt-stat"><span>${L('今日挂机工资', 'Idle pay today')}</span><b>${RM(cap.used + cap.pending)} <small>/ ${RM(cap.cap)}</small></b><i class="mt-bar"><em style="width:${capPct}%"></em></i></div></div>
           <img class="mt-hero-bun" src="assets/stickers/ketu_happy.webp" alt=""><span class="mt-coin c1"></span><span class="mt-coin c2"></span><span class="mt-coin c3"></span></section>
-        <div class="mt-tabs"><button class="${t === 'work' ? 'on' : ''}" data-a="mtTab" data-k="work">${icon('task')} ${L('工作大厅', 'Work Hall')}</button><button class="${t === 'bank' ? 'on' : ''}" data-a="mtTab" data-k="bank">${icon('wallet')} ${L('克拉银行', 'Carat Bank')}</button><span class="grow"></span>${t === 'work' ? `<button class="mt-rec" data-a="go" data-to="workrec">${icon('log')} ${L('工作记录', 'Work records')} ›</button>` : ''}</div>
+        <div class="mt-tabs"><button class="${t === 'work' ? 'on' : ''}" data-a="mtTab" data-k="work">${icon('task')} ${L('工作大厅', 'Work Hall')}</button><button class="${t === 'bank' ? 'on' : ''}" data-a="mtTab" data-k="bank">${icon('wallet')} ${L('克拉银行', 'Carat Bank')}</button><span class="grow"></span><button class="mt-rec mt-help" data-a="workHelp" title="${L('玩法说明', 'How it works')}">?<span> ${L('玩法', 'How it works')}</span></button>${t === 'work' ? `<button class="mt-rec" data-a="go" data-to="workrec">${icon('log')} ${L('工作记录', 'Work records')} ›</button>` : ''}</div>
         ${t === 'bank' ? bankSoon() : workHall(v)}
       </div>`;
     }
   };
+  function hubTutOnce() { if (tutSeen('hub') || hubTutOnce.t) return; hubTutOnce.t = setTimeout(() => { hubTutOnce.t = 0; if (!tutSeen('hub') && App.parse && App.parse().name === 'money' && !document.querySelector('.overlay')) showTut('hub'); }, 400); }
   function bankSoon() { return `<section class="mt-bank"><img src="assets/stickers/ketu_happy.webp" alt=""><h2>${L('克拉银行', 'Carat Bank')}</h2><p>${L('活期存款、定期存款与我的小金库即将开放。', 'Savings, fixed deposits and piggy banks are coming soon.')}</p><span class="mt-test">${L('敬请期待', 'Coming soon')}</span></section>`; }
   function workHall(v) {
     const idle = v.idle; const run = idle.filter(x => !x.done).length; const done = idle.filter(x => x.done);
@@ -43,7 +44,7 @@
   function jobCard(j) {
     const pct = j.max ? 100 : Math.min(100, Math.round((j.exp - j.cur) / Math.max(1, j.next - j.cur) * 100)); const run = C.idleView(App.me).find(x => x.job === j.k && !x.done);
     return `<article class="mt-job ${j.enabled ? '' : 'off'}"><div class="mt-art"><img src="${JOB_IMG(j.k)}" alt="" loading="lazy"><span class="mt-no">${String(C.WORK_JOBS.findIndex(x => x[0] === j.k) + 1).padStart(2, '0')}</span>${run ? `<span class="mt-busy">${L('挂机中', 'Idling')}</span>` : ''}${j.sess ? `<span class="mt-busy save">${L('有保存进度', 'Saved')}</span>` : ''}</div>
-      <div class="mt-job-b"><h3>${esc(L(j.zh, j.en))}</h3><div class="mt-lv"><span class="mt-lvp">Lv.${j.lv}</span><span>${L(j.tier.zh, j.tier.en)}</span><span class="grow"></span><b>×${j.mult.toFixed(1)}</b></div>
+      <div class="mt-job-b"><h3>${esc(L(j.zh, j.en))}</h3><div class="mt-lv" data-a="workLevels" data-k="${j.k}" title="${L('等级说明', 'Levels')}"><span class="mt-lvp">Lv.${j.lv}</span><span>${L(j.tier.zh, j.tier.en)}</span><span class="grow"></span><b>×${j.mult.toFixed(1)}</b><i class="mt-lvq">?</i></div>
         <i class="mt-bar"><em style="width:${pct}%"></em></i><div class="tiny muted">${j.max ? L('已满级', 'Max level') : `${num(Math.floor(j.exp))} / ${num(j.next)} EXP`} · ${L('挂机', 'Idle')} ${RM(j.idleHourCents)}/${L('小时', 'h')}</div>
         <div class="mt-acts"><button class="btn sm mt-play" data-a="workPlay" data-k="${j.k}" ${j.play && j.enabled ? '' : 'disabled'}>${j.play ? L('亲自工作', 'Work') : L('即将开放', 'Soon')}</button><button class="btn sm ghost" data-a="idleOpen" data-k="${j.k}" ${j.enabled && !run ? '' : 'disabled'}>${run ? L('挂机中', 'Idling') : L('挂机', 'Idle')}</button></div></div></article>`;
   }
@@ -100,18 +101,47 @@
       [TF + 'crate.webp', '⑥ 打包交付', '6 · Pack & deliver', '点收获篮里的农产品放进箱子，数量要刚好，按「封箱」再按「完成订单」。', 'Pack exact amounts, seal, deliver.']]
   };
   App.workTutorials = TUT; // 其他职业（快递 / 花坊 / 便利店）在各自档案里加
+  const TH = 'assets/money/hub/', KT = 'assets/stickers/ketu_happy.webp';
+  /* 金钱诱惑大厅的玩法说明（第一次进来自动显示；大厅右上「玩法」可以再看） */
+  const HUB_TUT = [[KT, '欢迎来到金钱诱惑', 'Welcome to Money Temptation', '在克拉岛打工赚**克拉金**。每个职业都有自己的小游戏，做得越好赚得越多。做错**不会扣钱**，材料全部免费。', 'Work jobs on Carat Island to earn Carat Gold. Mistakes never cost money.'],
+    [TH + 'job0.webp', '① 选职业、选难度', '1 · Pick a job and difficulty', '在「工作大厅」点职业的「亲自工作」，再选简单 / 普通 / 困难。越难订单越多、时间越紧，但每单工资越高。', 'Tap "Work" on a job and choose Easy / Normal / Hard. Harder pays more per order.'],
+    [TH + 'job1.webp', '② 照订单做、在时间内交付', '2 · Follow the order in time', '每单都有倒数时间。订单在左边，手机在右上角的订单小图标，按一下打开、再按收起。交付后系统核对，**全部符合**才算对。', 'Each order has a timer. The order is on the left (phone: the icon at top right). Everything must match.'],
+    [TH + 'job2.webp', '③ 工资怎么算', '3 · How pay works', '做对一单拿基本工资；**连续做对 3 单**有连击奖励；整轮全对还有满分奖励。中途可以「提前结算」，但没有满分奖励。工资在结算时一次发放。', 'Each correct order pays; 3 in a row gives a streak bonus; a perfect round adds a bonus. Settling early skips the perfect bonus.'],
+    [TH + 'job3.webp', '④ 中途离开会保存', '4 · Progress is saved', '游戏中离开或关掉页面，进度会保存，下次可以继续或结算。游戏里按「?」可以随时再看该职业的教学，看的时候计时暂停。', 'Leaving saves your round. Tap "?" in a game to see its tutorial again; the timer pauses.'],
+    [TH + 'job4.webp', '⑤ 挂机工作', '5 · Idle work', '不想玩也可以「挂机」，按实际时间计算工资，时间到了回来领取。所有职业共用**每日挂机工资上限**，达到上限后仍然有经验。', 'Idle work pays by real time; claim when done. All jobs share a daily idle cap; EXP continues after it.'],
+    [TH + 'job5.webp', '⑥ 等级与记录', '6 · Levels & records', '**做对订单**和**挂机**都会得到经验（做错、超时没有）。升级的好处：①**工资倍数**变高，亲自工作和挂机都多赚（最高 ×2.0）；②到达 Lv.5 / 10 / 15 / 20 有**升级奖励**克拉金。点职业卡上的等级就能看完整说明。每一笔收入都在「工作记录」查得到。', 'Correct orders and idle work give EXP. Levels raise your pay multiplier for play and idle (up to ×2.0) and pay level rewards at Lv.5/10/15/20. Tap a job card level for details.']];
+  const genericTut = k => [[TH + 'job' + Math.max(0, C.WORK_JOBS.findIndex(x => x[0] === k)) + '.webp', '看订单', 'Read the order', '订单写着这一单要做什么、要多少。手机上在右上角的订单小图标。', 'The order says what to make. On phones, tap the order icon at top right.'],
+    [KT, '照订单完成', 'Follow it', '照着订单一步步做，做完按交付。全部符合才算对，做错不会扣钱。', 'Follow each step and hand it over. Mistakes never cost money.'],
+    [TH + 'job2.webp', '在时间内交付', 'Beat the timer', '上方有倒数时间，按「?」可以再看教学，看的时候计时暂停。', 'Watch the timer; "?" reopens this tutorial and pauses it.']];
+  const tutSteps = k => k === 'hub' ? HUB_TUT : (App.workTutorials || {})[k] || genericTut(k);
   const tutSeen = k => { try { return localStorage.getItem('carat_tut_' + k + '_' + App.me) === '1'; } catch (e) { return false; } };
-  function showTut(k, then) { const steps = (App.workTutorials || {})[k]; if (!steps) return then && then(); let i = 0;
-    const ov = modal({ id: 'wTut', cls: 'mt-modal mt-tut', title: jobName(k) + ' · ' + L('新手教学', 'How to play'), body: '<div id="tutBody"></div>', foot: '<div class="row gap8" style="width:100%"><button class="btn ghost grow" id="tutPrev">' + L('上一步', 'Back') + '</button><button class="btn grow" id="tutNext"></button></div>', onClose: () => { try { localStorage.setItem('carat_tut_' + k + '_' + App.me, '1'); } catch (e) { /* 忽略 */ } if (G) G.paused = false; then && then(); then = null; } });
+  function showTut(k, then) { if (document.getElementById('wTut')) return; const steps = tutSteps(k); let i = 0;
+    const ov = modal({ id: 'wTut', cls: 'mt-modal mt-tut', title: (k === 'hub' ? L('金钱诱惑', 'Money Temptation') + ' · ' + L('玩法说明', 'How it works') : jobName(k) + ' · ' + L('新手教学', 'How to play')), body: '<div id="tutBody"></div>', foot: '<div class="row gap8" style="width:100%"><button class="btn ghost grow" id="tutPrev">' + L('上一步', 'Back') + '</button><button class="btn grow" id="tutNext"></button></div>', onClose: () => { try { localStorage.setItem('carat_tut_' + k + '_' + App.me, '1'); } catch (e) { /* 忽略 */ } if (G) G.paused = false; then && then(); then = null; } });
     const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
     const draw = () => { const st = steps[i]; ov.querySelector('#tutBody').innerHTML = `<div class="tut-pic"><img src="${st[0]}" alt=""></div><h3>${L(st[1], st[2])}</h3><p>${md(L(st[3], st[4]))}</p><div class="tut-dots">${steps.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>`;
-      ov.querySelector('#tutPrev').disabled = i === 0; ov.querySelector('#tutNext').textContent = i === steps.length - 1 ? L('开始工作', "Let's go") : L('下一步', 'Next'); };
+      ov.querySelector('#tutPrev').disabled = i === 0; ov.querySelector('#tutNext').textContent = i === steps.length - 1 ? (k === 'hub' ? L('知道了', 'Got it') : L('开始工作', "Let's go")) : L('下一步', 'Next'); };
     ov.querySelector('#tutPrev').addEventListener('click', () => { if (i > 0) { i--; draw(); } });
     ov.querySelector('#tutNext').addEventListener('click', () => { if (i < steps.length - 1) { i++; draw(); } else ov._close(); });
     draw(); }
-  App.showWorkTutorial = showTut;
+  App.showWorkTutorial = showTut; act.workHelp = () => showTut('hub');
+  /* 等级说明：经验怎么来、升级有什么好处（数值读后台设置） */
+  act.workLevels = el => { const c = C.workCfg(); const k = el && el.dataset && el.dataset.k; const j = k ? C.workView(App.me).jobs.find(x => x.k === k) : null; const t = c.expTable, T = c.tiers;
+    const diffs = DIFF(); const rw = c.rewards || {}; const hour = c.idle.hourCents;
+    const tierRows = T.map((x, i) => { const to = i < T.length - 1 ? T[i + 1][0] - 1 : t.length; const on = j && j.lv >= x[0] && j.lv <= to;
+      return `<tr class="${on ? 'on' : ''}"><td>Lv.${x[0]}${to > x[0] ? '–' + to : ''}</td><td>${L(x[1], x[2])}</td><td><b>×${Number(x[3]).toFixed(1)}</b></td><td>${RM(Math.round(hour * x[3]))}</td></tr>`; }).join('');
+    const rwRows = Object.keys(rw).map(Number).sort((a, b) => a - b).filter(lv => rw[lv] > 0).map(lv => `<tr class="${j && j.lv >= lv ? 'got' : ''}"><td>Lv.${lv}</td><td><b>${RM(rw[lv])}</b></td><td>${j ? (j.lv >= lv ? L('已领取', 'Claimed') : L('未达到', 'Not yet')) : ''}</td></tr>`).join('');
+    const expRows = t.map((e, i) => `<span class="${j && j.lv === i + 1 ? 'on' : ''}"><b>Lv.${i + 1}</b>${num(e)}</span>`).join('');
+    modal({ id: 'wLv', cls: 'mt-modal mt-lvm', title: (j ? esc(L(j.zh, j.en)) + ' · ' : '') + L('等级与经验', 'Levels & EXP'), body: `
+      ${j ? `<div class="lvm-now"><span class="mt-lvp">Lv.${j.lv}</span><b>${L(j.tier.zh, j.tier.en)} ×${j.mult.toFixed(1)}</b><span class="grow"></span><span class="tiny">${j.max ? L('已满级', 'Max level') : num(Math.floor(j.exp)) + ' / ' + num(j.next) + ' EXP'}</span></div>` : ''}
+      <h4>${L('怎么得到经验', 'How to earn EXP')}</h4>
+      <ul class="lvm-list"><li>${L('亲自工作：每做对一单', 'Play: each correct order')} ${c.expOrder.map((x, i) => `${diffs[i]} <b>+${x}</b>`).join(' · ')}${L('（做错、超时没有经验）', ' (wrong / timeout: none)')}</li>
+        <li>${L('挂机工作：每小时', 'Idle: per hour')} <b>+${c.expIdleHour}</b>${L('，达到每日挂机工资上限后仍然有经验', '; still earned after the daily idle cap')}</li><li>${L('每个职业的等级分开计算。', 'Each job levels up separately.')}</li></ul>
+      <h4>${L('升级的好处 ①：工资倍数', 'Perk 1 · Pay multiplier')}</h4><p class="tiny muted">${L('倍数会乘上亲自工作的整轮工资（基本 + 连击 + 满分），也会提高挂机时薪。', 'Multiplies your whole round pay (base + streak + perfect) and your idle hourly pay.')}</p>
+      <table class="lvm-t"><tr><th>${L('等级', 'Level')}</th><th>${L('称号', 'Title')}</th><th>${L('工资倍数', 'Pay ×')}</th><th>${L('挂机时薪', 'Idle / h')}</th></tr>${tierRows}</table>
+      ${rwRows ? `<h4>${L('升级的好处 ②：升级奖励', 'Perk 2 · Level rewards')}</h4><p class="tiny muted">${L('到达这些等级时自动发放克拉金，每个职业每个等级只发一次。', 'Paid automatically once per job when you reach these levels.')}</p><table class="lvm-t"><tr><th>${L('等级', 'Level')}</th><th>${L('奖励', 'Reward')}</th><th></th></tr>${rwRows}</table>` : ''}
+      <h4>${L('升级需要的累计经验', 'Total EXP per level')}</h4><div class="lvm-exp">${expRows}</div>` }); };
   /* ---------- 亲自工作：选难度 / 继续保存的进度 ---------- */
-  act.workPlay = el => { const k = el.dataset.k; if (!tutSeen(k) && (App.workTutorials || {})[k]) return showTut(k, () => act.workPlay({ dataset: { k } })); const v = C.workView(App.me); const j = v.jobs.find(x => x.k === k); const g = v.cfg.games[k];
+  act.workPlay = el => { const k = el.dataset.k; if (!tutSeen(k)) return showTut(k, () => act.workPlay({ dataset: { k } })); const v = C.workView(App.me); const j = v.jobs.find(x => x.k === k); const g = v.cfg.games[k];
     if (j.sess) { const ov = modal({ id: 'wpM', cls: 'mt-modal', title: jobName(k), body: `<p>${L('你有一轮保存的工作进度：', 'You have a saved round:')} ${DIFF()[j.sess.d]} · ${L('已完成', 'done')} ${j.sess.results.length} / ${j.sess.n}</p>`, foot: `<div class="row gap8"><button class="btn ghost grow" id="wpSettle">${L('提前结算', 'Settle now')}</button><button class="btn grow" id="wpGo">${L('继续工作', 'Continue')}</button></div>` });
       ov.querySelector('#wpGo').addEventListener('click', () => { ov._close(); resumeGame(k, j.sess.id); });
       ov.querySelector('#wpSettle').addEventListener('click', () => { ov._close(); settle(k, j.sess.id); }); return; }
