@@ -500,7 +500,7 @@ console.log('金钱诱惑 · 工作系统');
   ok('开关默认关闭：玩家不能工作', throws(() => C.workStart(p, 'boba', 0, 'wk0'), 'WORK_CLOSED') === true && !C.workCfg().open);
   ok('Super Admin 在关闭时也能测试', !!C.workStart(SUPER, 'boba', 0, 'wk0s').sess); C.workSettle(SUPER, 'boba', C.S.work[SUPER].sess.boba.id, 'wk0e');
   ok('普通玩家不能改设定', throws(() => C.adminWorkCfg(p, { open: true }, 'wkc0'), 'NO_PERMISSION') === true);
-  C.adminWorkCfg(SUPER, { open: true }, 'wkc1'); ok('后台打开后玩家可以工作，设定有记录', C.workCfg().open && C.S.workCfgLog[0].admin === SUPER);
+  C.adminWorkCfg(SUPER, { open: true }, 'wkc1'); C.adminWorkCfg(SUPER, { jobs: { store: { enabled: false } } }, 'wkc1x'); ok('职业关闭：玩家不能玩，Super Admin 照样可以测试', throws(() => C.workStart(p, 'store', 0, 'wkx1'), 'WORK_JOB_CLOSED') === true && C.workStart(SUPER, 'store', 0, 'wkx2').ok && C.workView(SUPER).jobs.find(j => j.k === 'store').hidden === true); C.adminWorkCfg(SUPER, { jobs: { store: { enabled: true } } }, 'wkc1y'); ok('后台打开后玩家可以工作，设定有记录', C.workCfg().open && C.S.workCfgLog[0].admin === SUPER);
   const rm0 = U().rmCents; let r = C.workStart(p, 'boba', 0, 'wk1'); const sid = r.sess; let o = r.order;
   ok('每个职业只能有一轮进行中', throws(() => C.workStart(p, 'boba', 0, 'wk1b'), 'WORK_HAS_SAVE') === true);
   for (let i = 0; i < 5; i++) { adv(10000); const s = C.workSubmit(p, 'boba', sid, bobaBuild(o), 'wks' + i); if (!s.correct) console.log('    wrong', JSON.stringify(s)); o = s.order; }

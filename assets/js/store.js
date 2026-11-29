@@ -2225,6 +2225,7 @@
   }
   function workCfg() { if (!S.workCfg) S.workCfg = workCfgDefault(); return S.workCfg; }
   function workOpenFor(u) { const c = workCfg(); return c.open || isSuper(u); }
+  const jobOn = (u, k) => { const j = workCfg().jobs[k]; return !!j && (j.enabled || isSuper(u)); }; // Super Admin 测试：职业关闭也能玩
   function needWork(u) { if (!S.users[u]) fail('NOT_FOUND'); if (!workOpenFor(u)) fail('WORK_CLOSED'); }
   function workOf(u) { S.work = S.work || {}; return S.work[u] = S.work[u] || { exp: {}, rewards: {}, idle: [], sess: {}, cap: {}, stats: { total: 0, job: {}, day: {} } }; }
   function jobLevel(exp) { const t = workCfg().expTable; let lv = 1; for (let i = 0; i < t.length; i++) if (exp >= t[i]) lv = i + 1; return Math.min(lv, t.length); }
@@ -2267,7 +2268,7 @@
   }
   // ---------- 亲自工作 ----------
   function workStart(u, job, d, reqId) {
-    return tx(() => once(reqId, () => { needWork(u); const c = workCfg(); const g = c.games[job]; if (!g || !c.jobs[job] || !c.jobs[job].enabled || !c.jobs[job].play) fail('WORK_JOB_CLOSED');
+    return tx(() => once(reqId, () => { needWork(u); const c = workCfg(); const g = c.games[job]; if (!g || !jobOn(u, job) || !c.jobs[job].play) fail('WORK_JOB_CLOSED');
       d = +d; if (![0, 1, 2].includes(d)) fail('BAD_DIFF'); const w = workOf(u); if (w.sess[job]) fail('WORK_HAS_SAVE');
       const df = g.diff[d]; const s = w.sess[job] = { id: uid('WS'), job, d, n: df.n, startAt: now(), orders: [makeOrder(job, d)], idx: 0, orderAt: now(), paused: null, results: [], streak: 0, base: 0, bonus: 0, exp: 0, snap: null };
       return { ok: true, sess: s.id, order: s.orders[0], sec: df.sec };
@@ -2302,7 +2303,7 @@
       return { ok: true, order: s.orders[s.idx], idx: s.idx, sec: workCfg().games[job].diff[s.d].sec, left: Math.max(0, workCfg().games[job].diff[s.d].sec - (now() - s.orderAt) / 1000), snap: s.snap }; })); }
   // ---------- 挂机 ----------
   function idleStart(u, job, hours, reqId) {
-    return tx(() => once(reqId, () => { needWork(u); const c = workCfg(); if (!c.jobs[job] || !c.jobs[job].enabled) fail('WORK_JOB_CLOSED'); hours = +hours; if (!c.idle.hours.includes(hours)) fail('BAD_HOURS');
+    return tx(() => once(reqId, () => { needWork(u); const c = workCfg(); if (!jobOn(u, job)) fail('WORK_JOB_CLOSED'); hours = +hours; if (!c.idle.hours.includes(hours)) fail('BAD_HOURS');
       const w = workOf(u); const run = w.idle.filter(x => !x.stopAt && now() < x.end); if (run.some(x => x.job === job)) fail('IDLE_SAME_JOB'); if (run.length >= c.idle.slots) fail('IDLE_FULL');
       const info = jobInfo(u, job); const it = { id: uid('IW'), job, h: hours, start: now(), end: now() + hours * 3600000, stopAt: null, mult: info.mult, rateCents: Math.round(c.idle.hourCents * info.mult), claimed: false };
       w.idle.push(it); return { ok: true, id: it.id, end: it.end }; })); }
@@ -2353,7 +2354,7 @@
       if ('graceSec' in p) c.graceSec = num(p.graceSec, 0, 60);
       (S.workCfgLog = S.workCfgLog || []).unshift({ at: now(), admin: actor, before, after: JSON.parse(JSON.stringify(c)) }); if (S.workCfgLog.length > 200) S.workCfgLog.length = 200;
       alog(actor, 'work', 'config', '', 'ok', { keys: Object.keys(p) }); return { ok: true }; })); }
-  function workView(u) { return { open: workOpenFor(u), cfg: workCfg(), jobs: WORK_JOBS.map(([k, zh, en]) => Object.assign({ k, zh, en }, jobInfo(u, k), { play: workCfg().jobs[k].play, enabled: workCfg().jobs[k].enabled, sess: ((S.work || {})[u] || { sess: {} }).sess[k] || null })), idle: idleView(u), cap: idleCapLeft(u), stats: ((S.work || {})[u] || { stats: null }).stats }; }
+  function workView(u) { return { open: workOpenFor(u), cfg: workCfg(), jobs: WORK_JOBS.map(([k, zh, en]) => Object.assign({ k, zh, en }, jobInfo(u, k), { play: workCfg().jobs[k].play, enabled: jobOn(u, k), hidden: !workCfg().jobs[k].enabled, sess: ((S.work || {})[u] || { sess: {} }).sess[k] || null })), idle: idleView(u), cap: idleCapLeft(u), stats: ((S.work || {})[u] || { stats: null }).stats }; }
 
   G.CaratStore = {
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,

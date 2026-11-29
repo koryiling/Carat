@@ -371,3 +371,4 @@ body.wg-open { overflow: hidden; }
 .lvm-exp { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; } .lvm-exp span { display: grid; text-align: center; padding: 4px 2px; border-radius: 8px; background: #FFFDF5; border: 1px solid #EFE6CC; font-size: 11.5px; color: #6A5326; } .lvm-exp span b { font-size: 11px; color: #9A8040; } .lvm-exp span.on { background: #F3F9E9; border-color: #A6C079; }
 @media (max-width: 420px) { .lvm-exp { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 @media (max-width: 480px) { .mt-help span { display: none; } .mt-help { width: 32px; justify-content: center; padding: 6px 0 !important; } }
+.mt-busy.hid { top: auto; bottom: 8px; right: auto; left: 8px; background: rgba(120,110,90,.85); }
