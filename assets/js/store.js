@@ -1828,7 +1828,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm() | migrateWork456(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm() | migrateWork456() | migrateWork78(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -2208,9 +2208,87 @@
       const c = [!dup, Object.keys(cnt).length === want.length && want.every(k => cnt[k] === o.items[k]), !!b.bagged]; return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; }
     return { ok: false, score: 0, of: 1 }; }
   function migrateWork456() { const c = S.workCfg; if (!c) return false; let ch = false; Object.keys(NEW_GAMES).forEach(k => { if (!c.games[k]) { c.games[k] = NEW_GAMES[k](); ch = true; } if (c.jobs[k] && !c.jobs[k].play) { c.jobs[k].play = true; ch = true; } }); return ch; }
+
+  // 职业 07 · 心意打包屋 / 08 · 克拉收银台（暂定数值，后台可改）
+  // 打包屋：盒内用「格子单位」计算占用（不是整张图片的矩形）；商品可转 0/90/180/270 度
+  const PACK_ITEMS = [['bunny', '克兔玩偶', 'Bunny plush', 40, 42, 0, 1], ['bear', '小熊玩偶', 'Teddy bear', 42, 42, 0, 1], ['mug', '马克杯', 'Mug', 34, 28, 1, 0], ['choco', '爱心巧克力', 'Heart chocolates', 38, 30, 0, 0],
+    ['candy', '糖果罐', 'Candy jar', 26, 34, 1, 0], ['perfume', '香水', 'Perfume', 22, 30, 1, 0], ['globe', '水晶球', 'Snow globe', 30, 34, 1, 0], ['notebook', '笔记本', 'Notebook', 32, 40, 0, 0],
+    ['keychain', '克兔钥匙扣', 'Bunny keychain', 16, 22, 0, 0], ['pillow', '抱枕', 'Cushion', 60, 44, 0, 1], ['blanket', '毛毯', 'Blanket', 62, 38, 0, 1], ['frame', '相框', 'Photo frame', 32, 38, 1, 0]];
+  const PACK_BOX = [['s', '小型包装盒', 'Small box', 100, 66], ['m', '中型包装盒', 'Medium box', 140, 92], ['l', '大型包装盒', 'Large box', 190, 120]];
+  const PACK_COLORS = [['cream', '奶油白', 'Cream'], ['matcha', '抹茶绿', 'Matcha'], ['sakura', '樱花粉', 'Sakura'], ['gold', '香槟金', 'Champagne']];
+  const PACK_FILLERS = [['natural', '原色碎纸', 'Natural shred'], ['pink', '粉色碎纸', 'Pink shred'], ['lavender', '紫色碎纸', 'Lavender shred'], ['matcha', '绿色碎纸', 'Green shred'], ['tissue', '包装薄纸', 'Tissue paper']];
+  const PACK_PROT = [['bubble', '气泡膜', 'Bubble wrap'], ['honey', '蜂窝保护纸', 'Honeycomb paper']];
+  const PACK_GIFTS = [['keychain', '克兔钥匙扣', 'Bunny keychain', 16, 22], ['sticker', '小贴纸', 'Sticker sheet', 22, 16], ['tag', '小型感谢卡', 'Mini thank-you tag', 16, 22]];
+  const PACK_CARDS = [['bday', '生日快乐', 'Happy birthday'], ['happy', '天天开心', 'Be happy every day'], ['thanks', '谢谢你', 'Thank you'], ['always', '永远陪伴', 'Always with you'], ['special', '送给最特别的你', 'For someone special']];
+  const PACK_PAPERS = [['matcha', '抹茶格纹', 'Matcha gingham'], ['sakura', '樱花格纹', 'Sakura gingham'], ['heart', '奶油爱心', 'Cream hearts'], ['floral', '白色小花', 'White florals'], ['star', '金色星星', 'Gold stars']];
+  const PACK_RIBBONS = [['green', '绿色丝带', 'Green'], ['pink', '粉色丝带', 'Pink'], ['cream', '奶油白丝带', 'Cream'], ['gold', '香槟金丝带', 'Champagne gold'], ['lavender', '薰衣草紫丝带', 'Lavender']];
+  const PACK_LABELS = [['ship', '普通快递标签', 'Shipping label'], ['fragile', '易碎标签', 'Fragile'], ['water', '防水标签', 'Keep dry'], ['up', '向上放置', 'This way up'], ['order', '订单编号标签', 'Order number']];
+  const PACK_THEMES = [['bday', '生日礼盒', 'Birthday box'], ['gentle', '温柔陪伴', 'Gentle care'], ['surprise', '惊喜礼物', 'Surprise gift'], ['thanks', '谢谢有你', 'Thank you box'], ['cozy', '暖暖冬日', 'Cozy winter'], ['sweet', '甜蜜心意', 'Sweet wishes']];
+  const OVERLAP_MAX = 0.12; // 两件商品重叠面积 ≤ 较小一件的 12%
+  function packingDefault() { return { diff: [{ n: 3, sec: 60, base: 100, streak: 50, perfect: 100, total: [2, 4], fragile: 0, wrap: 0, gift: 0, card: 0.5 }, { n: 5, sec: 90, base: 150, streak: 75, perfect: 200, total: [4, 6], fragile: 0.35, wrap: 1, gift: 0.3, card: 0.7 }, { n: 8, sec: 120, base: 250, streak: 100, perfect: 300, total: [6, 10], fragile: 0.5, wrap: 1, gift: 1, card: 1 }],
+    minSec: 15, efficiency: null, items: Object.fromEntries(PACK_ITEMS.map(x => [x[0], { w: x[3], h: x[4], fragile: !!x[5], on: true }])), boxes: Object.fromEntries(PACK_BOX.map(x => [x[0], { w: x[3], h: x[4] }])) }; }
+  // 收银台：金额全部用整数 sen
+  const CASH_DENOMS = [10000, 5000, 2000, 1000, 500, 100, 50, 20, 10, 5];
+  const CASH_SKUS = [['strawmilk', '草莓牛奶', 'Strawberry milk', 300], ['peach', '桃子饮料', 'Peach drink', 450], ['water', '矿泉水', 'Mineral water', 150], ['sandwich', '三明治', 'Sandwich', 300], ['onigiri', '饭团', 'Onigiri', 390], ['donut', '甜甜圈', 'Donut', 250], ['bento', '便当', 'Bento', 890], ['pudding', '布丁', 'Pudding', 330],
+    ['chocolate', '巧克力', 'Chocolate', 480], ['cookie', '克兔饼干', 'Bunny cookie', 235], ['apple', '青苹果饮料', 'Green apple drink', 420], ['soda', '桃子汽水', 'Peach soda', 380], ['noodle', '杯面', 'Cup noodles', 520], ['bread', '奶油面包', 'Cream bread', 280], ['chips', '薯片', 'Potato chips', 460], ['lollipop', '棒棒糖', 'Lollipop', 120], ['candy', '水果糖', 'Fruit candy', 260]];
+  const CASH_TYPES = [['normal', '普通顾客', 'Regular'], ['exact', '刚好付款', 'Exact change'], ['small', '零钱顾客', 'Pays in small change'], ['big', '大额付款', 'Big note'], ['discount', '优惠顾客', 'Discount'], ['short', '付款不足', 'Underpays']];
+  function cashierDefault() { return { diff: [{ n: 5, sec: 45, base: 50, streak: 20, perfect: 100, total: [1, 3], hint: 2 }, { n: 10, sec: 30, base: 80, streak: 30, perfect: 200, total: [3, 5], hint: 1 }, { n: 15, sec: 20, base: 120, streak: 50, perfect: 300, total: [5, 8], hint: 0 }],
+    minSec: 3, efficiency: null, round5: true, hintBreaksPerfect: false, prices: Object.fromEntries(CASH_SKUS.map(x => [x[0], { sen: x[3], on: true }])),
+    types: [{ normal: 0.8, exact: 0.2, small: 0, big: 0, discount: 0, short: 0 }, { normal: 0.35, exact: 0.15, small: 0.2, big: 0.15, discount: 0.15, short: 0 }, { normal: 0.2, exact: 0.1, small: 0.2, big: 0.15, discount: 0.2, short: 0.15 }],
+    discounts: [{ pct: 10 }, { pct: 20 }, { off: 100 }, { off: 200 }] }; }
+  const G78 = { packing: packingDefault, cashier: cashierDefault };
+  const round5 = sen => { const r = sen % 10; return r <= 2 ? sen - r : r <= 7 ? sen - r + 5 : sen - r + 10; }; // 马来西亚 5 sen 现金舍入
+  const breakDown = (sen, split) => { const out = []; let left = sen; CASH_DENOMS.forEach(d => { while (left >= d) { if (split && d >= 1000 && d <= 5000 && rng() < 0.4) { const h = d === 5000 ? 2000 : d / 2; if (CASH_DENOMS.includes(h)) { out.push(h, h); if (d === 5000) out.push(1000); left -= d; continue; } } out.push(d); left -= d; } }); return out; };
+  const pickW78 = w => { const ks = Object.keys(w).filter(k => w[k] > 0); const tot = ks.reduce((a, k) => a + w[k], 0); let r = rng() * tot; for (const k of ks) { r -= w[k]; if (r < 0) return k; } return ks[ks.length - 1] || 'normal'; };
+  // 几何：商品占用矩形（转 90/270 时宽高互换）
+  const fp = (g, it) => { const sz = it.gift ? (PACK_GIFTS.find(x => x[0] === it.id) || [0, 0, 0, 16, 16]) : null; let w = sz ? sz[3] : (g.items[it.id] || {}).w || 30, h = sz ? sz[4] : (g.items[it.id] || {}).h || 30; if (((+it.r || 0) / 90) % 2) [w, h] = [h, w]; return { x: +it.x, y: +it.y, w, h }; };
+  const overlap = (a, b) => Math.max(0, Math.min(a.x + a.w / 2, b.x + b.w / 2) - Math.max(a.x - a.w / 2, b.x - b.w / 2)) * Math.max(0, Math.min(a.y + a.h / 2, b.y + b.h / 2) - Math.max(a.y - a.h / 2, b.y - b.h / 2));
+  function packFits(g, box, list) { // 一定有解：用「排架」把全部东西放进盒子（可以转向）
+    const B = g.boxes[box]; const rects = list.map(id => { const it = g.items[id] || {}; const gz = PACK_GIFTS.find(x => x[0] === id && !g.items[id]); return gz ? [gz[3], gz[4]] : [it.w, it.h]; }).map(([w, h]) => (h > w ? [h, w] : [w, h])).sort((a, b) => b[1] - a[1]);
+    let x = 0, y = 0, rowH = 0; for (const [w, h] of rects) { if (w > B.w && h > B.w) return false; let ww = w, hh = h; if (ww > B.w) [ww, hh] = [hh, ww]; if (x + ww > B.w) { x = 0; y += rowH; rowH = 0; } if (y + hh > B.h) return false; x += ww; rowH = Math.max(rowH, hh); } return true; }
+  function makeOrder78(job, d) { const g = workCfg().games[job], df = g.diff[d];
+    if (job === 'packing') { const on = PACK_ITEMS.filter(x => g.items[x[0]] && g.items[x[0]].on !== false); const soft = on.filter(x => !g.items[x[0]].fragile); const pool = rng() < df.fragile ? on : soft;
+      for (let tries = 0; tries < 40; tries++) { const want = inRange(df.total); const kinds = Math.min(pool.length, Math.max(1, Math.min(want, 1 + rnd(4)))); const items = spread(pickN(pool.map(x => x[0]), kinds), Math.max(kinds, want));
+        const gift = rng() < df.gift ? PACK_GIFTS[rnd(PACK_GIFTS.length)][0] : null; const list = []; Object.keys(items).forEach(k => { for (let i = 0; i < items[k]; i++) list.push(k); }); if (gift) list.push(gift);
+        const size = ['s', 'm', 'l'].find(b => packFits(g, b, list)); if (!size) continue; // 太多放不下 → 重抽
+        const fragile = Object.keys(items).some(k => g.items[k].fragile); const labels = df.wrap ? ['order'].concat(fragile ? ['fragile'] : []).concat(d === 2 && rng() < 0.5 ? [['up', 'water'][rnd(2)]] : []) : [];
+        return { no: 'G' + String(1 + rnd(899)).padStart(3, '0'), theme: PACK_THEMES[rnd(PACK_THEMES.length)][0], items, size: d ? size : null, fit: size, color: PACK_COLORS[rnd(PACK_COLORS.length)][0], filler: d ? PACK_FILLERS[rnd(PACK_FILLERS.length)][0] : null,
+          gift, card: rng() < df.card ? PACK_CARDS[rnd(PACK_CARDS.length)][0] : null, paper: df.wrap ? PACK_PAPERS[rnd(PACK_PAPERS.length)][0] : null, ribbon: df.wrap ? PACK_RIBBONS[rnd(PACK_RIBBONS.length)][0] : null, labels }; }
+      return { no: 'G' + String(1 + rnd(899)).padStart(3, '0'), theme: 'bday', items: { bunny: 1 }, size: 's', color: 'cream', filler: null, gift: null, card: null, paper: null, ribbon: null, labels: [] }; }
+    if (job === 'cashier') { const on = CASH_SKUS.filter(x => g.prices[x[0]] && g.prices[x[0]].on !== false); const type = pickW78(g.types[d] || { normal: 1 }); const total = inRange(df.total);
+      const kinds = Math.min(on.length, Math.max(1, Math.min(total, 1 + rnd(3)))); const cnt = spread(pickN(on.map(x => x[0]), kinds), Math.max(kinds, total));
+      const items = Object.keys(cnt).map(k => ({ sku: k, q: cnt[k], price: Math.round(g.prices[k].sen) })); const sub = items.reduce((a, x) => a + x.q * x.price, 0);
+      let disc = 0, discInfo = null; if (type === 'discount') { const dd = g.discounts[rnd(g.discounts.length)]; disc = dd.pct ? Math.round(sub * dd.pct / 500) * 5 : Math.min(dd.off, sub - 50); discInfo = dd; }
+      const net = sub - disc; const due = g.round5 ? round5(net) : net; const adj = due - net;
+      const bigger = [100, 500, 1000, 2000, 5000, 10000].map(x => x); const note = n => bigger.find(b => b >= n) || Math.ceil(n / 10000) * 10000;
+      let pay = [], topup = [];
+      if (type === 'exact') pay = breakDown(due);
+      else if (type === 'small') pay = breakDown(Math.ceil((due + 1) / 50) * 50 + (rng() < 0.5 ? 0 : 100), true);
+      else if (type === 'big') pay = due > 5000 ? breakDown(Math.ceil(due / 10000) * 10000) : [rng() < 0.5 && due <= 5000 ? 5000 : 10000];
+      else if (type === 'short') { let have = due >= 1000 ? Math.floor(due / 1000) * 1000 : Math.floor(due / 100) * 100; if (have >= due) have -= due >= 1000 ? 500 : 50; if (have <= 0) have = 5; pay = breakDown(have); topup = [note(due - have)]; }
+      else { const nn = note(due); pay = nn > 10000 ? breakDown(nn) : d === 0 || rng() < 0.5 ? [nn] : breakDown(nn, true); }
+      const paid = pay.reduce((a, b) => a + b, 0), paid2 = paid + topup.reduce((a, b) => a + b, 0);
+      return { no: 'C' + String(1 + rnd(899)).padStart(3, '0'), cust: rnd(5), type, items, sub, disc, discInfo, adj, due, pay, paid, topup, paid2 }; }
+    return null; }
+  function checkBuild78(job, o, b) {
+    if (job === 'packing') { const g = workCfg().games.packing; const B = g.boxes[(b.box || {}).size]; const list = Array.isArray(b.items) ? b.items : []; const ids = new Set(); let dup = false; list.forEach(x => { if (!x || ids.has(x.inst)) dup = true; ids.add(x && x.inst); });
+      const cnt = {}; list.filter(x => !x.gift).forEach(x => { cnt[x.id] = (cnt[x.id] || 0) + 1; }); const gifts = list.filter(x => x.gift); const want = Object.keys(o.items);
+      const rects = list.map(x => fp(g, x)); const inside = !!B && rects.every(r => r.x - r.w / 2 >= -0.5 && r.x + r.w / 2 <= B.w + 0.5 && r.y - r.h / 2 >= -0.5 && r.y + r.h / 2 <= B.h + 0.5);
+      let clash = false; for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) if (overlap(rects[i], rects[j]) > OVERLAP_MAX * Math.min(rects[i].w * rects[i].h, rects[j].w * rects[j].h)) clash = true;
+      const labels = Array.isArray(b.labels) ? b.labels.slice().sort() : []; const wantL = (o.labels || []).slice().sort();
+      const c = [!dup && Object.keys(cnt).length === want.length && want.every(k => cnt[k] === o.items[k]), o.gift ? gifts.length === 1 && gifts[0].id === o.gift : gifts.length === 0, !!B && (!o.size || b.box.size === o.size) && b.box.color === o.color,
+        list.length > 0 && inside && !clash, list.filter(x => !x.gift && g.items[x.id] && g.items[x.id].fragile).every(x => ['bubble', 'honey'].includes(x.prot)), o.filler ? b.filler === o.filler : true,
+        o.card ? b.card === o.card : !b.card, o.paper ? b.paper === o.paper : true, o.ribbon ? b.ribbon === o.ribbon : true, labels.length === wantL.length && labels.every((x, i) => x === wantL[i]), !!b.sealed, o.paper ? !!b.wrapped : true];
+      return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; }
+    if (job === 'cashier') { const want = []; o.items.forEach((x, i) => { for (let k = 0; k < x.q; k++) want.push('c' + i + '_' + k); }); const sc = Array.isArray(b.scanned) ? b.scanned : []; const seen = new Set(sc);
+      const ch = b.change && typeof b.change === 'object' ? b.change : {}; let bad = false, sum = 0; Object.keys(ch).forEach(k => { const d = +k, n = +ch[k]; if (!CASH_DENOMS.includes(d) || !Number.isInteger(n) || n < 0) bad = true; else sum += d * n; });
+      const paid = o.type === 'short' ? o.paid2 : o.paid; const c = [sc.length === want.length && seen.size === want.length && want.every(x => seen.has(x)), o.type === 'short' ? !!b.short : !b.short, !bad && sum === paid - o.due];
+      return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; }
+    return { ok: false, score: 0, of: 1 }; }
+  function migrateWork78() { const c = S.workCfg; if (!c) return false; let ch = false; Object.keys(G78).forEach(k => { if (!c.games[k]) { c.games[k] = G78[k](); ch = true; } if (c.jobs[k] && !c.jobs[k].play) { c.jobs[k].play = true; ch = true; } }); return ch; }
   function workCfgDefault() {
     return { v: 1, open: false,
-      jobs: Object.fromEntries(WORK_JOBS.map(([k]) => [k, { enabled: true, play: ['boba', 'dessert', 'farm', 'delivery', 'florist', 'store'].includes(k) }])),
+      jobs: Object.fromEntries(WORK_JOBS.map(([k]) => [k, { enabled: true, play: true }])),
       expTable: [0, 100, 200, 350, 500, 700, 950, 1250, 1600, 2000, 2500, 3000, 3600, 4300, 5000, 6000, 7000, 8000, 9000, 10000],
       tiers: [[1, '实习', 'Intern', 1.0], [6, '正式', 'Staff', 1.2], [11, '资深', 'Senior', 1.5], [16, '金牌', 'Gold', 1.8], [20, '大师', 'Master', 2.0]],
       rewards: { 5: 1000, 10: 2500, 15: 5000, 20: 10000 },
@@ -2218,7 +2296,7 @@
       idle: { hourCents: 500, dailyCapCents: 10000, hours: [1, 3, 6, 12], slots: 2 },
       games: {
         boba: { diff: [{ n: 5, sec: 60, base: 50, streak: 20, perfect: 100 }, { n: 8, sec: 45, base: 75, streak: 30, perfect: 200 }, { n: 10, sec: 30, base: 100, streak: 50, perfect: 300 }], minSec: 5, efficiency: null },
-        farm: farmDefault(), delivery: deliveryDefault(), florist: floristDefault(), store: storeDefault(),
+        farm: farmDefault(), delivery: deliveryDefault(), florist: floristDefault(), store: storeDefault(), packing: packingDefault(), cashier: cashierDefault(),
         dessert: { diff: [{ n: 3, sec: 90, base: 100, streak: 50, perfect: 100 }, { n: 5, sec: 75, base: 150, streak: 75, perfect: 200 }, { n: 8, sec: 60, base: 200, streak: 100, perfect: 300 }], minSec: 15, efficiency: null }
       },
       graceSec: 5 };
@@ -2246,7 +2324,7 @@
   const BOBA_N = { tea: ['红茶', '绿茶', '乌龙茶', '黑茶'], teaEn: ['Black tea', 'Green tea', 'Oolong', 'Dark tea'], milk: ['鲜牛奶', '燕麦奶', '草莓奶', '巧克力奶'], milkEn: ['Fresh milk', 'Oat milk', 'Strawberry milk', 'Chocolate milk'], sugar: ['黑糖', '蜂蜜', '草莓糖浆'], sugarEn: ['Brown sugar', 'Honey', 'Strawberry syrup'], top: ['珍珠', '椰果', '芒果布丁', '红豆'], topEn: ['Pearls', 'Coconut jelly', 'Mango pudding', 'Red bean'] };
   const rnd = n => Math.floor(rng() * n);
   function makeOrder(job, d) {
-    if (NEW_GAMES[job]) return makeOrder456(job, d);
+    if (NEW_GAMES[job]) return makeOrder456(job, d); if (G78[job]) return makeOrder78(job, d);
     if (job === 'farm') { const g = workCfg().games.farm, df = g.diff[d]; const crops = FARM_CROPS.map(x => x[0]).filter(k => g.crops[k] && g.crops[k].on !== false);
       const kinds = Math.min(crops.length, df.kinds[0] + rnd(df.kinds[1] - df.kinds[0] + 1)); let total = Math.max(kinds, df.total[0] + rnd(df.total[1] - df.total[0] + 1));
       const pool = crops.slice(); const pick = []; for (let i = 0; i < kinds; i++) pick.push(pool.splice(rnd(pool.length), 1)[0]);
@@ -2258,7 +2336,7 @@
   }
   function checkBuild(job, o, b) { // 核对交付：全部符合才算正确
     b = b || {};
-    if (NEW_GAMES[job]) return checkBuild456(job, o, b);
+    if (NEW_GAMES[job]) return checkBuild456(job, o, b); if (G78[job]) return checkBuild78(job, o, b);
     if (job === 'farm') { const p = b.packed || {}; const keys = Object.keys(p).filter(k => +p[k] > 0); const want = Object.keys(o.items);
       const c = [keys.length === want.length && want.every(k => keys.includes(k)), want.every(k => +p[k] === o.items[k]), !!b.boxed]; return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; } const sum = a => (Array.isArray(a) ? a : []).reduce((x, y) => x + (+y || 0), 0); const ex = (arr, i, v) => Array.isArray(arr) && (+arr[i] || 0) === v && sum(arr) === v;
     if (job === 'boba') { const c = [b.cap === o.cap, ex(b.tea, o.tea, o.tv), ex(b.milk, o.milk, o.mv), ex(b.sugar, o.sugar, o.s), +b.ice === o.ice, ex(b.top, o.top, o.q), !!b.mixed, !!b.sealed, !!b.straw]; return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; }
@@ -2279,15 +2357,15 @@
     return tx(() => once(reqId, () => { needWork(u); const s = liveSess(u, job, sid); if (s.paused) fail('WORK_PAUSED'); const c = workCfg(), g = c.games[job], df = g.diff[s.d];
       const used = (now() - s.orderAt) / 1000; const o = s.orders[s.idx]; const timeout = build === 'timeout' || used > df.sec + c.graceSec;
       const chk = timeout ? { ok: false, score: 0, of: 0 } : checkBuild(job, o, build); let ok = chk.ok;
-      const fast = !timeout && ok && used < g.minSec; if (fast) { ok = false; (S.workFlags = S.workFlags || []).push({ uid: u, job, sid, at: now(), sec: Math.round(used * 10) / 10, kind: 'too_fast' }); if (S.workFlags.length > 500) S.workFlags.shift(); }
-      s.results.push(ok); if (ok) { s.streak++; s.base += df.base; s.exp += c.expOrder[s.d]; if (s.streak % 3 === 0) s.bonus += df.streak; } else s.streak = 0;
+      const flaw = ok && !timeout && ((+(build || {}).wrong > 0) || (g.hintBreaksPerfect && !!(build || {}).hint)); const fast = !timeout && ok && used < g.minSec; if (fast) { ok = false; (S.workFlags = S.workFlags || []).push({ uid: u, job, sid, at: now(), sec: Math.round(used * 10) / 10, kind: 'too_fast' }); if (S.workFlags.length > 500) S.workFlags.shift(); }
+      s.results.push(ok); if (ok && flaw) { s.flaw = (s.flaw || 0) + 1; s.streak = 0; s.base += df.base; s.exp += c.expOrder[s.d]; } else if (ok) { s.streak++; s.base += df.base; s.exp += c.expOrder[s.d]; if (s.streak % 3 === 0) s.bonus += df.streak; } else s.streak = 0;
       s.idx++; const done = s.idx >= s.n; if (!done) { s.orders.push(makeOrder(job, s.d)); s.orderAt = now(); }
-      return { ok: true, correct: ok, timeout, fast, score: chk.score, of: chk.of, done, idx: s.idx, order: done ? null : s.orders[s.idx], base: s.base, bonus: s.bonus, exp: s.exp, streak: s.streak };
+      return { ok: true, correct: ok, flaw, timeout, fast, score: chk.score, of: chk.of, done, idx: s.idx, order: done ? null : s.orders[s.idx], base: s.base, bonus: s.bonus, exp: s.exp, streak: s.streak };
     }));
   }
   function workSettle(u, job, sid, reqId) { // 整轮完成或提前结算：一次发放（提前结算不发满分奖励）
     return tx(() => once(reqId, () => { needWork(u); const s = liveSess(u, job, sid); const c = workCfg(), df = c.games[job].diff[s.d]; const w = workOf(u);
-      const correct = s.results.filter(Boolean).length, done = s.results.length; const full = done >= s.n; const perfect = full && correct === s.n ? df.perfect : 0;
+      const correct = s.results.filter(Boolean).length, done = s.results.length; const full = done >= s.n; const perfect = full && correct === s.n && !s.flaw ? df.perfect : 0;
       const info = jobInfo(u, job); const gross = s.base + s.bonus + perfect; const cents = Math.round(gross * info.mult);
       const rec = workRec({ uid: u, job, mode: 'play', d: s.d, start: s.startAt, end: now(), orders: done, correct, wrong: done - correct, baseCents: s.base, bonusCents: s.bonus, perfectCents: perfect, mult: info.mult, cents, exp: s.exp, early: !full, status: 'paid', paidAt: now() });
       if (cents) postEntry(S.users[u], 'rm', cents, 'work', { job, mode: 'play', rec: rec.id }); workStat(u, job, cents);
@@ -2345,10 +2423,16 @@
       if (p.idle) { const i = p.idle; if ('hourCents' in i) c.idle.hourCents = Math.round(num(i.hourCents, 0, 1e6)); if ('dailyCapCents' in i) c.idle.dailyCapCents = Math.round(num(i.dailyCapCents, 0, 1e7)); if (i.hours) c.idle.hours = i.hours.map(x => num(x, 1, 48)); if ('slots' in i) c.idle.slots = Math.round(num(i.slots, 1, 8)); }
       if (p.games) Object.keys(p.games).forEach(k => { const g = c.games[k]; if (!g) fail('BAD_CONFIG'); const q = p.games[k]; if ('minSec' in q) g.minSec = num(q.minSec, 0, 600);
         if (q.diff) g.diff = q.diff.map((x, i) => { const o = { n: Math.round(num(x.n, 1, 50)), sec: Math.round(num(x.sec, 5, 900)), base: Math.round(num(x.base, 0, 1e6)), streak: Math.round(num(x.streak, 0, 1e6)), perfect: Math.round(num(x.perfect, 0, 1e6)) };
-          if (NEW_GAMES[k]) { const old = g.diff[i] || {}; Object.keys(old).forEach(f => { if (f in o) return; const v = f in x ? x[f] : old[f]; o[f] = Array.isArray(v) ? [Math.round(num(v[0], 0, 99)), Math.round(num(v[1], 0, 99))] : num(v, 0, 999); }); }
+          if (NEW_GAMES[k] || G78[k]) { const old = g.diff[i] || {}; Object.keys(old).forEach(f => { if (f in o) return; const v = f in x ? x[f] : old[f]; o[f] = Array.isArray(v) ? [Math.round(num(v[0], 0, 99)), Math.round(num(v[1], 0, 99))] : num(v, 0, 999); }); }
           if (k === 'farm') { const old = (g.diff[i] || {}); const rng2 = (v, lo, hi) => { v = v || old[v === x.kinds ? 'kinds' : 'total']; return [Math.round(num(v[0], lo, hi)), Math.round(num(v[1], lo, hi))]; }; o.kinds = rng2(x.kinds || old.kinds, 1, 7); o.total = rng2(x.total || old.total, 1, 40); if (o.kinds[0] > o.kinds[1] || o.total[0] > o.total[1]) fail('BAD_CONFIG'); o.pest = num(x.pest == null ? old.pest : x.pest, 0, 1); o.weed = num(x.weed == null ? old.weed : x.weed, 0, 1); }
           return o; });
         if (NEW_GAMES[k]) { ['beltSec', 'spawnSec', 'pendingCap'].forEach(f => { if (f in q) g[f] = num(q[f], 0.5, 60); }); Object.keys(q).filter(f => /On$/.test(f) && g[f]).forEach(f => Object.keys(q[f]).forEach(id => { if (!g[f][id]) fail('BAD_CONFIG'); g[f][id].on = q[f][id].on !== false; })); }
+        if (k === 'packing') { if (q.items) Object.keys(q.items).forEach(id => { const it = g.items[id], v = q.items[id]; if (!it) fail('BAD_CONFIG'); if ('w' in v) it.w = Math.round(num(v.w, 8, 120)); if ('h' in v) it.h = Math.round(num(v.h, 8, 120)); if ('fragile' in v) it.fragile = !!v.fragile; if ('on' in v) it.on = v.on !== false; });
+          if (q.boxes) Object.keys(q.boxes).forEach(id => { const bx = g.boxes[id], v = q.boxes[id]; if (!bx) fail('BAD_CONFIG'); if ('w' in v) bx.w = Math.round(num(v.w, 40, 400)); if ('h' in v) bx.h = Math.round(num(v.h, 30, 300)); }); if (PACK_ITEMS.some(x => g.items[x[0]].on !== false && !packFits(g, 'l', [x[0]]))) fail('BAD_CONFIG'); }
+        if (k === 'cashier') { if ('round5' in q) g.round5 = !!q.round5; if ('hintBreaksPerfect' in q) g.hintBreaksPerfect = !!q.hintBreaksPerfect;
+          if (q.prices) Object.keys(q.prices).forEach(id => { const pr = g.prices[id], v = q.prices[id]; if (!pr) fail('BAD_CONFIG'); if ('sen' in v) { const x = Math.round(num(v.sen, 5, 100000)); if (x % 5) fail('BAD_CONFIG'); pr.sen = x; } if ('on' in v) pr.on = v.on !== false; });
+          if (q.types) g.types = q.types.map(t => Object.fromEntries(CASH_TYPES.map(([tk]) => [tk, num(t[tk] || 0, 0, 1)])));
+          if (q.discounts) g.discounts = q.discounts.map(x => x.pct ? { pct: Math.round(num(x.pct, 1, 90)) } : { off: Math.round(num(x.off, 5, 100000) / 5) * 5 }); }
         if (k === 'farm') { if ('fert' in q) g.fert = num(q.fert, 0, 0.9); if ('plots' in q) g.plots = Math.round(num(q.plots, 4, 16)); if (q.crops) Object.keys(q.crops).forEach(ck => { if (!g.crops[ck]) fail('BAD_CONFIG'); const cc = q.crops[ck]; if ('grow' in cc) g.crops[ck].grow = num(cc.grow, 2, 600); if ('yield' in cc) g.crops[ck].yield = Math.round(num(cc.yield, 1, 10)); if ('on' in cc) g.crops[ck].on = !!cc.on; });
           if (q.weather) { const w = q.weather; ['sun', 'cloud', 'rain', 'cloudSlow'].forEach(kk => { if (kk in w) g.weather[kk] = num(w[kk], 0, 1); }); if ('everySec' in w) g.weather.everySec = Math.round(num(w.everySec, 5, 600)); } } });
       if ('graceSec' in p) c.graceSec = num(p.graceSec, 0, 60);
@@ -2360,7 +2444,7 @@
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
-    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, DLV_REGIONS, DLV_TYPES, FLW_FLOWERS, FLW_PAPERS, FLW_RIBBONS, FLW_CARDS, FLW_THEMES, STORE_SKUS, checkBuild, adminSetNewUserRm, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
+    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, DLV_REGIONS, DLV_TYPES, FLW_FLOWERS, FLW_PAPERS, FLW_RIBBONS, FLW_CARDS, FLW_THEMES, STORE_SKUS, PACK_ITEMS, PACK_BOX, PACK_COLORS, PACK_FILLERS, PACK_PROT, PACK_GIFTS, PACK_CARDS, PACK_PAPERS, PACK_RIBBONS, PACK_LABELS, PACK_THEMES, CASH_DENOMS, CASH_SKUS, CASH_TYPES, OVERLAP_MAX, round5, checkBuild, adminSetNewUserRm, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,
