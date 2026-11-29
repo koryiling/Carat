@@ -251,3 +251,7 @@ body.wg-open { overflow: hidden; }
 .fm-plot.ripe::after { display: none; } .fm-plot.ripe .fm-ripe { animation: fmRipeGlow 1.4s ease-in-out infinite alternate; } @keyframes fmRipeGlow { from { filter: drop-shadow(0 4px 3px rgba(60,40,10,.3)) drop-shadow(0 0 0 rgba(255,236,140,0)); } to { filter: drop-shadow(0 4px 3px rgba(60,40,10,.3)) drop-shadow(0 0 10px rgba(255,236,140,.95)); } }
 .fm-signp { display: none; } .fm-bun { left: 22%; right: auto; top: 33%; bottom: auto; width: clamp(56px, 9%, 110px); z-index: 1; }
 @media (max-width: 767px) { .fm-bun { left: 32%; top: 27%; width: 15%; } }
+/* 横幅数字很长时（例如 RM10,009,809.00）不会被切掉 */
+.mt-stat { min-width: 0; } .mt-stat b { display: block; font-size: clamp(13px, 1.35vw, 17px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mt-stat span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+@media (min-width: 768px) { .mt-hero { grid-template-columns: minmax(0, .8fr) minmax(0, 1.5fr); } }
+@media (min-width: 768px) and (max-width: 1280px) { .mt-hero-stats { grid-template-columns: 1fr 1fr; } .mt-hero-stats .mt-stat:last-child { grid-column: 1 / -1; } }
