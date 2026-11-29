@@ -255,3 +255,6 @@ body.wg-open { overflow: hidden; }
 .mt-stat { min-width: 0; } .mt-stat b { display: block; font-size: clamp(13px, 1.35vw, 17px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mt-stat span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
 @media (min-width: 768px) { .mt-hero { grid-template-columns: minmax(0, .8fr) minmax(0, 1.5fr); } }
 @media (min-width: 768px) and (max-width: 1280px) { .mt-hero-stats { grid-template-columns: 1fr 1fr; } .mt-hero-stats .mt-stat:last-child { grid-column: 1 / -1; } }
+.mt-tut .tut-pic { height: 150px; display: grid; place-items: center; border-radius: 18px; background: radial-gradient(circle at 50% 45%, #FFFFFF, #F2ECD8); margin-bottom: 10px; } .mt-tut .tut-pic img { max-height: 130px; max-width: 80%; object-fit: contain; filter: drop-shadow(0 6px 6px rgba(80,60,20,.2)); }
+.mt-tut h3 { margin: 0 0 6px; color: #2F5B3E; } .mt-tut p { margin: 0; line-height: 1.7; font-size: 14px; color: #4A4A3A; } .mt-tut p b { color: #B0561E; } .tut-dots { display: flex; justify-content: center; gap: 6px; margin-top: 12px; } .tut-dots i { width: 8px; height: 8px; border-radius: 50%; background: #E3D6B0; } .tut-dots i.on { background: #4F8B60; width: 20px; border-radius: 5px; }
+.wg-help { font-weight: 900; font-size: 18px; }

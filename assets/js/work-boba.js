@@ -104,7 +104,7 @@
     const z = root.querySelector('#btZone'); z.classList.add('sealing'); api.say(L('封杯中…', 'Sealing…')); setTimeout(() => { z.classList.remove('sealing'); c.sealed = true; redrawCup(); api.say(L('封杯完成，插上吸管吧', 'Sealed — add a straw')); }, 900); }
   function straw() { if (!c.sealed) return api.say(L('请先封杯', 'Seal it first')); c.straw = true; redrawCup(); api.say(L('奶茶完成，可以交给顾客！', 'Done — serve it!')); }
   function redo() { const cap = c.cap; c = blank(); c.cap = cap; redrawCup(); api.say(L('重新制作（计时不会重置）', 'Remaking (timer keeps running)')); }
-  function deliver() { if (!c.cap) return api.say(L('还没开始做', 'Nothing made yet')); const b = JSON.parse(JSON.stringify(c)); delete b.shake; api.submit(b); }
+  function deliver() { if (!c.cap) return api.say(L('还没开始做', 'Nothing made yet')); const miss = [!c.mixed && L('摇匀', 'shake'), !c.sealed && L('封杯', 'seal'), !c.straw && L('插吸管', 'straw')].filter(Boolean); if (miss.length && !c.warned) { c.warned = true; return api.say(L('还没：' + miss.join('、') + '！这样交出去没有工资。再按一次「交给顾客」仍然交付', 'Missing: ' + miss.join(', ') + '! Tap Serve again to send anyway')); } const b = JSON.parse(JSON.stringify(c)); delete b.shake; delete b.warned; api.submit(b); }
   App.workGames.boba = {
     logo: B + 'logo.webp',
     mount(el, a, snap) { root = el; el.addEventListener('click', e => { if (e.target.closest('[data-fold],[data-fab]')) fold(); }); root._open = window.innerWidth >= 1100; api = a; L = a.L; c = snap && snap.c ? snap.c : blank(); panel = 'tea'; api.onSnap(() => ({ c })); render(); },

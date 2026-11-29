@@ -73,8 +73,45 @@
   // 挂机进行中：每 30 秒刷新一次数字（不重画就看不到时间在走）
   setInterval(() => { if (App.parse && App.parse().name === 'money' && !document.querySelector('.overlay') && C.workOpenFor && App.me && C.idleView(App.me).some(x => !x.done)) App.render(); }, 30000);
 
+
+  /* ---------- 新手教学（每个职业第一次打开时显示；游戏中按「?」可以再看，看的时候计时暂停） ---------- */
+  const TB = 'assets/money/boba/', TD = 'assets/money/dessert/', TF = 'assets/money/farm/';
+  const TUT = {
+    boba: [[TB + 'customer.webp', '看订单', 'Read the order', '左边（手机在右上角「订单」）是顾客要的奶茶：杯型、茶、奶、糖浆、冰块、配料。', 'The ticket lists cup, tea, milk, syrup, ice and toppings.'],
+      [TB + 'cup0.webp', '① 选杯子', '1 · Pick a cup', '点 500ml 或 700ml 的空杯。', 'Tap the 500ml or 700ml cup.'],
+      [TB + 'tea0.webp', '② 加茶、③ 加奶', '2–3 · Tea & milk', '在「茶底」「奶类」里**按住**茶桶或奶壶倒入，松手停止，杯子上看得到 ml 数。要倒到订单写的量。', 'Hold the dispenser to pour; release to stop. Match the ml on the ticket.'],
+      [TB + 'sugar0.webp', '④ 糖浆、⑤ 冰块、⑥ 配料', '4–6 · Syrup, ice, toppings', '点一下加一份，照订单的份数。', 'Tap once per portion.'],
+      [TB + 'shake.webp', '⑦ 摇匀（一定要做）', '7 · Shake (required)', '**按住「按住摇杯」**直到进度条满，或直接左右拖动杯子。没摇匀不能封杯。', 'Hold "Shake" until the bar is full, or drag the cup left and right.'],
+      [TB + 'seal.webp', '⑧ 封杯、⑨ 插吸管（一定要做）', '8–9 · Seal & straw (required)', '点「封杯」机器压膜，再点「吸管」插上。', 'Tap the sealer, then the straw.'],
+      [TB + 'logo.webp', '⑩ 交给顾客', '10 · Serve', '全部做完按「交给顾客」。少了摇匀 / 封杯 / 吸管，这单就没有工资。做错不会扣钱，材料免费。', 'Missing shake/seal/straw = no pay. Mistakes never cost money.']],
+    dessert: [[TD + 'cut/cake.webp', '看订单', 'Read the order', '订单写着食材用量、烤箱温度和时间、裱花长度、水果种类和数量。', 'The ticket lists amounts, oven settings, piping and fruit.'],
+      [TD + 'cut/scale.webp', '① 称量食材', '1 · Weigh', '点右边的食材加进碗里，照订单的克数 / 个数。', 'Tap ingredients to add the exact amounts.'],
+      [TD + 'cut/bowl.webp', '② 搅拌', '2 · Mix', '直接点碗或在碗里画圈滑动，到 100%。', 'Tap or swirl inside the bowl to 100%.'],
+      [TD + 'cut/oven.webp', '③ 烘焙', '3 · Bake', '把温度和时间调成订单写的，按「启动烤箱」，等倒数结束再取出。', 'Set temperature and time, start, wait, take out.'],
+      [TD + 'cut/spatula.webp', '④ 抹奶油', '4 · Frost', '按住蛋糕左右滑，转盘转动，奶油一圈圈抹满（90% 以上）。', 'Swipe left/right to spin and frost (90%+).'],
+      [TD + 'cut/pipe.webp', '⑤ 裱花 ⑥ 水果', '5–6 · Pipe & fruit', '按住拖动挤奶油花纹，长度要够；再选水果点在蛋糕上，种类和数量照订单。', 'Drag to pipe enough cream; place the right fruit.'],
+      [TD + 'cut/box.webp', '⑦ 装盒交付', '7 · Box & serve', '按「装进礼盒」再「交给顾客」。', 'Box it, then serve.']],
+    farm: [[TF + 'bunny.webp', '看订单', 'Read the order', '订单写着要哪些农作物、各几份。', 'The order lists crops and amounts.'],
+      [TF + 'trowel.webp', '① 翻土', '1 · Till', '选小铲子，点或滑过草地翻土（也用来拔杂草）。', 'Use the trowel on grass plots (also pulls weeds).'],
+      [TF + 's_carrot.webp', '② 播种', '2 · Sow', '选种子袋，再选作物，点翻好的土。', 'Pick seeds, tap tilled soil.'],
+      [TF + 'can.webp', '③ 浇水', '3 · Water', '选浇水壶点作物，浇了才会长（下雨会自动浇）。', 'Water to start growing (rain waters too).'],
+      [TF + 'fert.webp', '④ 照顾作物', '4 · Care', '可以施肥（每株一次，长得更快）；有小虫用喷雾，有杂草用铲子。', 'Fertilise once; spray bugs; pull weeds.'],
+      [TF + 'hand.webp', '⑤ 收割', '5 · Harvest', '成熟会发光，用手点它收进收获篮。', 'Tap glowing ripe crops with the hand.'],
+      [TF + 'crate.webp', '⑥ 打包交付', '6 · Pack & deliver', '点收获篮里的农产品放进箱子，数量要刚好，按「封箱」再按「完成订单」。', 'Pack exact amounts, seal, deliver.']]
+  };
+  App.workTutorials = TUT; // 其他职业（快递 / 花坊 / 便利店）在各自档案里加
+  const tutSeen = k => { try { return localStorage.getItem('carat_tut_' + k + '_' + App.me) === '1'; } catch (e) { return false; } };
+  function showTut(k, then) { const steps = (App.workTutorials || {})[k]; if (!steps) return then && then(); let i = 0;
+    const ov = modal({ id: 'wTut', cls: 'mt-modal mt-tut', title: jobName(k) + ' · ' + L('新手教学', 'How to play'), body: '<div id="tutBody"></div>', foot: '<div class="row gap8" style="width:100%"><button class="btn ghost grow" id="tutPrev">' + L('上一步', 'Back') + '</button><button class="btn grow" id="tutNext"></button></div>', onClose: () => { try { localStorage.setItem('carat_tut_' + k + '_' + App.me, '1'); } catch (e) { /* 忽略 */ } if (G) G.paused = false; then && then(); then = null; } });
+    const md = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+    const draw = () => { const st = steps[i]; ov.querySelector('#tutBody').innerHTML = `<div class="tut-pic"><img src="${st[0]}" alt=""></div><h3>${L(st[1], st[2])}</h3><p>${md(L(st[3], st[4]))}</p><div class="tut-dots">${steps.map((_, j) => `<i class="${j === i ? 'on' : ''}"></i>`).join('')}</div>`;
+      ov.querySelector('#tutPrev').disabled = i === 0; ov.querySelector('#tutNext').textContent = i === steps.length - 1 ? L('开始工作', "Let's go") : L('下一步', 'Next'); };
+    ov.querySelector('#tutPrev').addEventListener('click', () => { if (i > 0) { i--; draw(); } });
+    ov.querySelector('#tutNext').addEventListener('click', () => { if (i < steps.length - 1) { i++; draw(); } else ov._close(); });
+    draw(); }
+  App.showWorkTutorial = showTut;
   /* ---------- 亲自工作：选难度 / 继续保存的进度 ---------- */
-  act.workPlay = el => { const k = el.dataset.k; const v = C.workView(App.me); const j = v.jobs.find(x => x.k === k); const g = v.cfg.games[k];
+  act.workPlay = el => { const k = el.dataset.k; if (!tutSeen(k) && (App.workTutorials || {})[k]) return showTut(k, () => act.workPlay({ dataset: { k } })); const v = C.workView(App.me); const j = v.jobs.find(x => x.k === k); const g = v.cfg.games[k];
     if (j.sess) { const ov = modal({ id: 'wpM', cls: 'mt-modal', title: jobName(k), body: `<p>${L('你有一轮保存的工作进度：', 'You have a saved round:')} ${DIFF()[j.sess.d]} · ${L('已完成', 'done')} ${j.sess.results.length} / ${j.sess.n}</p>`, foot: `<div class="row gap8"><button class="btn ghost grow" id="wpSettle">${L('提前结算', 'Settle now')}</button><button class="btn grow" id="wpGo">${L('继续工作', 'Continue')}</button></div>` });
       ov.querySelector('#wpGo').addEventListener('click', () => { ov._close(); resumeGame(k, j.sess.id); });
       ov.querySelector('#wpSettle').addEventListener('click', () => { ov._close(); settle(k, j.sess.id); }); return; }
@@ -90,8 +127,8 @@
     G = { k, sid, d, sec, left, order, el, mod, busy: false, base: 0, bonus: 0, exp: 0, done: 0, correct: 0, streak: 0, tm: 0 };
     const s = C.workView(App.me).jobs.find(x => x.k === k).sess; if (s) { G.done = s.results.length; G.correct = s.results.filter(Boolean).length; G.base = s.base; G.bonus = s.bonus; G.exp = s.exp; G.streak = s.streak; G.n = s.n; }
     G.n = G.n || C.workCfg().games[k].diff[d].n; G.mult = C.jobInfo(App.me, k).mult;
-    el.innerHTML = `<header class="wg-top"><button class="wg-x" data-wg="exit" title="${L('离开', 'Leave')}">✕</button><img class="wg-logo" src="${mod.logo || ''}" alt=""><div class="wg-stat"><span>${L('本轮工资', 'Pay')}</span><b id="wgPay"></b></div><div class="wg-stat"><span>${L('订单', 'Order')}</span><b id="wgCnt"></b></div><div class="wg-stat t"><span>${L('剩余时间', 'Time')}</span><b id="wgTime"></b></div><span class="wg-diff">${DIFF()[d]} · Lv.${C.jobInfo(App.me, k).lv} ×${G.mult.toFixed(1)}</span></header><div class="wg-body" id="wgBody"></div>`;
-    el.querySelector('[data-wg="exit"]').addEventListener('click', exitAsk);
+    el.innerHTML = `<header class="wg-top"><button class="wg-x" data-wg="exit" title="${L('离开', 'Leave')}">✕</button><img class="wg-logo" src="${mod.logo || ''}" alt=""><div class="wg-stat"><span>${L('本轮工资', 'Pay')}</span><b id="wgPay"></b></div><div class="wg-stat"><span>${L('订单', 'Order')}</span><b id="wgCnt"></b></div><div class="wg-stat t"><span>${L('剩余时间', 'Time')}</span><b id="wgTime"></b></div><button class="wg-x wg-help" data-wg="help" title="${L('新手教学', 'How to play')}">?</button><span class="wg-diff">${DIFF()[d]} · Lv.${C.jobInfo(App.me, k).lv} ×${G.mult.toFixed(1)}</span></header><div class="wg-body" id="wgBody"></div>`;
+    el.querySelector('[data-wg="exit"]').addEventListener('click', exitAsk); el.querySelector('[data-wg="help"]').addEventListener('click', () => { if (G) G.paused = true; showTut(k); });
     G.api = { order: () => G.order, d, submit, say: msg => { const m = el.querySelector('.wg-msg'); if (m) { m.textContent = msg; m.classList.remove('pop'); void m.offsetWidth; m.classList.add('pop'); } }, snap: () => G.snapFn ? G.snapFn() : null, onSnap: f => { G.snapFn = f; }, paused: () => !G || !!G.paused || G.busy, level: () => C.jobInfo(App.me, k), L, esc };
     mod.mount(el.querySelector('#wgBody'), G.api, snap); hud(); tick();
   }
