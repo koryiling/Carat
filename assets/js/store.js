@@ -1828,7 +1828,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm() | migrateWork456(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -2166,9 +2166,51 @@
   const FARM_CROPS = [['carrot', '胡萝卜', 'Carrot', 8], ['lettuce', '生菜', 'Lettuce', 10], ['tomato', '番茄', 'Tomato', 12], ['strawberry', '草莓', 'Strawberry', 12], ['blueberry', '蓝莓', 'Blueberry', 12], ['corn', '玉米', 'Corn', 15], ['pumpkin', '南瓜', 'Pumpkin', 18]];
   function farmDefault() { return { diff: [{ n: 3, sec: 120, base: 100, streak: 50, perfect: 100, kinds: [1, 2], total: [3, 5], pest: 0, weed: 0.012 }, { n: 5, sec: 100, base: 150, streak: 75, perfect: 200, kinds: [2, 3], total: [5, 8], pest: 0.01, weed: 0.02 }, { n: 8, sec: 90, base: 200, streak: 100, perfect: 300, kinds: [3, 4], total: [7, 12], pest: 0.02, weed: 0.03 }],
     minSec: 10, efficiency: null, plots: 9, fert: 0.3, crops: Object.fromEntries(FARM_CROPS.map(([k, , , g]) => [k, { grow: g, yield: 1, on: true }])), weather: { sun: 0.6, cloud: 0.25, rain: 0.15, cloudSlow: 0.1, everySec: 30 } }; }
+
+  // 职业 04 · 星星快递站 / 05 · 四季花坊 / 06 · 克拉便利店（暂定数值，后台可改）
+  const DLV_REGIONS = [['star', '星星镇', 'Star Town'], ['moon', '月亮湾', 'Moon Bay'], ['peach', '桃桃村', 'Peach Village'], ['jade', '翡翠城', 'Emerald City']];
+  const DLV_TYPES = [['small', '小型纸箱', 'Small box'], ['medium', '中型纸箱', 'Medium box'], ['large', '大型纸箱', 'Large box'], ['bag', '快递袋', 'Mailer bag'], ['long', '长条包裹', 'Long parcel'], ['fragile', '易碎品', 'Fragile'], ['urgent', '加急件', 'Urgent'], ['oversize', '超大型包裹', 'Oversize']];
+  const FLW_FLOWERS = [['rose_red', '红玫瑰', 'Red rose'], ['rose_pink', '粉玫瑰', 'Pink rose'], ['rose_cream', '香槟玫瑰', 'Champagne rose'], ['lily', '百合', 'Lily'], ['tulip', '郁金香', 'Tulip'], ['sunflower', '向日葵', 'Sunflower'], ['hydrangea', '绣球花', 'Hydrangea'], ['carnation', '康乃馨', 'Carnation'], ['babysbreath', '满天星', "Baby's breath"], ['lavender', '薰衣草', 'Lavender'], ['daisy', '小雏菊', 'Daisy'], ['eucalyptus', '尤加利叶', 'Eucalyptus']];
+  const FLW_PAPERS = [['pink', '樱花粉', 'Sakura pink'], ['cream', '奶油白', 'Cream'], ['matcha', '抹茶绿', 'Matcha'], ['gingham', '粉格纹', 'Pink gingham'], ['floral', '小碎花', 'Floral']];
+  const FLW_RIBBONS = [['pink', '粉色丝带', 'Pink ribbon'], ['green', '绿色丝带', 'Green ribbon'], ['cream', '奶油丝带', 'Cream ribbon'], ['gold', '金色丝带', 'Gold ribbon']];
+  const FLW_CARDS = [['bunny', '生日快乐', 'Happy birthday'], ['heart', '送给最特别的你', 'For someone special'], ['clover', '天天开心', 'Be happy'], ['wreath', '永远陪伴', 'Always with you'], ['plain', '谢谢你', 'Thank you']];
+  const FLW_THEMES = [['spring', '春日心动', 'Spring Crush'], ['summer', '夏日晴空', 'Summer Sky'], ['autumn', '秋日暖阳', 'Autumn Sun'], ['winter', '冬日初雪', 'First Snow'], ['bday', '生日快乐', 'Birthday'], ['love', '浪漫告白', 'Confession'], ['care', '温柔陪伴', 'Gentle Care'], ['luck', '幸运花束', 'Lucky Bouquet']];
+  const STORE_SKUS = [['water', '矿泉水', 'Mineral water', 'drink'], ['peach', '桃子饮料', 'Peach drink', 'drink'], ['apple', '青苹果饮料', 'Green apple drink', 'drink'], ['soda', '桃子汽水', 'Peach soda', 'drink'], ['strawmilk', '草莓牛奶', 'Strawberry milk', 'drink'], ['noodle', '杯面', 'Cup noodles', 'food'], ['onigiri', '饭团', 'Onigiri', 'food'], ['sandwich', '三明治', 'Sandwich', 'food'], ['pudding', '布丁', 'Pudding', 'food'], ['bread', '奶油面包', 'Cream bread', 'bakery'], ['donut', '甜甜圈', 'Donut', 'bakery'], ['cookie', '克兔饼干', 'Bunny cookie', 'bakery'], ['chips', '薯片', 'Potato chips', 'snack'], ['chocolate', '巧克力', 'Chocolate', 'snack'], ['lollipop', '棒棒糖', 'Lollipop', 'snack'], ['candy', '水果糖', 'Fruit candy', 'snack']];
+  const onMap = list => Object.fromEntries(list.map(x => [x[0], { on: true }]));
+  function deliveryDefault() { return { diff: [{ n: 3, sec: 60, base: 100, streak: 50, perfect: 100, parcels: 6, regions: 2, special: 0 }, { n: 5, sec: 75, base: 150, streak: 75, perfect: 200, parcels: 10, regions: 3, special: 0.2 }, { n: 8, sec: 90, base: 250, streak: 100, perfect: 300, parcels: 15, regions: 4, special: 0.35 }],
+    minSec: 15, efficiency: null, beltSec: 9, spawnSec: 2.2, pendingCap: 4, regionsOn: onMap(DLV_REGIONS), typesOn: onMap(DLV_TYPES) }; }
+  function floristDefault() { return { diff: [{ n: 3, sec: 90, base: 100, streak: 50, perfect: 100, kinds: [1, 2], total: [3, 5], ribbon: 0, card: 0 }, { n: 5, sec: 90, base: 150, streak: 75, perfect: 200, kinds: [2, 3], total: [5, 8], ribbon: 1, card: 0 }, { n: 8, sec: 100, base: 250, streak: 100, perfect: 300, kinds: [3, 5], total: [8, 12], ribbon: 1, card: 1 }],
+    minSec: 15, efficiency: null, flowersOn: onMap(FLW_FLOWERS), papersOn: onMap(FLW_PAPERS), ribbonsOn: onMap(FLW_RIBBONS), cardsOn: onMap(FLW_CARDS) }; }
+  function storeDefault() { return { diff: [{ n: 5, sec: 45, base: 50, streak: 20, perfect: 100, kinds: [2, 3], total: [3, 5] }, { n: 8, sec: 40, base: 75, streak: 30, perfect: 200, kinds: [3, 4], total: [5, 8] }, { n: 10, sec: 35, base: 120, streak: 50, perfect: 300, kinds: [4, 6], total: [8, 12] }],
+    minSec: 8, efficiency: null, skusOn: onMap(STORE_SKUS) }; }
+  const NEW_GAMES = { delivery: deliveryDefault, florist: floristDefault, store: storeDefault };
+  const enabledOf = (list, on) => list.map(x => x[0]).filter(k => !on || !on[k] || on[k].on !== false);
+  function spread(keys, total) { const items = {}; keys.forEach(k => { items[k] = 1; }); total -= keys.length; while (total-- > 0) { const k = keys[rnd(keys.length)]; items[k]++; } return items; }
+  function pickN(pool, n) { pool = pool.slice(); const out = []; for (let i = 0; i < n && pool.length; i++) out.push(pool.splice(rnd(pool.length), 1)[0]); return out; }
+  const inRange = r => r[0] + rnd(r[1] - r[0] + 1);
+  function makeOrder456(job, d) { const g = workCfg().games[job], df = g.diff[d];
+    if (job === 'delivery') { const regions = pickN(enabledOf(DLV_REGIONS, g.regionsOn), df.regions); const types = enabledOf(DLV_TYPES, g.typesOn); const normal = types.filter(t => !['fragile', 'urgent', 'oversize'].includes(t)), special = types.filter(t => ['fragile', 'urgent', 'oversize'].includes(t));
+      const parcels = []; for (let i = 0; i < df.parcels; i++) { const sp = special.length && rng() < df.special; parcels.push({ id: 'P' + (i + 1), type: sp ? special[rnd(special.length)] : normal[rnd(normal.length)], region: regions[rnd(regions.length)] }); }
+      return { no: 'D' + String(1 + rnd(899)).padStart(3, '0'), regions, parcels }; }
+    if (job === 'florist') { const fl = enabledOf(FLW_FLOWERS, g.flowersOn); const kinds = Math.min(fl.length, inRange(df.kinds)); const items = spread(pickN(fl, kinds), Math.max(kinds, inRange(df.total)));
+      const papers = enabledOf(FLW_PAPERS, g.papersOn), ribbons = enabledOf(FLW_RIBBONS, g.ribbonsOn), cards = enabledOf(FLW_CARDS, g.cardsOn);
+      return { no: 'B' + String(1 + rnd(899)).padStart(3, '0'), theme: FLW_THEMES[rnd(FLW_THEMES.length)][0], items, paper: papers[rnd(papers.length)], ribbon: df.ribbon ? ribbons[rnd(ribbons.length)] : null, card: df.card ? cards[rnd(cards.length)] : null }; }
+    if (job === 'store') { const sk = enabledOf(STORE_SKUS, g.skusOn); const kinds = Math.min(sk.length, inRange(df.kinds)); return { no: 'S' + String(1 + rnd(899)).padStart(3, '0'), items: spread(pickN(sk, kinds), Math.max(kinds, inRange(df.total))) }; }
+    return null; }
+  function checkBuild456(job, o, b) {
+    if (job === 'delivery') { const sort = b.sort || {}; const ids = o.parcels.map(p => p.id); const per = o.parcels.map(p => { const s = sort[p.id] || {}; if (!s.scanned) return false;
+        if (p.type === 'fragile') return s.bin === 'fragile' && !!s.prot && s.region === p.region; if (p.type === 'urgent') return s.bin === 'urgent' && s.region === p.region; if (p.type === 'oversize') return s.bin === 'large' && s.region === p.region; return s.bin === p.region; });
+      const c = [Object.keys(sort).every(k => ids.includes(k)), per.every(Boolean), !!b.loaded]; return { ok: c.every(Boolean), score: per.filter(Boolean).length + (b.loaded ? 1 : 0), of: per.length + 1 }; }
+    if (job === 'florist') { const st = Array.isArray(b.stems) ? b.stems : []; const cnt = {}; st.forEach(x => { cnt[x.f] = (cnt[x.f] || 0) + 1; }); const want = Object.keys(o.items);
+      const c = [Object.keys(cnt).length === want.length && want.every(k => cnt[k] === o.items[k]), st.length > 0 && st.every(x => !!x.trim), b.paper === o.paper, o.ribbon ? b.ribbon === o.ribbon : true, o.card ? b.card === o.card : !b.card || true, !!b.wrapped];
+      return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; }
+    if (job === 'store') { const sc = Array.isArray(b.scanned) ? b.scanned : []; const seen = new Set(); let dup = false; const cnt = {}; sc.forEach(x => { if (!x || seen.has(x.inst)) { dup = true; return; } seen.add(x.inst); cnt[x.sku] = (cnt[x.sku] || 0) + 1; }); const want = Object.keys(o.items);
+      const c = [!dup, Object.keys(cnt).length === want.length && want.every(k => cnt[k] === o.items[k]), !!b.bagged]; return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; }
+    return { ok: false, score: 0, of: 1 }; }
+  function migrateWork456() { const c = S.workCfg; if (!c) return false; let ch = false; Object.keys(NEW_GAMES).forEach(k => { if (!c.games[k]) { c.games[k] = NEW_GAMES[k](); ch = true; } if (c.jobs[k] && !c.jobs[k].play) { c.jobs[k].play = true; ch = true; } }); return ch; }
   function workCfgDefault() {
     return { v: 1, open: false,
-      jobs: Object.fromEntries(WORK_JOBS.map(([k]) => [k, { enabled: true, play: k === 'boba' || k === 'dessert' || k === 'farm' }])),
+      jobs: Object.fromEntries(WORK_JOBS.map(([k]) => [k, { enabled: true, play: ['boba', 'dessert', 'farm', 'delivery', 'florist', 'store'].includes(k) }])),
       expTable: [0, 100, 200, 350, 500, 700, 950, 1250, 1600, 2000, 2500, 3000, 3600, 4300, 5000, 6000, 7000, 8000, 9000, 10000],
       tiers: [[1, '实习', 'Intern', 1.0], [6, '正式', 'Staff', 1.2], [11, '资深', 'Senior', 1.5], [16, '金牌', 'Gold', 1.8], [20, '大师', 'Master', 2.0]],
       rewards: { 5: 1000, 10: 2500, 15: 5000, 20: 10000 },
@@ -2176,7 +2218,7 @@
       idle: { hourCents: 500, dailyCapCents: 10000, hours: [1, 3, 6, 12], slots: 2 },
       games: {
         boba: { diff: [{ n: 5, sec: 60, base: 50, streak: 20, perfect: 100 }, { n: 8, sec: 45, base: 75, streak: 30, perfect: 200 }, { n: 10, sec: 30, base: 100, streak: 50, perfect: 300 }], minSec: 5, efficiency: null },
-        farm: farmDefault(),
+        farm: farmDefault(), delivery: deliveryDefault(), florist: floristDefault(), store: storeDefault(),
         dessert: { diff: [{ n: 3, sec: 90, base: 100, streak: 50, perfect: 100 }, { n: 5, sec: 75, base: 150, streak: 75, perfect: 200 }, { n: 8, sec: 60, base: 200, streak: 100, perfect: 300 }], minSec: 15, efficiency: null }
       },
       graceSec: 5 };
@@ -2203,6 +2245,7 @@
   const BOBA_N = { tea: ['红茶', '绿茶', '乌龙茶', '黑茶'], teaEn: ['Black tea', 'Green tea', 'Oolong', 'Dark tea'], milk: ['鲜牛奶', '燕麦奶', '草莓奶', '巧克力奶'], milkEn: ['Fresh milk', 'Oat milk', 'Strawberry milk', 'Chocolate milk'], sugar: ['黑糖', '蜂蜜', '草莓糖浆'], sugarEn: ['Brown sugar', 'Honey', 'Strawberry syrup'], top: ['珍珠', '椰果', '芒果布丁', '红豆'], topEn: ['Pearls', 'Coconut jelly', 'Mango pudding', 'Red bean'] };
   const rnd = n => Math.floor(rng() * n);
   function makeOrder(job, d) {
+    if (NEW_GAMES[job]) return makeOrder456(job, d);
     if (job === 'farm') { const g = workCfg().games.farm, df = g.diff[d]; const crops = FARM_CROPS.map(x => x[0]).filter(k => g.crops[k] && g.crops[k].on !== false);
       const kinds = Math.min(crops.length, df.kinds[0] + rnd(df.kinds[1] - df.kinds[0] + 1)); let total = Math.max(kinds, df.total[0] + rnd(df.total[1] - df.total[0] + 1));
       const pool = crops.slice(); const pick = []; for (let i = 0; i < kinds; i++) pick.push(pool.splice(rnd(pool.length), 1)[0]);
@@ -2214,6 +2257,7 @@
   }
   function checkBuild(job, o, b) { // 核对交付：全部符合才算正确
     b = b || {};
+    if (NEW_GAMES[job]) return checkBuild456(job, o, b);
     if (job === 'farm') { const p = b.packed || {}; const keys = Object.keys(p).filter(k => +p[k] > 0); const want = Object.keys(o.items);
       const c = [keys.length === want.length && want.every(k => keys.includes(k)), want.every(k => +p[k] === o.items[k]), !!b.boxed]; return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; } const sum = a => (Array.isArray(a) ? a : []).reduce((x, y) => x + (+y || 0), 0); const ex = (arr, i, v) => Array.isArray(arr) && (+arr[i] || 0) === v && sum(arr) === v;
     if (job === 'boba') { const c = [b.cap === o.cap, ex(b.tea, o.tea, o.tv), ex(b.milk, o.milk, o.mv), ex(b.sugar, o.sugar, o.s), +b.ice === o.ice, ex(b.top, o.top, o.q), !!b.mixed, !!b.sealed, !!b.straw]; return { ok: c.every(Boolean), score: c.filter(Boolean).length, of: c.length }; }
@@ -2300,8 +2344,10 @@
       if (p.idle) { const i = p.idle; if ('hourCents' in i) c.idle.hourCents = Math.round(num(i.hourCents, 0, 1e6)); if ('dailyCapCents' in i) c.idle.dailyCapCents = Math.round(num(i.dailyCapCents, 0, 1e7)); if (i.hours) c.idle.hours = i.hours.map(x => num(x, 1, 48)); if ('slots' in i) c.idle.slots = Math.round(num(i.slots, 1, 8)); }
       if (p.games) Object.keys(p.games).forEach(k => { const g = c.games[k]; if (!g) fail('BAD_CONFIG'); const q = p.games[k]; if ('minSec' in q) g.minSec = num(q.minSec, 0, 600);
         if (q.diff) g.diff = q.diff.map((x, i) => { const o = { n: Math.round(num(x.n, 1, 50)), sec: Math.round(num(x.sec, 5, 900)), base: Math.round(num(x.base, 0, 1e6)), streak: Math.round(num(x.streak, 0, 1e6)), perfect: Math.round(num(x.perfect, 0, 1e6)) };
+          if (NEW_GAMES[k]) { const old = g.diff[i] || {}; Object.keys(old).forEach(f => { if (f in o) return; const v = f in x ? x[f] : old[f]; o[f] = Array.isArray(v) ? [Math.round(num(v[0], 0, 99)), Math.round(num(v[1], 0, 99))] : num(v, 0, 999); }); }
           if (k === 'farm') { const old = (g.diff[i] || {}); const rng2 = (v, lo, hi) => { v = v || old[v === x.kinds ? 'kinds' : 'total']; return [Math.round(num(v[0], lo, hi)), Math.round(num(v[1], lo, hi))]; }; o.kinds = rng2(x.kinds || old.kinds, 1, 7); o.total = rng2(x.total || old.total, 1, 40); if (o.kinds[0] > o.kinds[1] || o.total[0] > o.total[1]) fail('BAD_CONFIG'); o.pest = num(x.pest == null ? old.pest : x.pest, 0, 1); o.weed = num(x.weed == null ? old.weed : x.weed, 0, 1); }
           return o; });
+        if (NEW_GAMES[k]) { ['beltSec', 'spawnSec', 'pendingCap'].forEach(f => { if (f in q) g[f] = num(q[f], 0.5, 60); }); Object.keys(q).filter(f => /On$/.test(f) && g[f]).forEach(f => Object.keys(q[f]).forEach(id => { if (!g[f][id]) fail('BAD_CONFIG'); g[f][id].on = q[f][id].on !== false; })); }
         if (k === 'farm') { if ('fert' in q) g.fert = num(q.fert, 0, 0.9); if ('plots' in q) g.plots = Math.round(num(q.plots, 4, 16)); if (q.crops) Object.keys(q.crops).forEach(ck => { if (!g.crops[ck]) fail('BAD_CONFIG'); const cc = q.crops[ck]; if ('grow' in cc) g.crops[ck].grow = num(cc.grow, 2, 600); if ('yield' in cc) g.crops[ck].yield = Math.round(num(cc.yield, 1, 10)); if ('on' in cc) g.crops[ck].on = !!cc.on; });
           if (q.weather) { const w = q.weather; ['sun', 'cloud', 'rain', 'cloudSlow'].forEach(kk => { if (kk in w) g.weather[kk] = num(w[kk], 0, 1); }); if ('everySec' in w) g.weather.everySec = Math.round(num(w.everySec, 5, 600)); } } });
       if ('graceSec' in p) c.graceSec = num(p.graceSec, 0, 60);
@@ -2313,7 +2359,7 @@
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
-    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, checkBuild, adminSetNewUserRm, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
+    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, DLV_REGIONS, DLV_TYPES, FLW_FLOWERS, FLW_PAPERS, FLW_RIBBONS, FLW_CARDS, FLW_THEMES, STORE_SKUS, checkBuild, adminSetNewUserRm, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,
