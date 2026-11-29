@@ -70,7 +70,7 @@
       <div class="pk-face" style="height:${Math.round(d.back + d.front * 1.6)}px;${pap ? `background:${pap}` : ''}">${s.ribbon && s.wrapped ? `<i class="pk-rib v" style="--r:${RIB_COL[s.ribbon]}"></i>` : ''}${!s.wrapped ? `<img class="pk-badge" src="${D}it_bunny.webp" alt="">` : ''}
         <div class="pk-labels">${s.labels.map(l => `<span class="pk-lb l-${l}" data-unlabel="${l}"><img src="${D}${LABEL_IMG[l]}.webp" alt="">${l === 'order' ? `<b>#${esc(order().no)}</b>` : ''}</span>`).join('')}</div></div>
       ${s.ribbon && s.wrapped ? `<img class="pk-bow r-${s.ribbon}" src="${D}${BOW_IMG[s.ribbon]}.webp" alt="">` : ''}${!s.sealed ? `<div class="pk-tapebar" id="pkTape"><img src="${D}bun_tape.webp" alt=""><span>${L('按住胶带往右拖，封箱', 'Drag the tape to seal')}</span><i class="pk-tapefill"></i></div>` : ''}<i class="pk-shadow"></i></div>`; }
-  function boxHTML() { if (!s.box) return `<div class="pk-empty"><img src="${D}box_cream.webp" alt=""><span>${L('先在右边选一个包装盒', 'Choose a box on the right')}</span></div>`; return s.closed ? closedBox() : openBox(); }
+  function boxHTML() { if (!s.box) return `<div class="pk-empty"><img src="${D}box_cream.webp" alt=""><span>${L('先在' + App.sideZh() + '选一个包装盒', 'Choose a box ' + App.sideEn())}</span></div>`; return s.closed ? closedBox() : openBox(); }
   /* ---------- 右边：按阶段换的材料架 ---------- */
   function shelf() { const o = order(), st = s.step; const card = (attr, img, name, on, extra) => `<button class="fl-item pk-pick ${on ? 'on' : ''}" ${attr}>${img ? `<img src="${D}${img}.webp" alt="" class="${extra || ''}">` : ''}<span>${name}</span></button>`;
     if (st === 'box') return `<h4>${L('包装盒', 'Box')}</h4><div class="pk-sizes">${C.PACK_BOX.map(b => `<button class="${s.box && s.box.size === b[0] ? 'on' : ''}" data-size="${b[0]}"><i style="width:${18 + C.PACK_BOX.indexOf(b) * 9}px;height:${14 + C.PACK_BOX.indexOf(b) * 6}px"></i>${L(b[1], b[2])}</button>`).join('')}</div>
@@ -101,7 +101,7 @@
       <section class="pk-side" id="pkShelf">${shelf()}</section><section class="pk-bar" id="pkBar">${stepBar()}</section>
       <button class="bt-fab ${root._open ? 'on' : ''}" data-fab aria-label="order"><svg viewBox="0 0 32 32"><rect x="6" y="5" width="20" height="24" rx="3" fill="#FFFCF0" stroke="#A98B48" stroke-width="1.8"/><rect x="11" y="2.5" width="10" height="5" rx="1.5" fill="#C9A95A"/><path d="M10 13h12M10 18h12M10 23h8" stroke="#8FAF6A" stroke-width="2" stroke-linecap="round"/></svg><span>${L('订单', 'Order')}</span></button></div>`;
     measure(); refreshBox(); }
-  function measure() { const st = root.querySelector('#pkStage'); if (!st) return; const L0 = g().boxes.l; k = Math.max(1, Math.min(st.clientWidth * 0.62 / L0.w, st.clientHeight * 0.8 / (L0.h * 1.42))); }
+  function measure() { const st = root.querySelector('#pkStage'); if (!st) return; const L0 = g().boxes.l; const narrow = st.clientWidth < 600; k = Math.max(1, Math.min(st.clientWidth * (narrow ? 0.94 : 0.62) / L0.w, st.clientHeight * (narrow ? 0.84 : 0.8) / (L0.h * 1.42))); }
   function refreshBox() { const b = root.querySelector('#pkBench'); if (!b) return; b.innerHTML = boxHTML(); root.querySelector('#pkSel').innerHTML = selBar(); bindTape(); }
   function refresh() { if (!root) return; refreshBox(); root.querySelector('#pkShelf').innerHTML = shelf(); root.querySelector('#pkBar').innerHTML = stepBar();
     const t = root.querySelector('.pk-order'), shut = t.classList.contains('shut'); t.innerHTML = task() + `<button class="bt-fold" data-fold>${L('收起', 'Hide')} ✕</button>`; t.classList.toggle('shut', shut);

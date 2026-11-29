@@ -502,3 +502,12 @@ body.wg-open { overflow: hidden; }
 @media (min-width: 1100px) { .csh-stage { aspect-ratio: auto; height: clamp(300px, calc(100dvh - 430px), 560px); } .csh-bg { object-position: 50% 62%; } }
 @media (min-width: 768px) { .csh-money { grid-template-columns: minmax(0, 3.2fr) minmax(0, 1.4fr); } .csh-notes { grid-template-columns: repeat(6, minmax(0, 1fr)); } .csh-coins { grid-template-columns: repeat(4, minmax(0, 1fr)); } .csh-d.coin .csh-coin { width: min(50px, 100%); } }
 .pk, .csh { align-content: start; }
+.csh-row.due2 { background: #FFF6DA; border-color: #E3C77F; } .csh-row.due2 b { color: #C0392B; font-size: 20px; }
+.csh-left { margin: -2px 0 6px; padding: 5px 10px; border-radius: 10px; text-align: center; font-weight: 800; font-size: 13px; background: #FFF1DC; color: #A86A12; } .csh-left.ok { background: #E6F3DA; color: #3F7A52; } .csh-left.over { background: #FCE3E3; color: #C0392B; }
+@media (max-width: 1099px) { .csh-side { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } .csh-left { grid-column: 1 / -1; margin: 0; } }
+@media (max-width: 767px) { .pk-stage { aspect-ratio: 1 / 1.08; } .pk-girl, .pk-bun { display: none; } .pk-bench { bottom: 4%; } .pk-selbar { top: 46px; bottom: auto; padding: 4px 8px; font-size: 12px; gap: 4px; } .pk-selbar .btn { padding: 4px 10px; min-height: 32px; } .pk-tapebar { top: -34px; } }
+/* 花坊包装纸（矢量） */
+svg.fl-paper-back, svg.fl-paper-front { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform: none; clip-path: none; background: none; opacity: 1; pointer-events: none; overflow: visible; }
+svg.fl-paper-back { z-index: 1; filter: drop-shadow(0 6px 8px rgba(90,40,50,.18)); } svg.fl-paper-front { z-index: 40; filter: drop-shadow(0 4px 6px rgba(90,40,50,.22)); }
+.fl-bq.done svg.fl-paper-front { animation: flWrapIn .5s ease-out; } @keyframes flWrapIn { from { transform: scaleX(1.08); } }
+.fl-ribbon { top: 68%; width: 30%; }

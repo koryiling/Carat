@@ -34,8 +34,8 @@
     return `<div class="csh-sum"><div class="csh-sum-h"><img src="${D}i_list.webp" alt="">${L('收款结算', 'Checkout')}</div>
       <div class="csh-row"><span>${L('应付金额', 'Total due')}</span><b>${pay ? RM(o.due) : '—'}</b></div>
       <div class="csh-row paid"><span>${L('顾客付款', 'Customer paid')}</span><b>${pay ? RM(paidNow()) : '—'}</b></div>
-      ${pay && lv === 2 ? `<div class="csh-formula">${RM(paidNow())} − ${RM(o.due)} = ${s.hint ? `<b>${RM(paidNow() - o.due)}</b>` : '?'}</div>` : ''}
-      ${pay && lv === 1 && s.hint ? `<div class="csh-formula">${L('应找', 'Change')} = <b>${RM(paidNow() - o.due)}</b></div>` : ''}
+      ${pay ? `<div class="csh-row due2"><span>${L('应找金额', 'Change to give')}</span><b>${RM(paidNow() - o.due)}</b></div>` : ''}
+      ${pay ? (() => { const left = paidNow() - o.due - changeSum(); return `<div class="csh-left ${left === 0 ? 'ok' : left < 0 ? 'over' : ''}">${left === 0 ? L('金额刚好 ✓', 'Exact ✓') : left > 0 ? L('还差 ', 'Still need ') + RM(left) : L('多给了 ', 'Too much by ') + RM(-left)}</div>`; })() : ''}
       <div class="csh-row pick"><span>${L('已选找零', 'Your change')}</span><b>${RM(changeSum())}</b></div>
       ${pay ? `<button class="btn go csh-confirm" data-ca="confirm">✓ ${s.change.length ? L('确认找零', 'Confirm change') : L('无需找零，确认', 'No change — confirm')}</button><button class="btn ghost csh-short" data-ca="short" ${s.short ? 'disabled' : ''}>${L('付款不足', 'Not enough')}</button>` : `<button class="btn go csh-confirm" data-ca="check" ${s.scanned.length === insts().length ? '' : 'disabled'}>${L('核对金额，收款', 'Check total & take payment')}</button><button class="btn ghost csh-short" data-ca="unscan" ${s.scanned.length ? '' : 'disabled'}>↶ ${L('撤销上一次扫描', 'Undo last scan')}</button>`}
       ${s.wrong ? `<p class="csh-wrong">${L('找零不对过', 'Wrong attempts')} ×${s.wrong}${L('（这单没有连击奖励）', ' (no streak bonus)')}</p>` : ''}</div>`; }
@@ -44,7 +44,7 @@
       <div class="csh-money"><div class="csh-notes">${C.CASH_DENOMS.filter(d => !isCoin(d)).map(d => `<button class="csh-d" data-d="${d}" ${pay ? '' : 'disabled'} aria-label="${dName(d)}">${money(d)}</button>`).join('')}</div>
         <div class="csh-coins">${C.CASH_DENOMS.filter(isCoin).map(d => `<button class="csh-d coin" data-d="${d}" ${pay ? '' : 'disabled'} aria-label="${dName(d)}">${money(d)}</button>`).join('')}</div></div>
       <div class="csh-tray"><div class="csh-picked">${Object.keys(cnt).map(Number).sort((a, b) => b - a).map(d => `<button class="csh-pk ${isCoin(d) ? 'coin' : ''}" data-rm="${d}" title="${L('拿回一张', 'Remove one')}">${money(d)}<i>×${cnt[d]}</i></button>`).join('') || `<span class="csh-none">${L('还没有选找零', 'No change selected')}</span>`}</div>
-        <div class="csh-ctl"><button class="btn ghost sm" data-ca="undo" ${s.change.length ? '' : 'disabled'}>↶ ${L('撤销', 'Undo')}</button><button class="btn ghost sm" data-ca="reset" ${s.change.length ? '' : 'disabled'}><img src="${D}i_no.webp" alt=""> ${L('重置', 'Reset')}</button>${lv ? `<button class="btn ghost sm" data-ca="hint" ${pay && !s.hint ? '' : 'disabled'}><img src="${D}i_hint.webp" alt=""> ${L('提示', 'Hint')}</button>` : ''}</div></div></div>`; }
+        <div class="csh-ctl"><button class="btn ghost sm" data-ca="undo" ${s.change.length ? '' : 'disabled'}>↶ ${L('撤销', 'Undo')}</button><button class="btn ghost sm" data-ca="reset" ${s.change.length ? '' : 'disabled'}><img src="${D}i_no.webp" alt=""> ${L('重置', 'Reset')}</button></div></div></div>`; }
   function render() { if (!root) return; const o = order();
     root.innerHTML = `<div class="csh">
       <section class="csh-stage" id="caStage"><img class="csh-bg" src="${D}bg.webp" alt=""><img class="csh-girl" src="${D}girl.webp" alt=""><img class="csh-cust c${o.cust}" id="caCust" src="${D}cu${s.done ? 3 : o.cust}.webp" alt=""><img class="csh-basket" src="${D}basket.webp" alt="">
@@ -62,7 +62,7 @@
   /* ---------- 操作 ---------- */
   function scan(id) { if (s.scanned.includes(id) || s.busy) return; const el = root.querySelector(`[data-scan="${id}"]`); s.busy = true; const st = root.querySelector('#caStage'); st.classList.remove('beep'); void st.offsetWidth; st.classList.add('beep');
     const x = insts().find(q => q.inst === id); fly(el, '.csh-bag', `<img src="${IMG(x.sku)}" alt="">`); setTimeout(() => { s.busy = false; if (!root) return; s.scanned.push(id); api.say(L(`哔！${sname(x.sku)} ${RM(x.price)}`, `Beep! ${sname(x.sku)} ${RM(x.price)}`)); refresh(); }, 260); }
-  function takePay() { if (s.scanned.length !== insts().length) return api.say(L('还有商品没扫描', 'Scan every item first')); s.phase = 'pay'; s.change = []; api.say(L('顾客付款了，算一算要找多少', 'Customer paid — work out the change')); refresh(); }
+  function takePay() { if (s.scanned.length !== insts().length) return api.say(L('还有商品没扫描', 'Scan every item first')); s.phase = 'pay'; s.change = []; api.say(L('顾客付款了，照「应找金额」拿零钱', 'Customer paid — count out the change shown')); refresh(); }
   function confirm() { const o = order(); const change = {}; s.change.forEach(d => { change[d] = (change[d] || 0) + 1; });
     const build = { scanned: s.scanned.slice(), change, short: s.short, hint: s.hint, wrong: s.wrong };
     if (o.type === 'short' && !s.short) { s.wrong++; api.say(L('顾客付的钱不够！先按「付款不足」请顾客补款', 'Not enough paid — tap "Not enough" first')); return bad(); }
@@ -89,7 +89,7 @@
   (App.workTutorials = App.workTutorials || {}).cashier = [[D + 'cu0.webp', '顾客来结账', 'A customer arrives', '商品会摆在收银台上。上方是剩余时间，每位顾客都要在时间内完成。', 'Items appear on the counter. Finish each customer in time.'],
     [D + 'scanner.webp', '① 快速扫描', '1 · Scan', '点每一件商品过扫描器，收银机屏幕会更新金额。每件只能扫描一次。', 'Tap each item through the scanner. Each item once only.'],
     [D + 'monitor.webp', '② 核对金额、收款', '2 · Check & take payment', '全部扫描后按「核对金额，收款」。屏幕会显示原价、折扣、**现金舍入**（马来西亚 5 sen 规则）和应付金额，顾客把钱放在台上。', 'Then check the total (with discount and 5-sen rounding) and take the payment.'],
-    [D + 'drawer.webp', '③ 自己算找零', '3 · Work out the change', '找零 = 顾客付款 − 应付金额。从下面的抽屉点纸币和硬币，任何金额对的组合都可以。点已选的钱可以拿回，或按撤销 / 重置。', 'Change = paid − total. Tap notes and coins; any correct combination works.'],
+    [D + 'drawer.webp', '③ 凑出找零', '3 · Count out the change', '结算区会显示**应找金额**。从下面的抽屉点纸币和硬币凑出这个金额，下面会提示还差多少；任何组合都可以。点已选的钱可以拿回，或按撤销 / 重置。', 'The panel shows the change to give. Tap notes and coins to make that amount; any combination works.'],
     [D + 'cu2.webp', '④ 特殊顾客', '4 · Special customers', '刚好付款就不用找零，直接确认。**付的钱不够**要按「付款不足」，顾客会补款后再找零。', 'Exact payment: confirm with no change. Underpaid: tap "Not enough" first.'],
     [D + 'printer.webp', '⑤ 确认、打印小票', '5 · Confirm & print', '按「确认找零」。找错不会扣钱，可以改到对，但这一单没有连击奖励，也拿不到满分奖励。', 'Confirm. A wrong answer can be fixed, but loses the streak and perfect bonus.']];
 })();

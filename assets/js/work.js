@@ -86,7 +86,7 @@
       [TB + 'seal.webp', '⑧ 封杯、⑨ 插吸管（一定要做）', '8–9 · Seal & straw (required)', '点「封杯」机器压膜，再点「吸管」插上。', 'Tap the sealer, then the straw.'],
       [TB + 'logo.webp', '⑩ 交给顾客', '10 · Serve', '全部做完按「交给顾客」。少了摇匀 / 封杯 / 吸管，这单就没有工资。做错不会扣钱，材料免费。', 'Missing shake/seal/straw = no pay. Mistakes never cost money.']],
     dessert: [[TD + 'cut/cake.webp', '看订单', 'Read the order', '订单写着食材用量、烤箱温度和时间、裱花长度、水果种类和数量。', 'The ticket lists amounts, oven settings, piping and fruit.'],
-      [TD + 'cut/scale.webp', '① 称量食材', '1 · Weigh', '点右边的食材加进碗里，照订单的克数 / 个数。', 'Tap ingredients to add the exact amounts.'],
+      [TD + 'cut/scale.webp', '① 称量食材', '1 · Weigh', '点右边（手机在下面）的食材加进碗里，照订单的克数 / 个数。', 'Tap ingredients to add the exact amounts.'],
       [TD + 'cut/bowl.webp', '② 搅拌', '2 · Mix', '直接点碗或在碗里画圈滑动，到 100%。', 'Tap or swirl inside the bowl to 100%.'],
       [TD + 'cut/oven.webp', '③ 烘焙', '3 · Bake', '把温度和时间调成订单写的，按「启动烤箱」，等倒数结束再取出。', 'Set temperature and time, start, wait, take out.'],
       [TD + 'cut/spatula.webp', '④ 抹奶油', '4 · Frost', '按住蛋糕左右滑，转盘转动，奶油一圈圈抹满（90% 以上）。', 'Swipe left/right to spin and frost (90%+).'],
@@ -123,6 +123,7 @@
     ov.querySelector('#tutPrev').addEventListener('click', () => { if (i > 0) { i--; draw(); } });
     ov.querySelector('#tutNext').addEventListener('click', () => { if (i < steps.length - 1) { i++; draw(); } else ov._close(); });
     draw(); }
+  App.sideZh = () => window.innerWidth < 1100 ? '下面' : '右边'; App.sideEn = () => window.innerWidth < 1100 ? 'below' : 'on the right'; // 材料区：电脑在右边，平板 / 手机在下面
   App.showWorkTutorial = showTut; act.workHelp = () => showTut('hub');
   /* 等级说明：经验怎么来、升级有什么好处（数值读后台设置） */
   act.workLevels = el => { const c = C.workCfg(); const k = el && el.dataset && el.dataset.k; const j = k ? C.workView(App.me).jobs.find(x => x.k === k) : null; const t = c.expTable, T = c.tiers;

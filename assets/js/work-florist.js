@@ -4,6 +4,25 @@
   const App = window.App, C = window.CaratStore; const D = 'assets/money/florist/';
   const PAPER_COL = { pink: ['#F9C9D4', '#F3A9BB'], cream: ['#FBF1DE', '#EBD9B8'], matcha: ['#D6E7BE', '#B5CF94'], gingham: ['#FAD3DC', '#F4B4C3'], floral: ['#FBE0E4', '#F1BFC8'] };
   const TIE = { x: 50, y: 74 };
+  /* 包装纸（矢量）：每种纸有自己的花纹；后层是展开的扇形，前层是包住花茎的锥形，有褶皱和明暗 */
+  const PAPER = { pink: { base: '#F7C6D2', edge: '#E79AAE', pat: 'sheen' }, cream: { base: '#FBF0DC', edge: '#DCC39A', pat: 'sheen' }, matcha: { base: '#D3E6BA', edge: '#9DBE78', pat: 'sheen' },
+    gingham: { base: '#FCE6EC', edge: '#E8A3B6', pat: 'gingham', c: '#F09DB4' }, floral: { base: '#F9D7DF', edge: '#E7A0B3', pat: 'floral', c: '#FFFFFF' } };
+  function paperDefs(k, id) { const p = PAPER[k]; let pat = '';
+    if (p.pat === 'gingham') pat = `<pattern id="${id}p" width="7" height="7" patternUnits="userSpaceOnUse"><rect width="7" height="7" fill="${p.base}"/><rect width="3.5" height="7" fill="${p.c}" opacity=".45"/><rect width="7" height="3.5" fill="${p.c}" opacity=".45"/></pattern>`;
+    else if (p.pat === 'floral') pat = `<pattern id="${id}p" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="${p.base}"/><g fill="${p.c}" opacity=".95"><circle cx="3" cy="3" r="1.3"/><circle cx="5" cy="3" r="1.3"/><circle cx="4" cy="1.6" r="1.3"/><circle cx="4" cy="4.4" r="1.3"/><circle cx="9" cy="9" r="1.1"/><circle cx="10.6" cy="9" r="1.1"/><circle cx="9.8" cy="7.8" r="1.1"/><circle cx="9.8" cy="10.2" r="1.1"/></g><circle cx="4" cy="3" r=".8" fill="#F6C94E"/><circle cx="9.8" cy="9" r=".7" fill="#F6C94E"/></pattern>`;
+    else pat = `<pattern id="${id}p" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="10" height="10" fill="${p.base}"/><rect width="3" height="10" fill="#fff" opacity=".18"/></pattern>`;
+    return `<defs>${pat}<linearGradient id="${id}s" x1="0" x2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#5a2a1a" stop-opacity=".16"/></linearGradient><linearGradient id="${id}v" y1="0" y2="1" x1="0" x2="0"><stop offset="0" stop-color="#fff" stop-opacity=".25"/><stop offset="1" stop-color="#5a2a1a" stop-opacity=".2"/></linearGradient></defs>`; }
+  function paperBack(k, w) { const p = PAPER[k]; const id = 'pb' + k; const t = w ? 4 : 0;
+    const d = `M50 82 L${10 + t} ${34 + t} Q${14 + t} ${22 + t} ${23 + t} ${26 + t} Q${28 + t} ${12 + t} 38 ${18 + t} Q50 ${5 + t} 62 ${18 + t} Q${72 - t} ${12 + t} ${77 - t} ${26 + t} Q${86 - t} ${22 + t} ${90 - t} ${34 + t} Z`;
+    return `<svg class="fl-paper-back" viewBox="0 0 100 100" preserveAspectRatio="none">${paperDefs(k, id)}<path d="${d}" fill="url(#${id}p)" stroke="${p.edge}" stroke-width=".6" vector-effect="non-scaling-stroke"/><path d="${d}" fill="url(#${id}v)"/>
+      <path d="M50 82 L30 22 M50 82 L50 10 M50 82 L70 22" stroke="${p.edge}" stroke-opacity=".45" stroke-width=".5" fill="none" vector-effect="non-scaling-stroke"/></svg>`; }
+  function paperFront(k, w) { const p = PAPER[k]; const id = 'pf' + k; const t = w ? 3 : 0;
+    const left = `M${16 + t} ${52 + t} Q${30 + t} ${62} 52 ${57 + t / 2} L56 97 Q49 99.5 43 97 Z`, right = `M${84 - t} ${50 + t} Q${70 - t} ${60} 48 ${58 + t / 2} L43 97 Q50 99 57 97 Z`;
+    return `<svg class="fl-paper-front" viewBox="0 0 100 100" preserveAspectRatio="none">${paperDefs(k, id)}
+      <path d="${right}" fill="url(#${id}p)" stroke="${p.edge}" stroke-width=".6" vector-effect="non-scaling-stroke"/><path d="${right}" fill="url(#${id}s)" opacity=".9"/>
+      <path d="${left}" fill="url(#${id}p)" stroke="${p.edge}" stroke-width=".7" vector-effect="non-scaling-stroke"/><path d="${left}" fill="url(#${id}s)"/>
+      <path d="M${24 + t} ${57 + t} Q38 74 47 95 M${36 + t} ${60} Q44 78 50 96" stroke="#fff" stroke-opacity=".55" stroke-width=".7" fill="none" vector-effect="non-scaling-stroke"/>
+      <path d="M${16 + t} ${52 + t} Q${30 + t} 62 52 ${57 + t / 2}" stroke="#fff" stroke-opacity=".8" stroke-width="1.2" fill="none" vector-effect="non-scaling-stroke"/></svg>`; }
   let root, api, L, s, drag = null;
   const cfg = () => C.workCfg().games.florist; const order = () => api.order();
   const nm = (list, k) => { const r = list.find(x => x[0] === k); return r ? L(r[1], r[2]) : k; };
@@ -19,11 +38,11 @@
   function stemSVG() { return `<svg class="fl-stems" viewBox="0 0 100 100" preserveAspectRatio="none">${s.stems.slice().sort((a, b) => a.z - b.z).map(x => { const ex = TIE.x + (x.x - TIE.x) * -0.08, ey = x.trim ? TIE.y + 14 : TIE.y + 26;
     return `<path d="M${x.x} ${x.y + 6} Q${(x.x + TIE.x) / 2} ${(x.y + TIE.y) / 2 + 4} ${TIE.x} ${TIE.y} L${ex} ${ey}" stroke="${x.f === 'lavender' || x.f === 'eucalyptus' ? '#6E9A55' : '#5E8F45'}" stroke-width="1.1" fill="none" vector-effect="non-scaling-stroke" class="${x.trim ? '' : 'long'}"/>${x.trim ? `<circle cx="${ex}" cy="${ey}" r=".9" fill="#9DBF7A"/>` : ''}`; }).join('')}</svg>`; }
   function bouquetHTML() { const o = order(); const pc = s.paper && PAPER_COL[s.paper];
-    return `${s.paper ? `<img class="fl-paper-back ${s.wrapped ? 'wrapped' : ''}" src="${D}p_${s.paper}.webp" alt="">` : ''}${stemSVG()}
+    return `${s.paper ? paperBack(s.paper, s.wrapped) : ''}${stemSVG()}
       ${s.stems.map(x => `<span class="fl-head ${s.sel === x.id ? 'sel' : ''} ${x.trim ? 'trim' : 'raw'}" data-st="${x.id}" style="left:${x.x}%;top:${x.y}%;z-index:${10 + x.z};--r:${(x.x - 50) * 0.7}deg"><img src="${D}${x.f}.webp" alt="" draggable="false">${x.trim ? '' : `<i class="fl-cut" title="${L('还没修剪', 'Not trimmed')}">✂</i>`}</span>`).join('')}
-      ${pc ? `<span class="fl-paper-front ${s.wrapped ? 'wrapped' : ''}" style="--a:${pc[0]};--b:${pc[1]}"></span>` : ''}
+      ${pc ? paperFront(s.paper, s.wrapped) : ''}
       ${s.ribbon ? `<img class="fl-ribbon" src="${D}r_${s.ribbon}.webp" alt="">` : ''}${s.card ? `<img class="fl-card" src="${D}c_${s.card}.webp" alt="">` : ''}
-      ${!s.stems.length ? `<span class="fl-empty">${L('从右边选花材放进来', 'Pick flowers to start')}</span>` : ''}`; }
+      ${!s.stems.length ? `<span class="fl-empty">${L('从' + App.sideZh() + '选花材放进来', 'Pick flowers ' + App.sideEn() + ' to start')}</span>` : ''}`; }
   function selBar() { const x = s.stems.find(t => t.id === s.sel); if (!x || s.wrapped) return '';
     return `<div class="fl-selbar"><b>${fname(x.f)}</b>${x.trim ? `<span class="ok">✓ ${L('已修剪', 'Trimmed')}</span>` : `<button class="btn sm" data-fl="trim">✂ ${L('修剪花茎', 'Trim')}</button>`}<button class="btn sm ghost" data-fl="front">${L('放前面', 'To front')}</button><button class="btn sm ghost" data-fl="del">${L('拿掉', 'Remove')}</button></div>`; }
   /* ---------- 订单 ---------- */
