@@ -211,10 +211,10 @@
       '<div class="yy-btot"></div><p class="tiny muted center">' + L('币币余额 ', 'Balance ') + num(bal) + L('（最多可买 ', ' (up to ') + num(maxN) + L(' 个）', ')') + '</p>',
       foot: '<button class="btn block yy-pok" id="yyBuyGo">' + L('确认购买', 'Buy') + '</button>' });
     const inp = ov.querySelector('.yy-pqty input'), go = ov.querySelector('#yyBuyGo');
-    const draw = () => { n = Math.max(1, Math.min(9999, n | 0)); inp.value = n; const cost = n * price; const ok = cost <= bal; ov.querySelector('.yy-btot').innerHTML = yIcon(k) + ' ×' + num(n) + ' = <b>' + icon('diamond') + num(cost) + '</b>' + (ok ? '' : ' <em>' + L('币币不够', 'Not enough coins') + '</em>'); go.disabled = !ok; ov.querySelectorAll('.yy-bq button').forEach(b => b.classList.toggle('on', +b.dataset.q === n)); };
+    const draw = () => { n = Math.max(0, Math.min(9999, n | 0)); if (document.activeElement !== inp) inp.value = n || ''; /* 打字时不改输入框，可以整个删掉再输入 */ const cost = n * price; const ok = n >= 1 && cost <= bal; ov.querySelector('.yy-btot').innerHTML = yIcon(k) + ' ×' + num(n) + ' = <b>' + icon('diamond') + num(cost) + '</b>' + (ok ? '' : ' <em>' + (n < 1 ? L('请输入数量', 'Enter an amount') : L('币币不够', 'Not enough coins')) + '</em>'); go.disabled = !ok; ov.querySelectorAll('.yy-bq button').forEach(b => b.classList.toggle('on', +b.dataset.q === n)); };
     ov.querySelectorAll('.yy-bq button').forEach(b => b.addEventListener('click', () => { n = +b.dataset.q; draw(); }));
     ov.querySelectorAll('.yy-pqty button').forEach(b => b.addEventListener('click', () => { n += +b.dataset.d; draw(); }));
-    inp.addEventListener('input', () => { n = +inp.value || 1; draw(); }); draw();
+    inp.addEventListener('input', () => { n = +String(inp.value).replace(/D/g, '') || 0; draw(); }); inp.addEventListener('blur', () => { if (!n) n = 1; draw(); }); draw();
     go.addEventListener('click', () => { if (ui.game.buying) return; draw(); if (n * price > bal) return; ui.game.buying = true; setTimeout(() => { if (ui.game) ui.game.buying = false; }, 800); ui.game.buyN = n; const r = once(() => C.yyjBuy(App.me, k, n, rid())); if (r && !r.duplicate) { ov._close(); toast(L('已购买 ', 'Bought ') + yIcon(k) + '×' + num(n), 'ok'); renderGame(); } }); };
   // 奇遇：结果以服务器为准；高价值礼物先播揭晓（可跳过，跳过不影响奖励）
   act.yyUse = el => { const k = ui.game.tab, n = +el.dataset.n; if (yInv()[k] < n) { toast(L(yName(k) + '不够，先购买', 'Not enough ' + yName(k) + ' — buy first'), 'err'); return act.yyBuyOpen(); }
