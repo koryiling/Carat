@@ -101,7 +101,7 @@ function queue(fn) { const run = () => guard(Promise.resolve().then(fn)); const 
 async function loadSnapshot() {
   let [r] = await db()`select version, data from carat_state where id = 1`;
   if (!r) { cur = null; C.reset(); await db()`insert into carat_state (id, version, data) values (1, 0, ${cur}) on conflict (id) do nothing`; [r] = await db()`select version, data from carat_state where id = 1`; }
-  cur = r.data; curV = +r.version; snapV = curV; C.load(); flushV = curV;
+  cur = r.data; curV = +r.version; snapV = curV; C.load(); flushV = curV; lastDbCheck = 0; // 重新载入后马上对一次数据库
   if (await externState()) await db()`update carat_state set data = ${cur}, updated_at = now() where id = 1 and version = ${curV}`; // 旧快照里的媒体搬出去后马上存回
 }
 const SNAP_EVERY = 50; // 每 50 个事件存一次快照（冷启动最多只需补 50 个）
@@ -136,30 +136,39 @@ async function reconcileTreasure() {
   console.log('[treasure] reconcile', JSON.stringify(list)); return commit('trCompensate', [list, 'trComp2'], Date.now());
 }
 // 2026-11-28 指示：yueyue 赢过的所有夺宝礼物，背包里都要有（中奖次数 − 背包剩余 = 补发数量；之前送出去的也补回）—— 只做一次
-let yueChecked = false, yueMatch = null;
+let yueChecked = false, yueMatch = null, yueNext = 0;
 async function reconcileYue() {
   const G = C.S.games; if (yueChecked || !G || !G.treasure || G.trCompYue) return; yueChecked = true;
   const yk = v => String(v || '').toLowerCase().split(' ').join(''); const isYue = v => /^(yueyue|yeuyue)/.test(yk(v));
   const cands = Object.values(C.S.users).filter(u => yk(u.username) !== 'adminyue' && (isYue(u.username) || isYue(u.nickname))); yueMatch = cands.length;
-  if (cands.length !== 1) { console.warn('[yueyue] match count', cands.length); yueChecked = false; return; } const uid = cands[0].id; const wins = {};
+  if (cands.length !== 1) { if (Date.now() > yueNext) { console.warn('[yueyue] match count', cands.length); yueNext = Date.now() + 600000; } setTimeout(() => { yueChecked = false; }, 600000); return; } // 找不到：10 分钟后再试（不要每个请求都跑） const uid = cands[0].id; const wins = {};
   G.treasure.rounds.filter(r => r.status === 'drawn' && r.winner === uid).forEach(r => { const it = G.treasure.items.find(i => i.id === r.itemId); if (it) wins[it.giftId] = (wins[it.giftId] || 0) + 1; });
   if (!Object.keys(wins).length) { yueChecked = false; return; }
   const list = Object.keys(wins).map(gid => ({ uid, giftId: gid, n: wins[gid] - C.gameBagCount(uid, gid) })).filter(x => x.n > 0);
   console.log('[yueyue] wins', JSON.stringify(wins), 'grant', JSON.stringify(list)); return commit('trCompensate', [list, 'trCompYue'], Date.now());
 }
 async function saveSnap(runner) { flushNow(); try { await compactState(); } catch (e) { console.error('[archive] skipped', e.code || '', e.message); } /* 封存失败不能连累玩家的动作 */ await externState(); const v = curV, data = cur; await runner`update carat_state set version = ${v}, data = ${data}, updated_at = now() where id = 1 and version < ${v}`; snapV = v; }
+// 最近事件留在内存（省 Supabase 流量）：同一笔事件只从数据库读一次；玩家拉新事件、动作失败后补事件都先从这里拿
+const EVC_MAX = 3000; const evCache = new Map(); let evMin = Infinity;
+function cacheEv(seq, ev) { seq = +seq; if (evCache.has(seq)) return; evCache.set(seq, ev); if (seq < evMin) evMin = seq; if (evCache.size > EVC_MAX) { const ks = [...evCache.keys()].sort((a, b) => a - b); for (let i = 0; i < ks.length - EVC_MAX; i++) evCache.delete(ks[i]); evMin = ks[ks.length - EVC_MAX]; } }
+function cachedRange(since, to, limit) { if (since + 1 < evMin) return null; const out = []; for (let s = since + 1; s <= to && out.length < limit; s++) { const ev = evCache.get(s); if (ev === undefined) return null; out.push({ seq: s, ev }); } return out; }
+async function catchUpCache() { // 内存里有的先套用（不碰数据库）
+  for (;;) { const ev = evCache.get(curV + 1); if (ev === undefined || curV < 0) return; try { C.applyEvent(JSON.parse(ev)); } catch (e) { console.warn('[replay]', curV + 1, e.code || e.message); } curV++; }
+}
+let lastDbCheck = 0;
 async function catchUp(runner) { // 套用快照之后的新事件
+  await catchUpCache(); lastDbCheck = Date.now();
   for (;;) {
     const rows = await runner`select seq, ev from carat_events where seq > ${curV} order by seq limit 1000`;
-    for (let i = 0; i < rows.length; i++) { const row = rows[i]; try { C.applyEvent(JSON.parse(row.ev)); } catch (e) { console.warn('[replay]', row.seq, e.code || e.message); } curV = +row.seq;
+    for (let i = 0; i < rows.length; i++) { const row = rows[i]; cacheEv(row.seq, row.ev); try { C.applyEvent(JSON.parse(row.ev)); } catch (e) { console.warn('[replay]', row.seq, e.code || e.message); } curV = +row.seq;
       if (i % 10 === 9) await new Promise(r => setImmediate(r)); // 让出时间：看门狗和别的请求能跑
       if (curV - snapV >= SNAP_EVERY) await saveSnap(runner); } // 边补边存：就算这次被中断，下次也从这里接着补
     if (rows.length < 1000) return;
   }
 }
-function restore() { if (flushV < 0 || !cur) { curV = -1; return; } C.load(); curV = flushV; } // 回到上次 flush 的版本（之后的事件会由 catchUp 补上）
+function restore() { lastDbCheck = 0; if (flushV < 0 || !cur) { curV = -1; return; } C.load(); curV = flushV; } // 回到上次 flush 的版本（之后的事件会由 catchUp 补上）
 async function readState() {
-  return queue(async () => { await init(); try { if (curV < 0 || !cur) await loadSnapshot(); await catchUp(db()); } catch (e) { curV = -1; throw e; } return null; });
+  return queue(async () => { await init(); try { if (curV < 0 || !cur) await loadSnapshot(); await catchUpCache(); if (Date.now() - lastDbCheck > 15000) await catchUp(db()); } catch (e) { curV = -1; throw e; } return null; }); // 只有这台服务器在写：平常从内存补，最多 15 秒对一次数据库（写入时在锁里一定会对）
 }
 // 执行一个动作：锁住 → 补上别人的新事件 → 用服务器时间 / 随机种子执行 → 只记一小笔事件
 async function commit(fn, args, t, extra) {
@@ -175,8 +184,8 @@ async function commit(fn, args, t, extra) {
         try { result = C.applyEvent(ev); } catch (e) { restore(); throw e; } // 规则不通过：内存可能改了一半 → 回到上次的文字版，下次补事件
         if (C.mutCount() === before) return { result, seq: curV };
         const stored = Object.assign({}, ev); if (fn === 'resetUserPw') { stored.args = stored.args.slice(); stored.args[2] = '******'; } // 密码不进事件
-        const [row] = await tx`insert into carat_events (ev) values (${JSON.stringify(stored)}) returning seq`;
-        curV = +row.seq;
+        const evStr = JSON.stringify(stored); const [row] = await tx`insert into carat_events (ev) values (${evStr}) returning seq`;
+        curV = +row.seq; cacheEv(curV, evStr);
         if (curV - snapV >= SNAP_EVERY) await saveSnap(tx); // 定期快照
         return { result, seq: curV };
       });
@@ -396,7 +405,7 @@ module.exports = async (req, res) => {
     if (op === 'ev') { // 拿新事件（很小）；太久没同步就请网页重新载入快照
       await readState();
       const since = +url.searchParams.get('since') || 0; if (since > curV) return send(res, 200, { reload: true, seq: curV, b: BUILD, t: Date.now(), m: maintAt() });
-      const rows = await db()`select seq, ev from carat_events where seq > ${since} and seq <= ${curV} order by seq limit 500`;
+      const rows = cachedRange(since, curV, 500) || await db()`select seq, ev from carat_events where seq > ${since} and seq <= ${curV} order by seq limit 500`; // 先从内存给
       if (rows.length && +rows[0].seq !== since + 1) return send(res, 200, { reload: true, seq: curV, b: BUILD, t: Date.now(), m: maintAt() });
       const am = C.adminAcct(me); const isAdm = !!(am && am.status === 'active'); // 管理员（隐私审查）看得到内容
       const evs = rows.map(r => { const e = JSON.parse(r.ev); e.seq = +r.seq; if (e.fn === 'sendDm' && e.args && e.args[0] !== me && e.args[1] !== me && !isAdm) { e.args = e.args.slice(); e.args[2] = ''; e.args[3] = null; } return e; });
