@@ -1160,15 +1160,25 @@
       pushNotif(m.author, { type: 'takedown', momentId: mid, reason: note || '' });
       pushPopup(m.author, { text: { zh: '你的一条动态因违反社区规范已被平台下架。', en: 'One of your moments was removed for violating community rules.' }, reason: note || '' });
       S.modLogs.unshift({ id: uid('ML'), action: 'takedown', momentId: mid, author: m.author, content: (m.text || '').slice(0, 200), reportIds: reps.map(r => r.id), proactive: !reps.length, admin: actor, note: note || '', at: now() });
-      alog(actor, 'content', 'takedown', mid, 'ok', { reports: reps.length, proactive: !reps.length });
+      notifyReporters(reps, 'takedown'); alog(actor, 'content', 'takedown', mid, 'ok', { reports: reps.length, proactive: !reps.length });
       return true;
+    });
+  }
+  function notifyReporters(reps, result) { const txt = { takedown: ['你举报的动态已核实并下架，谢谢你帮忙守护克拉岛。', 'The moment you reported was verified and removed. Thank you!'], room_closed: ['你举报的房间已核实并关闭，谢谢你帮忙守护克拉岛。', 'The room you reported was verified and closed. Thank you!'], handled: ['你的举报已处理，谢谢你帮忙守护克拉岛。', 'Your report has been handled. Thank you!'], dismissed: ['你的举报经核查未发现违规，谢谢你的关心。', 'We reviewed your report and found no violation. Thank you!'] }[result];
+    const seen = new Set(); reps.forEach(r => { if (seen.has(r.reporter) || !S.users[r.reporter]) return; seen.add(r.reporter); pushNotif(r.reporter, { type: 'system', text: { zh: txt[0], en: txt[1] } }); }); }
+  function resolveReport(actor, rid, note) { // 已处理（例如已警告、已私下处理）：结案并通知举报人
+    return tx(() => {
+      need(actor, 'report.handle'); const r = S.reports.find(x => x.id === rid); if (!r || r.status !== 'pending') fail('NOT_FOUND');
+      r.status = 'resolved'; r.result = 'handled'; r.handledBy = actor; r.handledAt = now(); r.handleNote = note || '';
+      S.modLogs.unshift({ id: uid('ML'), action: 'resolve', reportId: rid, targetId: r.targetId, admin: actor, note: note || '', at: now() });
+      notifyReporters([r], 'handled'); alog(actor, 'content', 'resolve_report', rid, 'ok'); return true;
     });
   }
   function dismissReport(actor, rid, note) {
     return tx(() => {
       need(actor, 'report.handle'); const r = S.reports.find(x => x.id === rid); if (!r || r.status !== 'pending') fail('NOT_FOUND');
       r.status = 'dismissed'; r.result = 'dismissed'; r.handledBy = actor; r.handledAt = now();
-      S.modLogs.unshift({ id: uid('ML'), action: 'dismiss', reportId: rid, targetId: r.targetId, admin: actor, note: note || '', at: now() });
+      S.modLogs.unshift({ id: uid('ML'), action: 'dismiss', reportId: rid, targetId: r.targetId, admin: actor, note: note || '', at: now() }); notifyReporters([r], 'dismissed');
       alog(actor, 'content', 'dismiss_report', rid, 'ok'); return true;
     });
   }
@@ -1214,11 +1224,13 @@
   }
   function setRoomStatus(actor, rid, open, reason) {
     return tx(() => {
-      need(actor, open ? 'room.create' : 'room.close'); const r = S.rooms.find(x => x.id === rid); if (!r) fail('NOT_FOUND');
-      if (guildActive(r.guildId)) fail('GUILD_ROOM'); // 公会旗下房间由公会自行管理
+      const r = S.rooms.find(x => x.id === rid); if (!r) fail('NOT_FOUND'); const g = guildActive(r.guildId);
+      const byLeader = !!(g && g.leader === actor && hasPerm(actor, 'guild.rooms')); // 公会会长管自己公会的房间
+      if (!byLeader) need(actor, open ? 'room.create' : 'room.close'); // 平台：违规时公会房间也能关（必须写原因、通知房主）
       if (!open && !(reason || '').trim()) fail('REASON_REQUIRED');
       r.status = open ? 'open' : 'closed'; r.closeReason = open ? '' : reason.trim();
-      if (!open) { r.seats.forEach(s => { if (s.uid !== r.owner) s.uid = null; }); pushNotif(r.owner, { type: 'system', text: { zh: `你的房间「${r.name.zh}」已被平台关闭。原因：${reason.trim()}`, en: `Your room "${r.name.en}" was closed by the platform. Reason: ${reason.trim()}` } }); }
+      if (!open) { r.seats.forEach(s => { if (s.uid !== r.owner) s.uid = null; }); const who = byLeader ? ['公会', 'your guild'] : ['平台', 'the platform']; pushNotif(r.owner, { type: 'system', text: { zh: `你的房间「${r.name.zh}」已被${who[0]}关闭。原因：${reason.trim()}`, en: `Your room "${r.name.en}" was closed by ${who[1]}. Reason: ${reason.trim()}` } });
+        const reps = S.reports.filter(x => x.type === 'room' && x.targetId === rid && x.status === 'pending'); reps.forEach(x => { x.status = 'resolved'; x.result = 'room_closed'; x.handledBy = actor; x.handledAt = now(); }); if (reps.length) { S.modLogs.unshift({ id: uid('ML'), action: 'close_room', targetId: rid, reportIds: reps.map(x => x.id), admin: actor, note: reason.trim(), at: now() }); notifyReporters(reps, 'room_closed'); } }
       else pushNotif(r.owner, { type: 'system', text: { zh: `你的房间「${r.name.zh}」已重新开放`, en: `Your room "${r.name.en}" has reopened` } });
       alog(actor, 'rooms', open ? 'open_room' : 'close_room', rid, 'ok', { reason: open ? '' : reason.trim() }); return true;
     });
@@ -1737,6 +1749,10 @@
   // 2026-11-28 用户要求：星星回报率提高到 70%、月亮 75%（大奖机率按价值同步提高；道具价格不变）
   const YYJ_STAR_W2 = [27700, 18614, 16154, 15785, 11333, 6716, 4399, 2284, 1302, 680, 282, 106];
   const YYJ_MOON_W2 = [10116, 17205, 16679, 13174, 10911, 8243, 5697, 3132, 1902, 1093, 365, 143];
+  // 2026-11-30：童话奇遇记三个特殊结果（森林全中 / 梦境全中 / 全部中奖）提高出现机率，引导多玩；同时微调单中权重，让每个人物的返还率一样（约 99%），玩家不会稳赚
+  function migrateDwwSpecial2() { const G = ensureGames(); if (G.dwwSpecial2) return false; G.dwwSpecial2 = true; const c = G.cfg.dww;
+    c.special = { forest: 0.003, dream: 0.002, all: 0.0005 }; c.weights = { red: 1956, prince: 1956, snow: 1956, jack: 1956, cinder: 970, rapunzel: 638, mermaid: 373, fairy: 196 };
+    c.rtpNote = { at: now(), rtp: 99, note: '特殊结果机率提高（森林 0.3% / 梦境 0.2% / 全中 0.05%），单中权重按各人物返还率 99% 重新平衡' }; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; }
   function migrateYyjV4() { const G = ensureGames(); if (G.yyjV4) return false; G.yyjV4 = true; const c = G.cfg.yyj; c.starPool = YYJ_STAR.map(([id], i) => [id, YYJ_STAR_W2[i]]); c.moonPool = YYJ_MOON.map(([id], i) => [id, YYJ_MOON_W2[i]]); c.rtpNote = { at: now(), star: 70, moon: 75 }; return true; }
   function migrateYyjV3() { const G = ensureGames(); if (G.yyjV3) return false; G.yyjV3 = true; const c = G.cfg.yyj; c.synth.reuseProducts = true; c.test = null; c.confirmed = { at: now(), note: '奖池机率、合成系数已确认为正式参数；全服累计不设奖池（照 caratland）；合成礼物可再当材料' };
     c.jackpotPools = { star: { enabled: false, hidden: true }, moon: { enabled: false, hidden: true } }; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; }
@@ -1828,7 +1844,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm() | migrateWork456() | migrateWork78(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDwwSpecial2() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm() | migrateWork456() | migrateWork78(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -2453,7 +2469,7 @@
     postMoment, deleteMoment, reactMoment, commentMoment, report, logMomentView, logProfileVisit, grantBadge,
     rankRange, rankings, roomGiftLog,
     PERM_GROUPS, SUPER_ONLY, SUPER_ONLY_META, ROLES, ALL_PERMS, PENDING_PERMS, REWARD_TYPES, adminAcct, isSuper, hasPerm, permsFromRoles, alog, adminLogin, saveAdmin, setAdminStatus,
-    walletOp, takedownMoment, dismissReport, reviewRoomApp, createOfficialRoom, setRoomStatus, canAdminRoom, adminSetRoomAdmin, assignRoomToGuild, dissolveGuild, updateGuildProfile,
+    walletOp, takedownMoment, dismissReport, resolveReport, reviewRoomApp, createOfficialRoom, setRoomStatus, canAdminRoom, adminSetRoomAdmin, assignRoomToGuild, dissolveGuild, updateGuildProfile,
     saveGift, setGiftListed, saveMallItem, setMallListed, createCode, setCodeActive, codeBudget, normRewards, migrateAdminV2,
     heartOf, clearHeart, roomStep, setFanMedalName,
     CARROTS, DWW_CHARS, SLOT_SYMS, TREASURE_GIFTS, YYJ_SYNTH, YYJ_STAR, YYJ_MOON, YYJ_FUSION, trThreshold, trNeed, ensureGames, gameCfg, simBal, harvestOf, goldenState, digCarrot, openCarrotChest, adminGrantGift, buyDeco, adminGrantDeco, saveDecoItem, DECO_CATS, remainingOf, isExpired, trCompensate, gameBagCount, gameBagGive, buyGems, joinTreasure, trSweep, trRound, trCycle, trBoard,

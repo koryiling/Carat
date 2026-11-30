@@ -31,7 +31,7 @@ const ACT = {
   reviewGuildExit: 0, setGuildRole: 0, claimTask: 0, toggleFollow: 0, toggleBlock: 0, togglePinUser: 0, sendDm: 0, setConv: 0,
   deleteConvs: 0, postMoment: 0, deleteMoment: 0, reactMoment: 0, commentMoment: 0, report: 0, roomStep: 0, setFanMedalName: 0,
   applyRoom: 0, saveAdmin: 0, setAdminStatus: 0, walletOp: 0, takedownMoment: 0, dismissReport: 0, reviewRoomApp: 0,
-  createOfficialRoom: 0, setRoomStatus: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
+  createOfficialRoom: 0, setRoomStatus: 0, resolveReport: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
   saveGift: 0, setGiftListed: 0, saveMallItem: 0, setMallListed: 0, setCodeActive: 0, createCode: 0, setUserStatus: 0,
   resetUserPw: 0, deleteUserPw: 0, reviewGuildApp: 0, guildRemoveMember: 0, privacyLog: 0, openBox: 0, dwwBet: 0, yyjBuy: 0,
   workStart: 0, workSubmit: 0, workSettle: 0, workSave: 0, workResume: 0, idleStart: 0, idleStop: 0, idleClaim: 0, adminWorkCfg: 0,
