@@ -45,7 +45,8 @@
   }
 
   let lastTok = null;
-  async function token() { const { data } = await sb.auth.getSession(); lastTok = data && data.session ? data.session.access_token : null; return lastTok; }
+  const within = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(err('CLOUD', msg)), ms))]); // 等太久就放弃（手机网络卡住 / 多个分页互相等登录锁）
+  async function token() { let data; try { ({ data } = await within(sb.auth.getSession(), 8000, 'TOKEN_TIMEOUT')); } catch (e) { return lastTok; } lastTok = data && data.session ? data.session.access_token : null; return lastTok; }
   async function api(op, body, qs) {
     const tk = await token(); const h = { 'Content-Type': 'application/json' }; if (tk) h.Authorization = 'Bearer ' + tk;
     const t0 = Date.now();
@@ -178,7 +179,7 @@
   /* ---------- 账号 ---------- */
   async function connect() { // 登录后：从服务器拿数据，返回我在数据里的 id
     live = true; canon = null; cseq = 0; pend.length = 0; C.setDwwRemote(true); C.setLazy(true); // 游戏开奖结果只用服务器的
-    try { const j = await api('state', null, '&v=0'); loadState(j); startRealtime(); for (let i = 0; i < 3; i++) await api('ping').catch(() => {}); return j.me; }
+    try { const j = await within(api('state', null, '&v=0'), 40000, '读取资料超时，请再按一次登录'); loadState(j); startRealtime(); for (let i = 0; i < 3; i++) await api('ping').catch(() => {}); return j.me; }
     catch (e) { live = false; throw e; }
   }
   async function signIn(q0, pw) {
@@ -187,7 +188,7 @@
       const r = await sb.from('profiles').select('username').eq('display_id', username).maybeSingle();
       if (r.data) username = r.data.username;
     }
-    const r = await sb.auth.signInWithPassword({ email: mail(username), password: pw });
+    const r = await within(sb.auth.signInWithPassword({ email: mail(username), password: pw }), 20000, '登录超时，请检查网络后再按一次（分页开太多也可能卡住，可以关掉一些）');
     if (r.error) throw wrap(r.error);
     return connect();
   }

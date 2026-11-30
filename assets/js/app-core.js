@@ -287,7 +287,7 @@
     const CL = window.CaratCloud;
     if ((!CL || !CL.on) && CL && CL.required) return toast(L('连接服务器失败，请刷新页面再试', 'Cannot reach the server. Refresh and try again'), 'err');
     if (!CL || !CL.on) return guard(() => done(C.login(q, pw)));
-    const btn = document.querySelector('[data-a="doLogin"]'); if (btn) btn.disabled = true;
+    const btn = document.querySelector('[data-a="doLogin"]'); if (btn) { if (btn.disabled) return; btn.disabled = true; setTimeout(() => { btn.disabled = false; }, 65000); } // 保险：最久 65 秒一定恢复可以按
     CL.signIn(q, pw).then(id => done(id))
       .catch(e => toast(I.errMsg(e), 'err'))
       .finally(() => { if (btn) btn.disabled = false; });
