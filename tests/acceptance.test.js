@@ -613,5 +613,12 @@ console.log('金钱诱惑 · 工作系统');
   C.tx(() => { C.S.meta.timeOffset = 0; });
 }
 
+{ // 通知：点一条就读那一条
+  const t = C.register({ username: 'nt_t', password: '123456', nickname: 'T' }), f1 = C.register({ username: 'nt_a', password: '123456', nickname: 'A' }), f2 = C.register({ username: 'nt_b', password: '123456', nickname: 'B' });
+  C.toggleFollow(f1, t); C.toggleFollow(f2, t); const ns = C.S.notifications[t] || []; const one = ns[0];
+  if (one) C.readNotifs(t, one.id);
+  ok('通知：点一条只读那一条，其他还是未读', ns.length >= 2 && ns.find(x => x.id === one.id).read === true && ns.filter(x => x.id !== one.id).every(x => !x.read), ns.length);
+}
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

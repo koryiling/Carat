@@ -1993,7 +1993,7 @@
   function roomEnterMsg(userId, rid, vehicle, entrance) { return tx(() => { const m = S.roomMsgs[rid]; if (!m) return false; for (let i = m.length - 1; i >= 0 && i >= m.length - 60; i--) { const x = m[i]; if (x.kind === 'enter' && x.uid === userId && now() - x.at < 10 * 60000) return false; } m.push({ id: uid('RM'), kind: 'enter', uid: userId, at: now(), vehicle: vehicle || null, entrance: entrance || null }); if (m.length > 300) m.splice(0, m.length - 300); return true; }); }
   function addPwRequest(q, note) { return tx(() => { const u = findUser(q); S.pwRequests.push({ id: uid('PW'), username: u ? u.username : String(q || '').slice(0, 30), note: String(note || '').slice(0, 200), status: 'pending', at: now() }); return true; }); }
   function ackPopup(userId) { return tx(() => { (S.popups[userId] || []).shift(); return true; }); }
-  function readNotifs(userId, which) { return tx(() => { (S.notifications[userId] || []).forEach(n => { if (which === 'all' || (which === 'sys' && (n.type === 'system' || n.type === 'takedown')) || n.momentId === which) n.read = true; }); return true; }); }
+  function readNotifs(userId, which) { return tx(() => { (S.notifications[userId] || []).forEach(n => { if (which === 'all' || (which === 'sys' && (n.type === 'system' || n.type === 'takedown')) || n.momentId === which || n.id === which) n.read = true; }); return true; }); }
   function openDm(a, b) { return tx(() => { const c = getOrCreateDm(a, b); convMeta(a, c.id).archived = false; return c.id; }); }
   function digest() {
     let h = 7; const add = str => { for (let i = 0; i < str.length; i++) h = (Math.imul(h, 31) + str.charCodeAt(i)) | 0; };
