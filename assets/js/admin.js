@@ -135,8 +135,9 @@
   let pendingRender = false;
   const busyUI = () => { const a = document.activeElement; return !!(a && a.closest && a.closest('#a-main') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName) && !['checkbox', 'radio', 'button', 'submit', 'file'].includes(a.type)); };
   document.addEventListener('focusout', () => setTimeout(() => { if (pendingRender && me && !busyUI()) { pendingRender = false; render(); } }, 400));
+  let lastHtml = '';
   function render() {
-    if (!me) return loginView();
+    if (!me) { lastHtml = ''; return loginView(); }
     if (!sessionOk()) { me = null; sessionStorage.removeItem(AK); return loginView(L('你的管理员权限已被暂停或撤销，已自动退出。普通玩家账号不受影响。', 'Your admin access was suspended or revoked; you have been signed out. Your player account is unaffected.')); }
     if (!canMod(ui.mod)) ui.mod = 'dash';
     const cnt = counts(); const m = MODS.find(x => x[0] === ui.mod); const a = acct();
@@ -145,7 +146,7 @@
     const sy = window.scrollY;
     const inner = [...document.querySelectorAll(INNER_SCROLL)].map(el => [el.scrollTop, el.scrollLeft]); // 内部可滑动区域的位置（重画后恢复，不会弹回去）
     const off = S().meta.timeOffset;
-    document.getElementById('admin').innerHTML = `<div class="a-shell">
+    const html = `<div class="a-shell ${ui.side ? 'side-open' : ''}">
       <aside class="a-side"><div class="a-logo">${A.logoDiamond(30)}<div><b>Carat</b><span>${L('管理后台', 'Admin Console')}</span></div></div>
         <nav>${MODS.filter(x => x[4]()).map(([k, ic, zh, en]) => `<button class="a-nav ${ui.mod === k ? 'on' : ''}" data-a="mod" data-k="${k}">${icon(ic)}<span>${k === 'logs' && !sup() ? L('我的操作记录', 'My activity') : L(zh, en)}</span>${cnt[k] ? `<i class="badge-n">${cnt[k]}</i>` : ''}</button>`).join('')}</nav>
         <div class="a-side-art">${A.mascot(84)}<div class="tiny">${L('一起守护克拉岛 ♡', 'Guarding the isle ♡')}</div></div></aside>
@@ -159,6 +160,8 @@
         <div class="crumb">${L('管理后台', 'Admin')} <span>›</span> <b>${L(m[2], m[3])}</b></div>
         <main class="a-main" id="a-main">${VIEWS[ui.mod]()}</main>
       </div></div><div id="drawer-root"></div>`;
+    if (html === lastHtml && document.querySelector('#admin .a-shell')) { if (ui.drawer && canMod('users')) openDrawer(ui.drawer, true); return; } // 内容没变就不重画（手机上不会一直闪）
+    lastHtml = html; document.getElementById('admin').innerHTML = html;
     Object.keys(keep).forEach(k => { const el = document.getElementById(k); if (el) el.value = keep[k]; });
     if (ae) { const el = document.getElementById(ae); if (el) { el.focus(); if (el.setSelectionRange && /^(text|search|)$/.test(el.type || '')) try { el.setSelectionRange(el.value.length, el.value.length); } catch (e) { /* ignore */ } } }
     window.scrollTo(0, sy);
@@ -166,8 +169,8 @@
     if (ui.drawer && canMod('users')) openDrawer(ui.drawer, true);
   }
   function go(k) { if (!canMod(k)) { toast(L('没有权限访问该模块', 'No permission for this module'), 'err'); k = 'dash'; } ui.mod = k; ui.drawer = null; if (k === 'privacy') plog(sub('privacy', [['views'], ['visits'], ['chat']]) === 'chat' ? 'chat_open' : sub('privacy', [['views'], ['visits'], ['chat']]), 'all'); if (location.hash.replace('#', '') !== k) history.replaceState(null, '', '#' + k); }
-  act.mod = el => { go(el.dataset.k); const sh = document.querySelector('.a-shell'); sh && sh.classList.remove('side-open'); render(); window.scrollTo(0, 0); };
-  act.toggleSide = () => document.querySelector('.a-shell').classList.toggle('side-open');
+  act.mod = el => { go(el.dataset.k); ui.side = false; const sh = document.querySelector('.a-shell'); sh && sh.classList.remove('side-open'); render(); window.scrollTo(0, 0); };
+  act.toggleSide = () => { ui.side = !ui.side; const sh = document.querySelector('.a-shell'); if (sh) sh.classList.toggle('side-open', ui.side); lastHtml = ''; };
   act.gsearch = el => { ui.q.users = el.value; go('users'); ui.sub.users = 'list'; ui.page.users = 1; render(); };
 
   /* =====================================================================
