@@ -1009,14 +1009,15 @@
     fresh.forEach(b => { if (C.now() - b.at > 20000) return; const scope = b.scope || (b.roomId ? 'room' : 'global'); if (scope === 'global' || (scope === 'room' && b.roomId === here)) bcQ.push(b); });
     if (!bcBusy) nextBc();
   }
+  const inGameNow = () => document.body.classList.contains('wg-open') || !!document.getElementById('gameM'); // 正在玩游戏：飘屏走最上面一条、不能点，不挡游戏
   function nextBc() {
     const b0 = bcQ.shift(); if (!b0) { bcBusy = false; return; } bcBusy = true;
     if (b0.kind === 'game') { const fu = user(b0.from); const GN = { dww: ['童话奇遇记', 'Fairy Tale Adventure'], yyj: ['星月奇遇', 'Star & Moon Journey'], carrot: ['克兔挖萝卜', 'Carrot Adventure'] }[b0.game] || ['游戏', 'Game'];
-      const el = document.createElement('div'); el.className = 'bc-banner global game'; el.innerHTML = `<span class="bc-txt">🎉 <b class="bc-nm">${esc(fu ? fu.nickname : '')}</b> ${L('在', 'won')}${L(GN[0], '')} ${L('获得', '')} 「${esc(T(b0.label))}」 <span class="bc-v">${icon('diamond')}${num(b0.total)}</span>${L('', ' in ' + GN[1])}</span>`;
+      const el = document.createElement('div'); el.className = 'bc-banner global game' + (inGameNow() ? ' in-game' : ''); el.innerHTML = `<span class="bc-txt">🎉 <b class="bc-nm">${esc(fu ? fu.nickname : '')}</b> ${L('在', 'won')}${L(GN[0], '')} ${L('获得', '')} 「${esc(T(b0.label))}」 <span class="bc-v">${icon('diamond')}${num(b0.total)}</span>${L('', ' in ' + GN[1])}</span>`;
       fxLayer().appendChild(el); setTimeout(() => { el.remove(); nextBc(); }, 8000); return; }
     const g = gift(b0.giftId); const room = b0.roomId && roomOf(b0.roomId); const tos = b0.tos || [b0.to];
     const to = tos.length > 1 ? L(`${tos.length} 人`, `${tos.length} people`) : `<b class="bc-nm">${esc(user(tos[0]).nickname)}</b>`;
-    const el = document.createElement('div'); el.className = 'bc-banner ' + (b0.scope === 'room' ? 'room' : 'global');
+    const el = document.createElement('div'); el.className = 'bc-banner ' + (b0.scope === 'room' ? 'room' : 'global') + (inGameNow() ? ' in-game' : '');
     el.innerHTML = `${A.giftArt(g.art, 40)}<span class="bc-txt"><b class="bc-nm">${esc(user(b0.from).nickname)}</b> ${L('送给', 'sent')} ${to} <span class="bc-g">${esc(T(g.name))}${b0.qty > 1 ? ' ×' + num(b0.qty) : ''}</span>${b0.total ? ` <span class="bc-v">${icon('diamond')}${num(b0.total)}</span>` : ''}${room && b0.scope !== 'room' ? `<span class="bc-room"> · ${esc(T(room.name))}</span>` : ''}</span>${room && b0.scope !== 'room' && App.parse().arg !== room.id ? `<button data-a="enterRoom" data-id="${room.id}">${L('去围观', 'Watch')} ›</button>` : ''}`;
     fxLayer().appendChild(el);
     setTimeout(() => { el.remove(); nextBc(); }, 8000);

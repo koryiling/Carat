@@ -1527,3 +1527,6 @@ button:active, [data-a]:active { filter: brightness(.96); }
 /* 名片：冰晶款头像对准底图金色圆环（实测圆心 27.7% / 46.6%）；资料底板加长一点，盖住底图的示范标签 */
 .ncard.t-crystal_frost .nc-ava { left: 18.7%; top: 26%; width: 18%; }
 .ncard::before { height: 49.5%; }
+/* 正在玩游戏（金钱诱惑 / 游戏中心）：飘屏走最上面一条、缩小半透明、完全不能点，不会挡到材料或按钮 */
+.bc-banner.in-game { top: 4px !important; scale: .78; transform-origin: left center; opacity: .85; pointer-events: none !important; }
+.bc-banner.in-game button { display: none !important; }
