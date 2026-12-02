@@ -1495,9 +1495,9 @@
         synth: { targets: YYJ_SYNTH.map(x => x[0]), k: 0.9, reuseProducts: false }, // 【测试公式】成功率 = min(1, k × 材料总价值 ÷ 目标价值)；合成产物能否再合成待确认
         jackpot: { enabled: false, threshold: 0, total: 0 } }, // 全服大奖：释放门槛 / 数量待确认
       carrot: { open: false, prices: { 1: 100, 10: 1000, 100: 10000 },
-        rewards: { c_normal: 20, c_jade: 50, c_emerald: 80, c_sakura: 120, c_star: 200, c_amethyst: 400, c_gold: 1000, c_diamond: 3000, c_rainbow: 8000 },
-        weights: { c_normal: 4405, c_jade: 2600, c_emerald: 1400, c_sakura: 800, c_star: 450, c_amethyst: 230, c_gold: 80, c_diamond: 30, c_rainbow: 5 }, // 普通田约 87.5%（含宝箱）
-        goldenWeights: { c_normal: 3941, c_jade: 2600, c_emerald: 1600, c_sakura: 900, c_star: 550, c_amethyst: 280, c_gold: 90, c_diamond: 30, c_rainbow: 9 }, // 黄金田约 97.5%（含宝箱）
+        rewards: { c_normal: 50, c_jade: 80, c_emerald: 120, c_sakura: 200, c_star: 400, c_amethyst: 1000, c_gold: 3000, c_diamond: 5000, c_rainbow: 10000 },
+        weights: { c_normal: 6523, c_jade: 2100, c_emerald: 900, c_sakura: 300, c_star: 120, c_amethyst: 40, c_gold: 12, c_diamond: 4, c_rainbow: 1 }, // 普通田约 81.6%（不含宝箱）
+        goldenWeights: { c_normal: 6706, c_jade: 2000, c_emerald: 800, c_sakura: 300, c_star: 110, c_amethyst: 45, c_gold: 25, c_diamond: 10, c_rainbow: 4 }, // 黄金田约 90.5%（不含宝箱）；大奖机率是普通田的 2.3 倍
         harvestPerDig: 1, decayPct: 10, chest: [[200, 60], [500, 25], [1000, 10], [3000, 4], [10000, 1]],
         golden: { slots: ['00:00', '06:00', '12:00', '18:00'], minutes: 10 }, superHarvest: { enabled: false, chance: 0.002, mode: 'allNine' } }, // 超级大丰收：规则未确认，暂不启用
       treasure: { open: false, gemPrice: 100, luckyShare: 0.05,
@@ -1647,7 +1647,8 @@
       const allowed = yyjMaterials(u).map(m => m.key); const ks = Object.keys(mats || {}).filter(k => mats[k] > 0); if (!ks.length) fail('NO_MATERIAL');
       ks.forEach(k => { if (!allowed.includes(k) || !isInt(+mats[k])) fail('BAD_MATERIAL'); }); const { value, p } = yyjProb(targetId, mats);
       ks.forEach(k => bagTake(u, k, +mats[k])); const ok = rng() < p; const t = S.gifts.find(g => g.id === targetId);
-      if (ok) { bagAdd(u, targetId, 'yyj_synth', 1); gameBroadcast(u, 'yyj', t.name, t.price); yyjLucky(u, targetId, 'fusion'); }
+      if (ok) { bagAdd(u, targetId, 'yyj_synth', 1); const lk = (c.luckyBcPct == null ? 10 : c.luckyBcPct) / 100; // 2026-12-02：机率低于 10% 却合成成功 → 全服欧气飘屏（代替一般飘屏，不重复）
+        if (p < lk && !gTest) { S.broadcasts.push({ id: uid('BC'), scope: 'global', kind: 'game', game: 'yyj', lucky: true, prob: p, from: u, label: t.name, total: t.price, at: now() }); if (S.broadcasts.length > 50) S.broadcasts.shift(); } else gameBroadcast(u, 'yyj', t.name, t.price); yyjLucky(u, targetId, 'fusion'); }
       return gameRecord({ uid: u, game: 'yyj', kind: 'synth', target: targetId, used: Object.assign({}, mats), matValue: value, prob: p, success: ok, rewardType: ok ? 'gift' : 'none', reward: ok ? t.price : 0, gifts: ok ? { [targetId]: 1 } : {}, cost: 0 }); }));
   }
   // 送礼面板送出游戏奖品：可以多人、可以在房间里（与背包礼物相同：收礼方 70% 币币 + 魅力；房间加热度、公屏显示）
@@ -1831,6 +1832,8 @@
   }
   function migrateCarrotV2() { const G = ensureGames(); if (G.carrotV2) return false; G.carrotV2 = true; G.cfg.carrot.superHarvest.enabled = false; return true; } // 超级大丰收暂不启用
   function migrateSlotV2() { const G = ensureGames(); if (G.slotV2) return false; G.slotV2 = true; G.cfg.slot.mult = { three: 1.5, two: 1, none: 0 }; return true; }
+  // 2026-12-02 用户：萝卜价值去掉 20、最大改成 5000 / 10000（图标不变）；黄金田大奖机率明显提高（普通田 2.3 倍，七彩 4 倍），回报率维持原本水准
+  function migrateCarrotV5() { const G = ensureGames(); if (G.carrotV5) return false; G.carrotV5 = true; const c = G.cfg.carrot; c.rewards = { c_normal: 50, c_jade: 80, c_emerald: 120, c_sakura: 200, c_star: 400, c_amethyst: 1000, c_gold: 3000, c_diamond: 5000, c_rainbow: 10000 }; c.weights = { c_normal: 6523, c_jade: 2100, c_emerald: 900, c_sakura: 300, c_star: 120, c_amethyst: 40, c_gold: 12, c_diamond: 4, c_rainbow: 1 }; c.goldenWeights = { c_normal: 6706, c_jade: 2000, c_emerald: 800, c_sakura: 300, c_star: 110, c_amethyst: 45, c_gold: 25, c_diamond: 10, c_rainbow: 4 }; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; }
   function migrateCarrotV4() { const G = ensureGames(); if (G.carrotV4) return false; G.carrotV4 = true; const c = G.cfg.carrot; c.weights = { c_normal: 4405, c_jade: 2600, c_emerald: 1400, c_sakura: 800, c_star: 450, c_amethyst: 230, c_gold: 80, c_diamond: 30, c_rainbow: 5 }; c.goldenWeights = { c_normal: 3941, c_jade: 2600, c_emerald: 1600, c_sakura: 900, c_star: 550, c_amethyst: 280, c_gold: 90, c_diamond: 30, c_rainbow: 9 }; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; } // 回报率稍微调高：普通 ~87.5% / 黄金 ~97.5%
   function migrateDwwChips2() { const G = ensureGames(); if (G.dwwChips2) return false; G.dwwChips2 = true; G.cfg.dww.chips = [100, 1000, 5000, 10000]; return true; } // 筹码改成 100 / 1,000 / 5,000 / 10,000
   function migrateCarrotV3() { const G = ensureGames(); if (G.carrotV3) return false; G.carrotV3 = true; const c = G.cfg.carrot; c.weights = { c_normal: 4700, c_jade: 2600, c_emerald: 1300, c_sakura: 700, c_star: 400, c_amethyst: 200, c_gold: 70, c_diamond: 25, c_rainbow: 5 }; c.goldenWeights = { c_normal: 4037, c_jade: 2600, c_emerald: 1600, c_sakura: 900, c_star: 500, c_amethyst: 250, c_gold: 80, c_diamond: 25, c_rainbow: 8 }; c.chest = [[200, 60], [500, 25], [1000, 10], [3000, 4], [10000, 1]]; G.cfg.ver = (G.cfg.ver || 1) + 1; return true; } // 回报率调低：原本普通 124% / 黄金 223%（平台亏钱）→ 约 81% / 92%
@@ -1844,7 +1847,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDwwSpecial2() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm() | migrateWork456() | migrateWork78() | migrateWorkPay2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateCarrotV5() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDwwSpecial2() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm() | migrateWork456() | migrateWork78() | migrateWorkPay2(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）

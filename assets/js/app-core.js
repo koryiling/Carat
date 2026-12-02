@@ -1013,7 +1013,7 @@
   function nextBc() {
     const b0 = bcQ.shift(); if (!b0) { bcBusy = false; return; } bcBusy = true;
     if (b0.kind === 'game') { const fu = user(b0.from); const GN = { dww: ['童话奇遇记', 'Fairy Tale Adventure'], yyj: ['星月奇遇', 'Star & Moon Journey'], carrot: ['克兔挖萝卜', 'Carrot Adventure'] }[b0.game] || ['游戏', 'Game'];
-      const el = document.createElement('div'); el.className = 'bc-banner global game' + (inGameNow() ? ' in-game' : ''); el.innerHTML = `<span class="bc-txt">🎉 <b class="bc-nm">${esc(fu ? fu.nickname : '')}</b> ${L('在', 'won')}${L(GN[0], '')} ${L('获得', '')} 「${esc(T(b0.label))}」 <span class="bc-v">${icon('diamond')}${num(b0.total)}</span>${L('', ' in ' + GN[1])}</span>`;
+      const el = document.createElement('div'); el.className = 'bc-banner global game' + (b0.lucky ? ' lucky' : '') + (inGameNow() ? ' in-game' : ''); el.innerHTML = b0.lucky ? `<span class="bc-txt">🍀 ${L('欧气爆棚！', 'So lucky! ')}<b class="bc-nm">${esc(fu ? fu.nickname : '')}</b> ${L('以仅 ', 'fused with only ')}<b class="bc-p">${(b0.prob * 100).toFixed(b0.prob < 0.01 ? 2 : 1)}%</b>${L(' 的成功率合成了', ' chance:')} 「${esc(T(b0.label))}」 <span class="bc-v">${icon('diamond')}${num(b0.total)}</span></span>` : `<span class="bc-txt">🎉 <b class="bc-nm">${esc(fu ? fu.nickname : '')}</b> ${L('在', 'won')}${L(GN[0], '')} ${L('获得', '')} 「${esc(T(b0.label))}」 <span class="bc-v">${icon('diamond')}${num(b0.total)}</span>${L('', ' in ' + GN[1])}</span>`;
       fxLayer().appendChild(el); setTimeout(() => { el.remove(); nextBc(); }, 8000); return; }
     const g = gift(b0.giftId); const room = b0.roomId && roomOf(b0.roomId); const tos = b0.tos || [b0.to];
     const to = tos.length > 1 ? L(`${tos.length} 人`, `${tos.length} people`) : `<b class="bc-nm">${esc(user(tos[0]).nickname)}</b>`;
