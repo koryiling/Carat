@@ -390,3 +390,4 @@ body { background: var(--cream) radial-gradient(circle at 10% -10%, #EEF4E2 0, t
   .mall-grid { grid-template-columns: repeat(4, 1fr); }
   .chat-layout { grid-template-columns: 360px minmax(0, 1fr); }
 }
+.li.notice .nt-go { margin-left: 6px; font-size: 20px; color: #B8A47A; flex: none; }

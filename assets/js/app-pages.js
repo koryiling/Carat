@@ -287,12 +287,23 @@
       const list = f === 'all' ? all : all.filter(n => map[f].includes(n.type));
       return `<div class="page">${back(L('通知', 'Notices'), `<button class="btn xs ghost" data-a="readAll">${L('全部已读', 'Mark all read')}</button>`)}
         <div class="chips mb12">${[['all', '全部', 'All'], ['mention', '@我', '@Me'], ['pinned', '置顶动态', 'Pinned posts'], ['takedown', '下架通知', 'Takedowns'], ['other', '其他', 'Other']].map(([k, zh, en]) => `<button class="chip ${f === k ? 'on' : ''}" data-a="noticeF" data-k="${k}">${L(zh, en)}</button>`).join('')}</div>
-        <div class="list card">${list.map(n => `<div class="li notice ${n.read ? '' : 'unread'}" ${n.momentId ? `data-a="openMoment" data-id="${n.momentId}" data-nid="${n.id}"` : `data-a="readNotice" data-id="${n.id}"`}>${n.from ? ava(n.from, 38, { link: false }) : `<span class="sp-ic green">${icon(n.type === 'takedown' ? 'flag' : 'bell')}</span>`}<div class="grow"><div class="small">${App.notifText(n)}</div><div class="tiny muted">${ago(n.at)}</div></div>${n.read ? '' : '<i class="udot"></i>'}</div>`).join('') || `<div class="empty">${L('暂无通知', 'No notices')}</div>`}</div></div>`;
+        <div class="list card">${list.map(n => `<div class="li notice ${n.read ? '' : 'unread'}" ${n.momentId ? `data-a="openMoment" data-id="${n.momentId}" data-nid="${n.id}"` : `data-a="readNotice" data-id="${n.id}"`}>${n.from ? ava(n.from, 38, { link: false }) : `<span class="sp-ic green">${icon(n.type === 'takedown' ? 'flag' : 'bell')}</span>`}<div class="grow"><div class="small">${App.notifText(n)}</div><div class="tiny muted">${ago(n.at)}</div></div>${n.read ? '' : '<i class="udot"></i>'}${!n.momentId && noticeLink(n) ? '<span class="nt-go">›</span>' : ''}</div>`).join('') || `<div class="empty">${L('暂无通知', 'No notices')}</div>`}</div></div>`;
     }
   };
   act.noticeF = el => { ui.noticeF = el.dataset.k; App.render(); };
   act.readAll = () => C.readNotifs(App.me, 'all');
-  act.readNotice = el => { const n = (S().notifications[App.me] || []).find(x => x.id === el.dataset.id); if (n && !n.read) C.readNotifs(App.me, n.id); }; // 点一条就读那一条（已读的不再送出）
+  /* 通知点进去：有相关页面就跳过去（同时标为已读）；没有的就只标为已读 */
+  function noticeLink(n) { const zh = (n.text && n.text.zh) || ''; const S0 = S();
+    if (n.type === 'follow' && n.from) return 'user/' + n.from;
+    if (n.kind === 'xfer') return 'xferlog';
+    if (n.kind === 'dc') return /资格/.test(zh) ? 'dc' : 'wallet';
+    if (n.kind === 'work') return 'money';
+    if (/充值|币币|新用户福利|克拉金/.test(zh) && !/举报/.test(zh)) return 'wallet';
+    if (/主播/.test(zh)) return 'host';
+    if (/公会/.test(zh)) return 'guild';
+    const rm = (S0.rooms || []).find(x => x.status === 'open' && x.name && x.name.zh && zh.includes('「' + x.name.zh + '」')); if (rm && /房间|开厅/.test(zh) && !/关闭/.test(zh)) return 'room/' + rm.id;
+    return null; }
+  act.readNotice = el => { const n = (S().notifications[App.me] || []).find(x => x.id === el.dataset.id); if (!n) return; if (!n.read) C.readNotifs(App.me, n.id); const to = noticeLink(n); if (to) App.go(to); }; // 点一条：已读 + 有相关页面就过去
   act.openMoment = el => { C.readNotifs(App.me, el.dataset.id); const m = S().moments.find(x => x.id === el.dataset.id); if (!m || m.status === 'deleted') return toast(L('动态已删除', 'Moment deleted')); act.momentDetail(el); };
   act.viewImg = el => { const img = el.querySelector('img'); if (img) modal({ cls: 'xwide', body: `<img src="${img.src}" style="width:100%;border-radius:16px">` }); };
 
