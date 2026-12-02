@@ -28,7 +28,7 @@
             <div class="mt-stat"><span>${L('今日挂机工资', 'Idle pay today')}</span><b>${RM(cap.used + cap.pending)} <small>/ ${RM(cap.cap)}</small></b><i class="mt-bar"><em style="width:${capPct}%"></em></i></div></div>
           <img class="mt-hero-bun" src="assets/stickers/ketu_happy.webp" alt=""><span class="mt-coin c1"></span><span class="mt-coin c2"></span><span class="mt-coin c3"></span></section>
         <div class="mt-tabs"><button class="${t === 'work' ? 'on' : ''}" data-a="mtTab" data-k="work">${icon('task')} ${L('工作大厅', 'Work Hall')}</button><button class="${t === 'bank' ? 'on' : ''}" data-a="mtTab" data-k="bank">${icon('wallet')} ${L('克拉银行', 'Carat Bank')}</button><span class="grow"></span><button class="mt-rec mt-help" data-a="workHelp" title="${L('玩法说明', 'How it works')}">?<span> ${L('玩法', 'How it works')}</span></button>${t === 'work' ? `<button class="mt-rec" data-a="go" data-to="workrec">${icon('log')} ${L('工作记录', 'Work records')} ›</button>` : ''}</div>
-        ${t === 'bank' ? bankSoon() : workHall(v)}
+        ${t === 'bank' ? (App.bankHome ? App.bankHome() : bankSoon()) : workHall(v)}
       </div>`;
     }
   };

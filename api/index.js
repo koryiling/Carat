@@ -31,7 +31,7 @@ const ACT = {
   reviewGuildExit: 0, setGuildRole: 0, claimTask: 0, toggleFollow: 0, toggleBlock: 0, togglePinUser: 0, sendDm: 0, setConv: 0,
   deleteConvs: 0, postMoment: 0, deleteMoment: 0, reactMoment: 0, commentMoment: 0, report: 0, roomStep: 0, setFanMedalName: 0,
   applyRoom: 0, saveAdmin: 0, setAdminStatus: 0, walletOp: 0, takedownMoment: 0, dismissReport: 0, reviewRoomApp: 0,
-  createOfficialRoom: 0, setRoomStatus: 0, resolveReport: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
+  createOfficialRoom: 0, setRoomStatus: 0, resolveReport: 0, bankDeposit: 0, bankWithdraw: 0, bankFixedOpen: 0, bankFixedEarly: 0, bankVaultOpen: 0, bankVaultRename: 0, bankVaultClose: 0, bankVaultIn: 0, bankVaultOut: 0, adminBankCfg: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
   saveGift: 0, setGiftListed: 0, saveMallItem: 0, setMallListed: 0, setCodeActive: 0, createCode: 0, setUserStatus: 0,
   resetUserPw: 0, deleteUserPw: 0, reviewGuildApp: 0, guildRemoveMember: 0, privacyLog: 0, openBox: 0, dwwBet: 0, yyjBuy: 0,
   workStart: 0, workSubmit: 0, workSettle: 0, workSave: 0, workResume: 0, idleStart: 0, idleStop: 0, idleClaim: 0, adminWorkCfg: 0,
@@ -111,13 +111,14 @@ async function compactState() {
   const isGame = e => (e.cat === 'game_bet' || e.cat === 'game_reward' || e.cat === 'work') && e.at < cut;
   for (const e of S.ledger) { if (isGame(e)) { rows.push({ id: 'L' + e.id, uid: e.userId, kind: 'ledger', at: Math.floor(+e.at || 0), data: JSON.stringify(e) }); if (rows.length >= 5000) break; } }
   const nL = rows.length;
+  if (S.bank) for (const e of S.bank.log || []) { if (e.at < cut) { rows.push({ id: 'B' + e.id, uid: e.uid, kind: 'bank', at: Math.floor(+e.at || 0), data: JSON.stringify(e) }); if (rows.length >= 9000) break; } }
   for (const r of S.workRecs || []) { if (r.at < cut) { rows.push({ id: 'W' + r.id, uid: r.uid, kind: 'work', at: Math.floor(+r.at || 0), data: JSON.stringify(r) }); if (rows.length >= 9000) break; } }
   if (G && G.records) for (const r of G.records) { if (r.at < cut) { rows.push({ id: 'R' + r.id, uid: r.uid, kind: 'grec', at: Math.floor(+r.at || 0), data: JSON.stringify(r) }); if (rows.length >= 8000) break; } }
   C.prune(); // 顺便清理：防重复请求记录、过长的房间消息、旧通知（跟网页本来的清理规则一样）
   if (!rows.length) return 0;
   for (let i = 0; i < rows.length; i += 1000) await db()`insert into carat_archive ${db()(rows.slice(i, i + 1000))} on conflict (id) do nothing`; // 先存好，再从资料里拿掉
   const gone = new Set(rows.map(r => r.id));
-  S.ledger = S.ledger.filter(e => !gone.has('L' + e.id)); if (G && G.records) G.records = G.records.filter(r => !gone.has('R' + r.id)); if (S.workRecs) S.workRecs = S.workRecs.filter(r => !gone.has('W' + r.id));
+  S.ledger = S.ledger.filter(e => !gone.has('L' + e.id)); if (S.bank) S.bank.log = S.bank.log.filter(e => !gone.has('B' + e.id)); if (G && G.records) G.records = G.records.filter(r => !gone.has('R' + r.id)); if (S.workRecs) S.workRecs = S.workRecs.filter(r => !gone.has('W' + r.id));
   C.setStateQuiet(S); console.log('[archive] moved', nL, 'ledger +', rows.length - nL, 'records, state bytes', cur.length);
   return rows.length;
 }
@@ -258,6 +259,7 @@ function viewFor(me) {
     o.ledger = (S.ledger || []).filter(e => e.userId === me || ((e.cat === 'gift_recv' || e.cat === 'gift_send') && e.at >= since));
     o.dcRecs = (S.dcRecs || []).filter(r => r.dc === me || r.target === me); // DC 记录：只看自己的
     o.workRecs = (S.workRecs || []).filter(r => r.uid === me); o.workFlags = []; o.workCfgLog = []; // 工作记录：只看自己的
+    if (S.bank) o.bank = { cfg: S.bank.cfg, lastDay: S.bank.lastDay, accts: S.bank.accts[me] ? { [me]: S.bank.accts[me] } : {}, log: (S.bank.log || []).filter(e => e.uid === me), runs: [], cfgLog: [], totals: { interest: 0, byDay: {}, demand: 0, fixed: 0, vault: 0 } }; // 银行：只看自己的
     o.xferRules = S.xferRules && S.xferRules[me] ? { [me]: S.xferRules[me] } : {}; // 转账限制：只看自己的
     if (S.games) { const recent = Date.now() - 2 * 86400000; o.games = Object.assign({}, S.games, { records: (S.games.records || []).filter(r => r.uid === me || r.at >= recent).slice(-3000), simLog: [] }); }
     o.notifications = { [me]: (S.notifications || {})[me] || [] };
@@ -278,6 +280,7 @@ async function setCloudPassword(cloudId, pw) {
 /* ---------- 游戏：开奖与派奖（有人来拿数据时顺便处理，和 Caratland 一样） ---------- */
 let lastStraggler = 0;
 async function tickGames() {
+  if (C.bankDue && C.bankDue()) await commit('bankSettle', [], Date.now()).catch(e => console.warn('[bank settle]', e.message)); // 克拉银行：每天第一个请求补结算（离线 / 重启都不会漏，一天只结一次）
   const G = C.S && C.S.games; if (!G || !G.cfg || !G.cfg.dww || !G.dww) return;
   const rd = C.dwwRound(); const now = Date.now();
   // 旧方式留下的注（升级前）照旧结算
@@ -378,7 +381,7 @@ module.exports = async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (op === 'arch') { // 更早的游戏账单 / 游戏记录（已搬出平台资料）
-      const kind = ['grec', 'work'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : 'ledger'; const before = +url.searchParams.get('before') || Date.now() + 1;
+      const kind = ['grec', 'work', 'bank'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : 'ledger'; const before = +url.searchParams.get('before') || Date.now() + 1;
       let who = me; const q = String(url.searchParams.get('uid') || ''); if (q && q !== me) { await readState(); const am = C.adminAcct(me); if (!(am && am.status === 'active')) return send(res, 403, { ok: false, code: 'NO_PERMISSION' }); who = q; }
       const game = String(url.searchParams.get('game') || '').replace(/[^a-z]/g, '');
       const rows = await db()`select data from carat_archive where uid = ${who} and kind = ${kind} and at < ${before} order by at desc limit 100`;

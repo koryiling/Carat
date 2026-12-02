@@ -629,5 +629,57 @@ console.log('金钱诱惑 · 工作系统');
   ok('通知：点一条只读那一条，其他还是未读', ns.length >= 2 && ns.find(x => x.id === one.id).read === true && ns.filter(x => x.id !== one.id).every(x => !x.read), ns.length);
 }
 
+{ // ===== 克拉银行 =====
+  const SUP = C.findUser('adminyue').id; const b1 = C.register({ username: 'bk_a', password: '123456', nickname: 'Saver' }); const W = () => C.S.users[b1].rmCents;
+  const dayMs = 86400000; const setT = ms => C.tx(() => { C.S.meta.timeOffset += ms - C.now(); });
+  const ymd0 = C.mytYmd(C.now()); const start = (() => { const [y, m, d] = ymd0.split('-').map(Number); return Date.UTC(y, m - 1, d) - 8 * 3600000; })(); // 今天马来西亚 00:00
+  const at = (day, h) => setT(start + day * dayMs + h * 3600000); at(1, 1);
+  C.adminAdjust(SUP, b1, 'rm', 500000, '银行测试', 'bkadj1'); const w0 = W();
+  ok('银行：低于 RM10 不能存', throws(() => C.bankDeposit(b1, 999, 'bk1'), 'BANK_MIN') === true);
+  ok('银行：钱包不够不能存', throws(() => C.bankDeposit(b1, w0 + 100, 'bk2'), 'INSUFFICIENT_RM') === true);
+  ok('银行：零 / 负数不能存取', throws(() => C.bankWithdraw(b1, 0, 'bk3'), 'BAD_AMOUNT') === true && throws(() => C.bankDeposit(b1, -1000, 'bk4'), 'BAD_AMOUNT') === true);
+  C.bankDeposit(b1, 50000, 'bk5'); C.bankDeposit(b1, 50000, 'bk5'); ok('银行：存入 RM500 → 钱包少 RM500、活期 RM500；同一个请求重复送出只算一次', W() === w0 - 50000 && C.bankView(b1).demand.bal === 50000);
+  C.bankWithdraw(b1, 10000, 'bk6'); ok('银行：取出 RM100 回钱包', W() === w0 - 40000 && C.bankView(b1).demand.bal === 40000);
+  ok('银行：活期余额不够不能取', throws(() => C.bankWithdraw(b1, 40001, 'bk7'), 'BANK_LOW') === true);
+  ok('银行：钱包账单有记录（分类 bank），不算 VIP 消费', C.S.ledger.filter(e => e.userId === b1 && e.cat === 'bank').length === 2 && C.vipSpend(b1) === 0);
+  at(2, 1); C.bankSettle(); ok('银行：当天才存入的钱，隔天才开始计息（第 1 天没有利息）', C.bankView(b1).demand.bal === 40000 && C.bankView(b1).interest === 0);
+  at(3, 1); C.bankSettle(); ok('银行：00:00 结算活期利息 RM400 × 0.2% = RM0.80', C.bankView(b1).demand.bal === 40080);
+  at(4, 1); C.bankSettle(); ok('银行：复利 + 不足 1 sen 的尾数留着：RM400.80 × 0.2% = RM0.8016 → 入账 RM0.80，尾数 0.16 sen 留着', C.bankView(b1).demand.bal === 40160 && C.bankView(b1).demand.frac === 160000);
+  C.bankSettle(); C.bankSettle(); ok('银行：同一天重复结算不会多给利息', C.bankView(b1).demand.bal === 40160);
+  at(10, 1); C.bankSettle(); { let bal = 40160, frac = 160000; for (let i = 0; i < 6; i++) { const t = bal * 2000 + frac; bal += Math.floor(t / 1e6); frac = t % 1e6; } ok('银行：离线 6 天，回来一次补齐 6 天复利，分毫不差', C.bankView(b1).demand.bal === bal && C.bankView(b1).demand.frac === frac, [C.bankView(b1).demand.bal, bal]); }
+  ok('银行：利息留在银行，不会进钱包', W() === w0 - 40000);
+  // 定期
+  C.bankFixedOpen(b1, 7, 100000, 'bkf7'); ok('定期：同一种期限只能有一笔', throws(() => C.bankFixedOpen(b1, 7, 10000, 'bkf7b'), 'FIXED_TERM_TAKEN') === true);
+  C.bankFixedOpen(b1, 15, 100000, 'bkf15'); C.bankFixedOpen(b1, 30, 100000, 'bkf30'); C.bankFixedOpen(b1, 90, 10000, 'bkf90');
+  ok('定期：四种期限各一笔，从钱包扣本金', C.bankView(b1).fixed.length === 4 && W() === w0 - 40000 - 310000);
+  ok('定期：没有「追加本金」这个动作，只能开新的（同期限被挡）', typeof C.bankFixedAdd === 'undefined');
+  C.adminBankCfg(SUP, { fixedMicro: { 30: 9000 }, demandMicro: 2000 }, 'bkc1'); ok('定期：后台改利率，已经存在的定期照旧用开户时的利率', C.bankView(b1).fixed.find(f => f.term === 30).micro === 5000 && C.S.bank.cfg.fixedMicro[30] === 9000 && C.S.bank.cfgLog[0].admin === SUP);
+  C.adminBankCfg(SUP, { fixedMicro: { 30: 5000 } }, 'bkc2');
+  const f7 = C.bankView(b1).fixed.find(f => f.term === 7); const demandBefore = C.bankView(b1).demand.bal;
+  for (let d = 11; d <= 19; d++) { at(d, 1); C.bankSettle(); }
+  { const fx = C.S.bank.accts[b1].fixed.find(f => f.id === f7.id); let bal = 100000, frac = 0; for (let i = 0; i < 7; i++) { const t = bal * 3000 + frac; bal += Math.floor(t / 1e6); frac = t % 1e6; }
+    ok('定期：7 天到期 → 整整 7 天 0.3% 复利，自动转入活期并关闭', fx.status === 'matured' && fx.days.length === 7 && fx.int === bal - 100000, [fx.status, fx.days.length, fx.int, bal - 100000]);
+    ok('定期：到期通知用实际金额', JSON.stringify(C.S.notifications[b1][0].text).includes('RM' + (bal / 100).toFixed(2)) && JSON.stringify(C.S.notifications[b1][0].text).includes('已到期'));
+    ok('定期：到期释放名额，可以再开 7 天', !!C.bankFixedOpen(b1, 7, 10000, 'bkf7c').ok); }
+  { const f15 = C.S.bank.accts[b1].fixed.find(f => f.term === 15 && f.status === 'active'); const n = f15.days.length; const wB = W();
+    let bal = 100000, frac = 0; for (let i = 0; i < n; i++) { const t = bal * 2000 + frac; bal += Math.floor(t / 1e6); frac = t % 1e6; }
+    const r = C.bankFixedEarly(b1, f15.id, 'bke1');
+    ok(`定期提前取出：按活期利率把已计息的 ${n} 天重算（不是直接退定期余额），退回钱包`, r.payout === bal && W() === wB + bal && r.adj === (bal - 100000) - f15.int && r.adj < 0, r);
+    ok('定期提前取出：留下「利息调整」和「提前取出」两笔流水，原本的利息记录不删', C.S.bank.log.some(e => e.type === 'fixed_adjust' && e.acct === f15.id) && C.S.bank.log.some(e => e.type === 'fixed_early' && e.acct === f15.id) && C.S.bank.log.filter(e => e.type === 'interest' && e.acct === f15.id).length === n); }
+  // 小金库
+  const vids = []; for (let i = 0; i < 5; i++) vids.push(C.bankVaultOpen(b1, '基金' + i, 'bkv' + i).id);
+  ok('小金库：最多 5 个', throws(() => C.bankVaultOpen(b1, '第六个', 'bkv6'), 'VAULT_FULL') === true);
+  C.bankVaultIn(b1, vids[0], 20000, 'bkvi'); C.bankVaultOut(b1, vids[0], 5000, 'bkvo'); ok('小金库：存入 / 取出（跟钱包往来）', C.bankView(b1).vaults[0].bal === 15000);
+  ok('小金库：有余额不能删', throws(() => C.bankVaultClose(b1, vids[0], 'bkvc0'), 'VAULT_NOT_EMPTY') === true);
+  C.bankVaultClose(b1, vids[4], 'bkvc4'); ok('小金库：空的可以删，删了可以再开一个，记录保留', C.bankView(b1).vaults.length === 4 && !!C.bankVaultOpen(b1, '旅行基金', 'bkv7').ok && C.S.bank.log.some(e => e.type === 'vault_close' && e.acct === vids[4]));
+  C.bankVaultRename(b1, vids[0], '生日基金', 'bkvr'); at(21, 1); C.bankSettle(); at(22, 1); C.bankSettle();
+  ok('小金库：跟活期同利率计息，存入隔天开始（两天：RM150 → RM150.30 → RM150.60）', C.bankView(b1).vaults.find(v => v.id === vids[0]).bal === 15060 && C.bankView(b1).vaults.find(v => v.id === vids[0]).name === '生日基金');
+  { const v = C.bankView(b1); ok('银行：总资产 = 活期 + 定期 + 小金库（利息不重复计算）', v.total === v.demand.bal + v.fixed.reduce((a, f) => a + f.bal, 0) + v.vaults.reduce((a, x) => a + x.bal, 0)); }
+  { const st = C.bankAdminStats(); ok('后台：全平台统计（总额 / 利息 / 用户数 / 有效定期）', st.total > 0 && st.interestAll > 0 && st.users >= 1 && st.fixedN >= 1 && st.runs.length > 0); }
+  ok('后台：只有 Super Admin 能改银行设定', throws(() => C.adminBankCfg(b1, { demandMicro: 9999 }, 'bkc9'), 'NO_PERMISSION') === true);
+  C.adminBankCfg(SUP, { on: false }, 'bkc3'); ok('后台：关闭银行后不能操作', throws(() => C.bankDeposit(b1, 10000, 'bkoff'), 'BANK_CLOSED') === true); C.adminBankCfg(SUP, { on: true }, 'bkc4');
+  C.tx(() => { C.S.meta.timeOffset = 0; });
+}
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

@@ -2458,11 +2458,90 @@
       alog(actor, 'work', 'config', '', 'ok', { keys: Object.keys(p) }); return { ok: true }; })); }
   function workView(u) { return { open: workOpenFor(u), cfg: workCfg(), jobs: WORK_JOBS.map(([k, zh, en]) => Object.assign({ k, zh, en }, jobInfo(u, k), { play: workCfg().jobs[k].play, enabled: jobOn(u, k), hidden: !workCfg().jobs[k].enabled, sess: ((S.work || {})[u] || { sess: {} }).sess[k] || null })), idle: idleView(u), cap: idleCapLeft(u), stats: ((S.work || {})[u] || { stats: null }).stats }; }
 
+
+  /* ===================== 克拉银行（只收克拉金 RM；金额全部整数 sen；利率用「百万分之几 / 天」整数保存） =====================
+     · 利息每天马来西亚时间 00:00 结算前一天：当日利息 = 计息余额 × 每日利率；不足 1 sen 的尾数留着（frac，单位 1/1,000,000 sen），累积满 1 sen 才入账
+     · 计息余额（basis）：'min' = 当天最低余额（当天新存入的钱隔天才开始计息；当天取出会降低计息余额）—— 待确认，后台可改成 'close'（结算当下余额）
+     · 定期：开户隔天开始计息，整整 N 天；第 N 天结算完自动转入活期；提前取出按「活期利率」重算全部已计息天数，退回钱包
+     · 由服务器每天第一次请求时补结算（离线 / 重启不会漏）；每一天只会结算一次（lastDay） */
+  const BANK_TERMS = [7, 15, 30, 90]; const MICRO = 1000000;
+  function bankCfgDefault() { return { on: true, demandMicro: 2000, fixedMicro: { 7: 3000, 15: 4000, 30: 5000, 90: 6000 }, minDeposit: 1000, maxDeposit: 0, basis: 'min' }; }
+  const ymdAdd = (ymd, n) => { const [y, m, d] = ymd.split('-').map(Number); const t = new Date(Date.UTC(y, m - 1, d + n)); return t.getUTCFullYear() + '-' + pad2(t.getUTCMonth() + 1) + '-' + pad2(t.getUTCDate()); };
+  const ymdStart = ymd => { const [y, m, d] = ymd.split('-').map(Number); return Date.UTC(y, m - 1, d) - 8 * 3600000; }; // 马来西亚时间当天 00:00
+  function bankS() { if (!S.bank) S.bank = { cfg: bankCfgDefault(), accts: {}, log: [], runs: [], cfgLog: [], lastDay: mytYmd(now()), totals: { interest: 0, byDay: {}, demand: 0, fixed: 0, vault: 0 } }; return S.bank; }
+  function bankAcct(u) { const B = bankS(); return B.accts[u] || (B.accts[u] = { demand: { bal: 0, min: 0, frac: 0, int: 0 }, fixed: [], vaults: [], int: 0 }); }
+  const growMicro = (bal, frac, micro) => { const tot = bal * micro + frac; return [Math.floor(tot / MICRO), tot % MICRO]; }; // [入账 sen, 新尾数]
+  function bankLog(e) { const B = bankS(); const x = Object.assign({ id: uid('BK'), at: now(), status: 'done' }, e); B.log.push(x); return x; }
+  function settleDay(D) { // 结算 D 这一天（D 已经过完）
+    const B = bankS(), c = B.cfg; let total = 0, accts = 0, users = 0; const by = { demand: 0, fixed: 0, vault: 0 };
+    Object.keys(B.accts).forEach(u => { const A = B.accts[u]; let got = 0;
+      const pay = (o, micro, kind, acctId, name) => { const base = kind === 'fixed' ? o.bal : (c.basis === 'close' ? o.bal : Math.min(o.min, o.bal)); if (base <= 0) return 0; const [add, frac] = growMicro(base, o.frac, micro); o.frac = frac; if (!add) return 0;
+        const before = o.bal; o.bal += add; o.int += add; A.int += add; accts++; by[kind] += add; bankLog({ uid: u, type: 'interest', acct: acctId, kind, name: name || null, amt: add, base, micro, before, after: o.bal, day: D, at: ymdStart(ymdAdd(D, 1)) }); return add; };
+      got += pay(A.demand, c.demandMicro, 'demand', 'demand');
+      A.vaults.filter(v => v.status === 'active').forEach(v => { got += pay(v, c.demandMicro, 'vault', v.id, v.name); });
+      A.fixed.filter(f => f.status === 'active').forEach(f => { if (f.openDay < D) { const a = pay(f, f.micro, 'fixed', f.id, f.term + 'd'); f.days.push(a); got += a; }
+        if (ymdAdd(D, 1) >= f.endDay) { // 到期：转入活期（这一天的利息已经算在定期里，活期从明天才开始算，不会重复）
+          const amt = f.bal; f.status = 'matured'; f.closedAt = ymdStart(ymdAdd(D, 1)); const before = A.demand.bal; A.demand.bal += amt;
+          bankLog({ uid: u, type: 'fixed_mature', acct: f.id, kind: 'fixed', name: f.term + 'd', amt, from: 'fixed', to: 'demand', principal: f.principal, interest: f.int, before, after: A.demand.bal, day: D, at: f.closedAt });
+          if (S.users[u]) pushNotif(u, { type: 'system', kind: 'bank', text: { zh: `你的 ${f.term} 天定期存款已到期，RM${(amt / 100).toFixed(2)} 已自动转入活期账户。`, en: `Your ${f.term}-day fixed deposit matured; RM${(amt / 100).toFixed(2)} moved to your demand account.` } }); } });
+      A.demand.min = A.demand.bal; A.vaults.forEach(v => { v.min = v.bal; }); if (got) { users++; total += got; } });
+    B.totals.interest += total; B.totals.byDay[D] = total; B.totals.demand += by.demand; B.totals.fixed += by.fixed; B.totals.vault += by.vault;
+    B.runs.push({ day: D, at: now(), users, accts, interest: total, by, ok: true }); if (B.runs.length > 400) B.runs.shift();
+    const keys = Object.keys(B.totals.byDay).sort(); if (keys.length > 400) keys.slice(0, keys.length - 400).forEach(k => { delete B.totals.byDay[k]; }); }
+  function bankCatchUp() { const B = bankS(); const today = mytYmd(now()); let n = 0; while (B.lastDay < today && n < 400) { settleDay(B.lastDay); B.lastDay = ymdAdd(B.lastDay, 1); n++; } return n; }
+  function bankDue() { return !!S.bank && S.bank.lastDay < mytYmd(now()); }
+  function bankSettle() { return tx(() => ({ ok: true, days: bankCatchUp() })); } // 服务器每天自动执行（不开放给玩家）
+  const needBank = u => { if (!S.users[u]) fail('NOT_FOUND'); if (!bankS().cfg.on) fail('BANK_CLOSED'); bankCatchUp(); return bankAcct(u); };
+  const amtOk = a => { a = Math.round(+a); if (!Number.isInteger(a) || a <= 0) fail('BAD_AMOUNT'); return a; };
+  const depOk = a => { const c = bankS().cfg; a = amtOk(a); if (a < c.minDeposit) fail('BANK_MIN', { min: c.minDeposit }); if (c.maxDeposit > 0 && a > c.maxDeposit) fail('BANK_MAX', { max: c.maxDeposit }); return a; };
+  const walletOut = (u, a, meta) => { if ((S.users[u].rmCents || 0) < a) fail('INSUFFICIENT_RM'); postEntry(S.users[u], 'rm', -a, 'bank', meta); };
+  const walletIn = (u, a, meta) => { postEntry(S.users[u], 'rm', a, 'bank', meta); };
+  function bankDeposit(u, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const a = depOk(amt); walletOut(u, a, { op: 'deposit', acct: 'demand' }); const before = A.demand.bal; A.demand.bal += a;
+    bankLog({ uid: u, type: 'deposit', acct: 'demand', kind: 'demand', amt: a, from: 'wallet', to: 'demand', before, after: A.demand.bal }); return { ok: true, bal: A.demand.bal }; })); }
+  function bankWithdraw(u, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const a = amtOk(amt); if (a > A.demand.bal) fail('BANK_LOW'); const before = A.demand.bal; A.demand.bal -= a; A.demand.min = Math.min(A.demand.min, A.demand.bal);
+    walletIn(u, a, { op: 'withdraw', acct: 'demand' }); bankLog({ uid: u, type: 'withdraw', acct: 'demand', kind: 'demand', amt: a, from: 'demand', to: 'wallet', before, after: A.demand.bal }); return { ok: true, bal: A.demand.bal }; })); }
+  function bankFixedOpen(u, term, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const c = bankS().cfg; term = +term; if (!BANK_TERMS.includes(term) || !c.fixedMicro[term]) fail('BAD_TERM');
+    const act = A.fixed.filter(f => f.status === 'active'); if (act.some(f => f.term === term)) fail('FIXED_TERM_TAKEN'); if (act.length >= 4) fail('FIXED_FULL');
+    const a = depOk(amt); walletOut(u, a, { op: 'fixed_open', term }); const day = mytYmd(now());
+    const f = { id: uid('FD'), term, micro: c.fixedMicro[term], principal: a, bal: a, frac: 0, int: 0, openAt: now(), openDay: day, endDay: ymdAdd(day, term + 1), days: [], status: 'active' }; A.fixed.push(f);
+    bankLog({ uid: u, type: 'fixed_open', acct: f.id, kind: 'fixed', name: term + 'd', amt: a, from: 'wallet', to: 'fixed', micro: f.micro, before: 0, after: a, endAt: ymdStart(f.endDay) }); return { ok: true, id: f.id, endAt: ymdStart(f.endDay) }; })); }
+  function fixedEarlyQuote(f, demandMicro) { // 提前取出：原始本金按活期利率，把已经计息的天数重算一次（同样的尾数规则）
+    let bal = f.principal, frac = 0; f.days.forEach(() => { const [add, fr] = growMicro(bal, frac, demandMicro); bal += add; frac = fr; });
+    return { principal: f.principal, fixedInt: f.int, demandInt: bal - f.principal, adj: (bal - f.principal) - f.int, payout: bal, days: f.days.length }; }
+  function bankFixedEarly(u, fid, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const f = A.fixed.find(x => x.id === fid && x.status === 'active'); if (!f) fail('NOT_FOUND'); const q = fixedEarlyQuote(f, bankS().cfg.demandMicro);
+    if (q.adj) bankLog({ uid: u, type: 'fixed_adjust', acct: f.id, kind: 'fixed', name: f.term + 'd', amt: q.adj, before: f.bal, after: f.bal + q.adj, fixedInt: q.fixedInt, demandInt: q.demandInt, micro: bankS().cfg.demandMicro });
+    f.status = 'early'; f.closedAt = now(); f.early = q; const before = f.bal + q.adj; f.bal = 0; walletIn(u, q.payout, { op: 'fixed_early', term: f.term });
+    bankLog({ uid: u, type: 'fixed_early', acct: f.id, kind: 'fixed', name: f.term + 'd', amt: q.payout, from: 'fixed', to: 'wallet', principal: q.principal, adj: q.adj, before, after: 0 }); return Object.assign({ ok: true }, q); })); }
+  function bankVaultOpen(u, name, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); name = String(name || '').trim().slice(0, 16); if (!name) fail('NAME_REQUIRED'); if (A.vaults.filter(v => v.status === 'active').length >= 5) fail('VAULT_FULL');
+    const v = { id: uid('SV'), name, bal: 0, min: 0, frac: 0, int: 0, status: 'active', openAt: now() }; A.vaults.push(v); bankLog({ uid: u, type: 'vault_open', acct: v.id, kind: 'vault', name, amt: 0 }); return { ok: true, id: v.id }; })); }
+  const vaultOf = (A, vid) => { const v = A.vaults.find(x => x.id === vid && x.status === 'active'); if (!v) fail('NOT_FOUND'); return v; };
+  function bankVaultRename(u, vid, name, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const v = vaultOf(A, vid); name = String(name || '').trim().slice(0, 16); if (!name) fail('NAME_REQUIRED'); const old = v.name; v.name = name; bankLog({ uid: u, type: 'vault_rename', acct: v.id, kind: 'vault', name, old, amt: 0 }); return { ok: true }; })); }
+  function bankVaultClose(u, vid, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const v = vaultOf(A, vid); if (v.bal > 0) fail('VAULT_NOT_EMPTY'); v.status = 'closed'; v.closedAt = now(); bankLog({ uid: u, type: 'vault_close', acct: v.id, kind: 'vault', name: v.name, amt: 0 }); return { ok: true }; })); }
+  function bankVaultIn(u, vid, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const v = vaultOf(A, vid); const a = depOk(amt); walletOut(u, a, { op: 'vault_in', acct: v.id }); const before = v.bal; v.bal += a;
+    bankLog({ uid: u, type: 'vault_in', acct: v.id, kind: 'vault', name: v.name, amt: a, from: 'wallet', to: 'vault', before, after: v.bal }); return { ok: true, bal: v.bal }; })); }
+  function bankVaultOut(u, vid, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const v = vaultOf(A, vid); const a = amtOk(amt); if (a > v.bal) fail('BANK_LOW'); const before = v.bal; v.bal -= a; v.min = Math.min(v.min, v.bal);
+    walletIn(u, a, { op: 'vault_out', acct: v.id }); bankLog({ uid: u, type: 'vault_out', acct: v.id, kind: 'vault', name: v.name, amt: a, from: 'vault', to: 'wallet', before, after: v.bal }); return { ok: true, bal: v.bal }; })); }
+  function bankView(u) { const B = (S.bank || { cfg: bankCfgDefault(), accts: {}, log: [], runs: [], cfgLog: [], lastDay: mytYmd(now()), totals: { interest: 0, byDay: {}, demand: 0, fixed: 0, vault: 0 } }), c = B.cfg; const A = B.accts[u] || { demand: { bal: 0, min: 0, frac: 0, int: 0 }, fixed: [], vaults: [], int: 0 };
+    const fx = A.fixed.filter(f => f.status === 'active'), vs = A.vaults.filter(v => v.status === 'active');
+    const est = (bal, micro) => Math.floor(bal * micro / MICRO); const fixedTotal = fx.reduce((a, f) => a + f.bal, 0), vaultTotal = vs.reduce((a, v) => a + v.bal, 0);
+    return { cfg: c, on: c.on, wallet: (S.users[u] || {}).rmCents || 0, demand: A.demand, fixed: fx, fixedAll: A.fixed, vaults: vs, vaultsAll: A.vaults, total: A.demand.bal + fixedTotal + vaultTotal, fixedTotal, vaultTotal, interest: A.int,
+      estDaily: est(A.demand.bal, c.demandMicro) + vs.reduce((a, v) => a + est(v.bal, c.demandMicro), 0) + fx.reduce((a, f) => a + est(f.bal, f.micro), 0), nextFixed: fx.map(f => ymdStart(f.endDay)).sort((a, b) => a - b)[0] || null,
+      log: B.log.filter(e => e.uid === u), nextSettle: ymdStart(ymdAdd(mytYmd(now()), 1)) }; }
+  function adminBankCfg(actor, patch, reqId) { return tx(() => once(reqId, () => { superOnly(actor); const B = bankS(), c = B.cfg; const before = JSON.parse(JSON.stringify(c)); const p = patch || {};
+    const num = (v, lo, hi) => { v = +v; if (!Number.isFinite(v) || v < lo || v > hi) fail('BAD_CONFIG'); return Math.round(v); };
+    if ('on' in p) c.on = !!p.on; if ('demandMicro' in p) c.demandMicro = num(p.demandMicro, 0, 100000); if (p.fixedMicro) BANK_TERMS.forEach(t => { if (t in p.fixedMicro) c.fixedMicro[t] = num(p.fixedMicro[t], 0, 100000); });
+    if ('minDeposit' in p) c.minDeposit = num(p.minDeposit, 1, 1e9); if ('maxDeposit' in p) c.maxDeposit = num(p.maxDeposit, 0, 1e12); if ('basis' in p) { if (!['min', 'close'].includes(p.basis)) fail('BAD_CONFIG'); c.basis = p.basis; }
+    B.cfgLog.unshift({ at: now(), admin: actor, before, after: JSON.parse(JSON.stringify(c)) }); if (B.cfgLog.length > 200) B.cfgLog.length = 200; alog(actor, 'bank', 'config', '', 'ok', { keys: Object.keys(p) }); return { ok: true }; })); }
+  function bankAdminStats() { const B = (S.bank || { cfg: bankCfgDefault(), accts: {}, log: [], runs: [], cfgLog: [], lastDay: mytYmd(now()), totals: { interest: 0, byDay: {}, demand: 0, fixed: 0, vault: 0 } }); let demand = 0, fixed = 0, vault = 0, users = 0, fixedN = 0; const dist = [0, 0, 0, 0, 0, 0]; const edges = [0, 10000, 100000, 1000000, 10000000];
+    Object.keys(B.accts).forEach(u => { const A = B.accts[u]; const d = A.demand.bal, f = A.fixed.filter(x => x.status === 'active').reduce((a, x) => a + x.bal, 0), v = A.vaults.filter(x => x.status === 'active').reduce((a, x) => a + x.bal, 0); fixedN += A.fixed.filter(x => x.status === 'active').length;
+      demand += d; fixed += f; vault += v; const t = d + f + v; if (t > 0 || A.fixed.length || A.vaults.length) users++; let i = 0; while (i < edges.length && t > edges[i]) i++; dist[i]++; });
+    const today = mytYmd(now()), y = ymdAdd(today, -1); const sumDays = n => Array.from({ length: n }, (_, i) => B.totals.byDay[ymdAdd(today, -1 - i)] || 0).reduce((a, b) => a + b, 0);
+    return { demand, fixed, vault, total: demand + fixed + vault, users, fixedN, interestToday: B.totals.byDay[y] || 0, interestAll: B.totals.interest, week: sumDays(7), month: sumDays(30), split: { demand: B.totals.demand, fixed: B.totals.fixed, vault: B.totals.vault }, dist, edges, runs: B.runs.slice(-60).reverse(), cfgLog: B.cfgLog.slice(0, 30), lastDay: B.lastDay }; }
   G.CaratStore = {
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
-    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, DLV_REGIONS, DLV_TYPES, FLW_FLOWERS, FLW_PAPERS, FLW_RIBBONS, FLW_CARDS, FLW_THEMES, STORE_SKUS, PACK_ITEMS, PACK_BOX, PACK_COLORS, PACK_FILLERS, PACK_PROT, PACK_GIFTS, PACK_CARDS, PACK_PAPERS, PACK_RIBBONS, PACK_LABELS, PACK_THEMES, CASH_DENOMS, CASH_SKUS, CASH_TYPES, OVERLAP_MAX, round5, checkBuild, adminSetNewUserRm, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
+    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, DLV_REGIONS, DLV_TYPES, FLW_FLOWERS, FLW_PAPERS, FLW_RIBBONS, FLW_CARDS, FLW_THEMES, STORE_SKUS, PACK_ITEMS, PACK_BOX, PACK_COLORS, PACK_FILLERS, PACK_PROT, PACK_GIFTS, PACK_CARDS, PACK_PAPERS, PACK_RIBBONS, PACK_LABELS, PACK_THEMES, CASH_DENOMS, CASH_SKUS, CASH_TYPES, OVERLAP_MAX, round5, checkBuild, adminSetNewUserRm, bankDeposit, bankWithdraw, bankFixedOpen, bankFixedEarly, fixedEarlyQuote, bankVaultOpen, bankVaultRename, bankVaultClose, bankVaultIn, bankVaultOut, bankView, bankSettle, bankDue, adminBankCfg, bankAdminStats, BANK_TERMS, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,
