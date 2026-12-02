@@ -514,13 +514,13 @@ console.log('金钱诱惑 · 工作系统');
   ok('每个职业只能有一轮进行中', throws(() => C.workStart(p, 'boba', 0, 'wk1b'), 'WORK_HAS_SAVE') === true);
   for (let i = 0; i < 5; i++) { adv(10000); const s = C.workSubmit(p, 'boba', sid, bobaBuild(o), 'wks' + i); if (!s.correct) console.log('    wrong', JSON.stringify(s)); o = s.order; }
   const st = C.workSettle(p, 'boba', sid, 'wkst1');
-  ok('奶茶简单 5 单全对：基础 5×RM0.50 + 连续 3 单 RM0.20 + 满分 RM1 = RM3.70（Lv.1 ×1.0）', st.cents === 370 && U().rmCents === rm0 + 370, st);
+  ok('奶茶简单 5 单全对（工资 ×2 后）：基础 5×RM1 + 连续 3 单 RM0.40 + 满分 RM2 = RM7.40（Lv.1 ×1.0）', st.cents === 740 && U().rmCents === rm0 + 740, st);
   ok('经验 5×5 = 25；工资不算充值 / VIP', C.jobInfo(p, 'boba').exp === 25 && C.vipSpend(p) === 0);
-  ok('重复结算不重复发工资', C.workSettle(p, 'boba', sid, 'wkst1').duplicate === true && U().rmCents === rm0 + 370);
+  ok('重复结算不重复发工资', C.workSettle(p, 'boba', sid, 'wkst1').duplicate === true && U().rmCents === rm0 + 740);
   // 错误订单与提前结算
   r = C.workStart(p, 'boba', 1, 'wk2'); let s2 = r.sess; o = r.order; adv(10000); C.workSubmit(p, 'boba', s2, bobaBuild(o), 'wk2a'); adv(10000);
   const wr = C.workSubmit(p, 'boba', s2, { cap: 500 }, 'wk2b'); const rmB = U().rmCents; const e2 = C.workSettle(p, 'boba', s2, 'wk2c');
-  ok('错误订单：没有工资和经验，不扣钱；提前结算不发满分奖励', !wr.correct && e2.cents === 75 && e2.perfect === 0 && U().rmCents === rmB + 75, e2);
+  ok('错误订单：没有工资和经验，不扣钱；提前结算不发满分奖励', !wr.correct && e2.cents === 150 && e2.perfect === 0 && U().rmCents === rmB + 150, e2);
   r = C.workStart(p, 'boba', 0, 'wk3'); adv(1000); const fast = C.workSubmit(p, 'boba', r.sess, bobaBuild(r.order), 'wk3a');
   ok('不可能的速度（1 秒完成）不给工资并留记录', !fast.correct && fast.fast && C.S.workFlags.some(f => f.uid === p)); adv(100000);
   const to = C.workSubmit(p, 'boba', r.sess, bobaBuild(fast.order), 'wk3b'); ok('超时算错', to.timeout && !to.correct); C.workSettle(p, 'boba', r.sess, 'wk3c');

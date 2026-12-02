@@ -104,10 +104,20 @@
       <div class="dw-msg">${rd.phase === 'lock' ? `<b class="dw-lock">${L('停止下注 · 结算中…', 'Bets closed · settling…')}</b>` : rd.phase === 'draw' ? (res ? `<b class="dw-hit">${res.type !== 'single' ? sp[res.type] + '！' : esc(T(C.DWW_CHARS.find(x => x.id === res.win[0]).name))}</b>` : `<b>${L('开奖中…', 'Drawing…')}</b>`) : total ? `${L('本轮已下注', 'Bet this round')} <b>${num(total)}</b>` : L('选好面额，点人物就下注', 'Pick an amount, tap a character to bet')}</div>
       <div class="dw-grid">${C.DWW_CHARS.map(card).join('')}</div>
       <div class="dw-chips">${c.chips.map(v => `<button class="${chip === v ? 'on' : ''}" data-a="gChip" data-v="${v}">${icon('diamond')}${num(v)}</button>`).join('')}</div>
-      <div class="dw-foot"><div class="dw-recent"><span>${L('最近', 'Recent')}</span>${recent.length ? recent.map(r => r.type === 'single' ? `<img src="${dwwImg(r.win[0])}" alt="">` : `<em class="k-${r.type}">${sp[r.type]}</em>`).join('') : `<i class="tiny muted">${L('还没有结果', 'No results yet')}</i>`}</div>
+      <div class="dw-foot"><div class="dw-recent" data-a="dwwHist" role="button" title="${L('查看开奖记录', 'Draw history')}"><span>${L('最近', 'Recent')}</span>${recent.length ? recent.map(r => r.type === 'single' ? `<img src="${dwwImg(r.win[0])}" alt="">` : `<em class="k-${r.type}">${sp[r.type]}</em>`).join('') : `<i class="tiny muted">${L('还没有结果', 'No results yet')}</i>`}<b class="dw-more">${L('记录', 'History')} ›</b></div>
         <button class="dw-rec" data-a="gRecords">${icon('list')}${L('我的记录', 'My records')}</button></div>
     </div>`;
   };
+  /* 开奖记录：最近 100 轮（每轮结果 + 每个人物出现次数） */
+  act.dwwHist = () => { const G = C.S.games; const rd = C.dwwRound(); const c = G.cfg.dww; const sp = { forest: L('森林奇遇', 'Forest Wonder'), dream: L('梦幻奇遇', 'Dream Wonder'), all: L('童话盛典', 'Fairy Tale Gala') };
+    const nos = Object.keys(G.dww.results || {}).map(Number).filter(n => n < rd.no || (n === rd.no && rd.phase === 'draw')).sort((a, b) => b - a).slice(0, 100);
+    const cnt = {}; let spc = 0; nos.forEach(n => { const x = G.dww.results[n]; if (x.type === 'single') cnt[x.win[0]] = (cnt[x.win[0]] || 0) + 1; else spc++; });
+    const ago = n => { const m = Math.round((rd.no - n) * (c.roundSec || 41) / 60); return m < 1 ? L('刚刚', 'just now') : m < 60 ? L(m + ' 分钟前', m + ' min ago') : L(Math.floor(m / 60) + ' 小时前', Math.floor(m / 60) + ' h ago'); };
+    const chOf = id => C.DWW_CHARS.find(x => x.id === id);
+    const stats = '<div class="dwh-stats">' + C.DWW_CHARS.map(ch => '<span><img src="' + dwwImg(ch.id) + '" alt=""><b>' + (cnt[ch.id] || 0) + '</b></span>').join('') + '<span class="sp"><em>★</em><b>' + spc + '</b></span></div>';
+    const rows = nos.map(n => { const x = G.dww.results[n]; const res = x.type === 'single' ? '<img src="' + dwwImg(x.win[0]) + '" alt=""><b>' + esc(T(chOf(x.win[0]).name)) + '</b> <i>' + chOf(x.win[0]).mult + '×</i>' : '<em class="k-' + x.type + '">' + sp[x.type] + '</em> <span class="tiny">' + x.win.length + ' ' + L('个人物同时中奖', 'characters win') + '</span>';
+      return '<div class="dwh-row"><span class="dwh-no">#' + n + '</span><span class="dwh-ago tiny muted">' + ago(n) + '</span><span class="dwh-res">' + res + '</span></div>'; }).join('');
+    modal({ id: 'dwwHist', cls: 'wide', title: L('开奖记录 · 最近 100 轮', 'Draw history · last 100 rounds'), body: nos.length ? '<p class="tiny muted mb8">' + L('这 100 轮里每个人物开出的次数（★ = 特殊奇遇）', 'How often each character came up (★ = special)') + '</p>' + stats + '<div class="dwh-list">' + rows + '</div>' : '<div class="empty small muted">' + L('还没有开奖记录', 'No draws yet') + '</div>' }); };
   act.dwwPick = el => { // 点一次 = 用当前面额下注一次
     const c = C.gameCfg().dww; const chip = c.chips.includes(ui.game.chip) ? ui.game.chip : c.chips[0];
     const rd0 = C.dwwRound(); if (rd0.phase !== 'bet') return toast(rd0.phase === 'lock' ? L('结算中，请等下一轮', 'Settling — wait for next round') : L('开奖中，请等下一轮', 'Drawing — wait for next round'));
