@@ -2371,7 +2371,7 @@
   function liveSess(u, job, sid) { const w = workOf(u); const s = w.sess[job]; if (!s || s.id !== sid) fail('WORK_NO_SESSION'); return s; }
   function workSubmit(u, job, sid, build, reqId) {
     return tx(() => once(reqId, () => { needWork(u); const s = liveSess(u, job, sid); if (s.paused) fail('WORK_PAUSED'); const c = workCfg(), g = c.games[job], df = g.diff[s.d];
-      const used = (now() - s.orderAt) / 1000; const o = s.orders[s.idx]; const timeout = build === 'timeout' || used > df.sec + c.graceSec;
+      const used = (now() - s.orderAt) / 1000; const o = s.orders[s.idx]; if (!o || s.idx >= s.n) fail('WORK_ROUND_DONE'); /* 这一轮已经做完（例如倒数结束和交付同时送出）：当成规则错误，不要让服务器出错重读资料 */ const timeout = build === 'timeout' || used > df.sec + c.graceSec;
       const chk = timeout ? { ok: false, score: 0, of: 0 } : checkBuild(job, o, build); let ok = chk.ok;
       const flaw = ok && !timeout && ((+(build || {}).wrong > 0) || (g.hintBreaksPerfect && !!(build || {}).hint)); const fast = !timeout && ok && used < g.minSec; if (fast) { ok = false; (S.workFlags = S.workFlags || []).push({ uid: u, job, sid, at: now(), sec: Math.round(used * 10) / 10, kind: 'too_fast' }); if (S.workFlags.length > 500) S.workFlags.shift(); }
       s.results.push(ok); if (ok && flaw) { s.flaw = (s.flaw || 0) + 1; s.streak = 0; s.base += df.base; s.exp += c.expOrder[s.d]; } else if (ok) { s.streak++; s.base += df.base; s.exp += c.expOrder[s.d]; if (s.streak % 3 === 0) s.bonus += df.streak; } else s.streak = 0;
