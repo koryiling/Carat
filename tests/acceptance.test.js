@@ -681,5 +681,45 @@ console.log('金钱诱惑 · 工作系统');
   C.tx(() => { C.S.meta.timeOffset = 0; });
 }
 
+{ // ===== 任务中心 =====
+  const SUP = C.findUser('adminyue').id; const dayMs = 86400000; const setT = ms => C.tx(() => { C.S.meta.timeOffset += ms - C.now(); });
+  const g = C.S.guilds.find(x => x.status === 'active'); const leader = g.leader; const mem = Object.keys(C.S.users).filter(id => (C.guildOf(id) || {}).id === g.id && id !== leader);
+  const m1 = mem[0], m2 = mem[1]; const outsider = C.register({ username: 'tk_out', password: '123456', nickname: 'Out' });
+  const ymd0 = C.mytYmd(C.now()); const start = (() => { const [y, m, d] = ymd0.split('-').map(Number); return Date.UTC(y, m - 1, d) - 8 * 3600000; })(); const at = (day, h) => setT(start + day * dayMs + h * 3600000); at(1, 2);
+  const others = Object.keys(C.S.users).filter(id => id !== m1 && id !== m2).slice(0, 4);
+  const t1 = C.adminTaskSave(SUP, { name: { zh: '私信 2 位用户', en: 'Message 2 users' }, cat: 'daily', metric: 'dm', target: 2, rewards: [{ type: 'rm', amount: 500 }, { type: 'hostExp', amount: 1000 }] }, 'tk1').id;
+  ok('任务：只有 Super Admin 能建官方任务', throws(() => C.adminTaskSave(m1, { name: 'x', cat: 'daily', metric: 'dm', target: 1, rewards: [{ type: 'rm', amount: 1 }] }, 'tkx'), 'NO_PERMISSION') === true);
+  ok('任务：没加入公会的人看不到任务，也不能领', C.taskView(outsider).list.length === 0 && throws(() => C.taskClaim(outsider, t1, 'tko'), 'NOT_ELIGIBLE') === true);
+  ok('任务：未完成不能领', throws(() => C.taskClaim(m1, t1, 'tk2'), 'TASK_NOT_DONE') === true);
+  C.sendDm(m1, others[0], 'hi'); C.sendDm(m1, others[1], 'hi'); C.sendDm(m1, others[1], 'again');
+  { const st = C.taskView(m1).list.find(x => x.def.id === t1); ok('任务：进度用真实私信数据（2 位不同用户）', st.raw === 2 && st.can, st.raw); }
+  const rm1 = C.S.users[m1].rmCents, ex1 = C.S.users[m1].hostExp || 0; C.taskClaim(m1, t1, 'tk3'); C.taskClaim(m1, t1, 'tk3');
+  ok('任务：领到克拉金；同一个请求送两次只发一次', C.S.users[m1].rmCents === rm1 + 500);
+  ok('任务：主播积分遵守每日上限（不会因为任务奖励 1000 就绕过升级机制）', (C.S.users[m1].hostExp || 0) - ex1 === C.S.tasks2.cfg.hostExpDailyCap, (C.S.users[m1].hostExp || 0) - ex1);
+  ok('任务：已领取不能再领', throws(() => C.taskClaim(m1, t1, 'tk4'), 'ALREADY_CLAIMED') === true);
+  const t2 = C.adminTaskSave(SUP, { name: '限量 1 名', cat: 'weekly', metric: 'dm', target: 1, slots: 1, rewards: [{ type: 'coin', amount: 300 }] }, 'tk5').id; C.sendDm(m2, others[2], 'yo');
+  C.taskClaim(m1, t2, 'tk6'); ok('任务：名额满了，后来的人显示「名额已满」', C.taskView(m2).list.find(x => x.def.id === t2).full && throws(() => C.taskClaim(m2, t2, 'tk7'), 'TASK_FULL') === true);
+  const t3 = C.adminTaskSave(SUP, { name: '指定 UID', cat: 'growth', metric: 'dm', target: 1, aud: { type: 'uids', ids: [m2] }, rewards: [{ type: 'coin', amount: 10 }] }, 'tk8').id;
+  ok('任务：开放对象「指定 UID」只有那个人看得到', !C.taskView(m1).list.some(x => x.def.id === t3) && C.taskView(m2).list.some(x => x.def.id === t3));
+  ok('任务：没有任务的分类会自动隐藏', C.taskView(m1).cats.every(c => C.taskView(m1).list.some(x => x.def.cat === c)) && !C.taskView(m1).cats.includes('limited'));
+  // 自动发放：m2 今天完成 t1 但没领 → 隔天 00:00 后自动发
+  C.sendDm(m2, others[3], 'a'); C.sendDm(m2, others[0], 'b'); const rm2 = C.S.users[m2].rmCents; at(2, 1); C.tasksSettle();
+  ok('任务：每日任务完成没领 → 隔天自动发放，记录标明自动', C.S.users[m2].rmCents === rm2 + 500 && C.S.tasks2.claims.some(c => c.taskId === t1 && c.uid === m2 && c.auto));
+  C.tasksSettle(); ok('任务：重复结算不会重复发', C.S.tasks2.claims.filter(c => c.taskId === t1 && c.uid === m2).length === 1);
+  ok('任务：新的一天重新开始（昨天的进度不算今天）', C.taskView(m1).list.find(x => x.def.id === t1).raw === 0 && !C.taskView(m1).list.find(x => x.def.id === t1).claimed);
+  C.sendDm(m1, others[2], 'x'); C.sendDm(m1, others[3], 'y'); { const r = C.taskClaimAll(m1, 'tkall'); ok('任务：一键领取（官方任务 + 原本的每日主播任务一起）', r.n >= 1 && C.S.tasks2.claims.some(c => c.taskId === t1 && c.uid === m1 && c.key === C.mytYmd(C.now()))); }
+  // 公会会长任务
+  C.adminAdjust(SUP, leader, 'rm', 1000000, 'tk', 'tkadj'); const lrm = C.S.users[leader].rmCents; const members = Object.keys(C.S.users).filter(id => (C.guildOf(id) || {}).id === g.id).length;
+  const spec = { name: '公会冲刺', metric: 'dm', target: 1, rewards: [{ type: 'rm', amount: 1000 }], start: C.now(), end: C.now() + 3 * dayMs };
+  ok('公会任务：一般成员不能发布', throws(() => C.guildTaskCreate(m1, spec, 'gt0'), 'NOT_GUILD_LEADER') === true);
+  ok('公会任务：不能发装扮 / 主播积分', throws(() => C.guildTaskCreate(leader, Object.assign({}, spec, { rewards: [{ type: 'hostExp', amount: 10 }] }), 'gt1'), 'GUILD_REWARD_TYPE') === true);
+  ok('公会任务：预算不够不能发布', throws(() => C.guildTaskCreate(leader, Object.assign({}, spec, { rewards: [{ type: 'rm', amount: 99999999 }] }), 'gt2'), 'BUDGET_SHORT') === true);
+  const gt = C.guildTaskCreate(leader, spec, 'gt3'); ok('公会任务：不限名额 → 按成员人数预扣预算（' + members + ' 人 × RM10）', C.S.users[leader].rmCents === lrm - members * 1000 && gt.budget.rm === members * 1000);
+  C.sendDm(m2, others[1], 'g'); const rm3 = C.S.users[m2].rmCents; C.taskClaim(m2, gt.id, 'gt4'); ok('公会任务：成员完成后领到奖励（从预算出，不再扣会长）', C.S.users[m2].rmCents === rm3 + 1000 && C.S.users[leader].rmCents === lrm - members * 1000);
+  ok('公会任务：其他公会 / 没公会的人看不到', !C.taskView(outsider).list.some(x => x.def.id === gt.id));
+  C.guildTaskEnd(leader, gt.id, 'gt5'); { const paid = C.S.tasks2.claims.filter(c => c.taskId === gt.id).length; ok('公会任务：结束时先自动发给已完成的人，没用完的预算退回会长（发出 ' + paid + ' 份）', paid >= 1 && C.S.users[leader].rmCents === lrm - paid * 1000 && C.S.tasks2.defs.find(d => d.id === gt.id).budget.refunded && C.S.tasks2.defs.find(d => d.id === gt.id).status === 'ended'); }
+  C.tx(() => { C.S.meta.timeOffset = 0; });
+}
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

@@ -1537,3 +1537,16 @@ button:active, [data-a]:active { filter: brightness(.96); }
 .dwh-res { display: flex; align-items: center; gap: 6px; } .dwh-res img { width: 28px; height: 28px; object-fit: cover; border-radius: 50%; border: 2px solid #E2C48A; } .dwh-res i { font-style: normal; color: #C0392B; font-weight: 800; } .dwh-res em { font-style: normal; padding: 2px 8px; border-radius: 10px; color: #fff; font-size: 12px; } .dwh-res em.k-forest { background: #4F8F52; } .dwh-res em.k-dream { background: #8E6BC9; } .dwh-res em.k-all { background: linear-gradient(90deg, #C9A24B, #C2577A); }
 @media (max-width: 480px) { .dwh-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); } .dwh-row { grid-template-columns: 58px 64px 1fr; font-size: 12px; } }
 .bc-banner.lucky { background: linear-gradient(90deg, #3E8E5A, #8FBF4D 55%, #E8C25A); } .bc-banner .bc-p { color: #FFF3A6; font-size: 1.1em; }
+
+/* 任务中心：分类 / 一键领取 / 任务行 / 会长区 */
+.hp-card { position: relative; } .hp-mascot { position: absolute; right: 10px; top: 8px; width: 64px; opacity: .95; pointer-events: none; animation: w2float 3s ease-in-out infinite; } .hp-mascot svg, .hp-mascot img { width: 100%; height: auto; }
+.tk-cats { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 4px 0 10px; } .tk-cats button { position: relative; flex: 1 0 auto; padding: 7px 14px; border-radius: 16px; border: 1.5px solid #E3D6F2; background: #FBF8FF; color: #6B5A8A; font-weight: 800; font-size: 13px; white-space: nowrap; }
+.tk-cats button.on { background: linear-gradient(180deg, #B59BE0, #8E6BC9); color: #fff; border-color: #8E6BC9; } .tk-cats button i { position: absolute; right: 4px; top: 3px; width: 8px; height: 8px; border-radius: 50%; background: #E5484D; }
+.tk-all { width: 100%; margin-bottom: 10px; background: linear-gradient(180deg, #F3C96B, #D9A93A); color: #5A3A10; font-weight: 900; }
+.tk-h { margin: 14px 0 8px; font-size: 14px; color: #6B5A8A; }
+.tk-row { align-items: flex-start; } .tk-sub { color: #8A7FA0; margin-top: 2px; } .tk-sub em { font-style: normal; color: #8E6BC9; font-weight: 800; } .tk-time { color: #C0392B; font-weight: 700; }
+.tk-bar { height: 7px; border-radius: 4px; background: #EEE7F7; overflow: hidden; margin: 6px 0; } .tk-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #B59BE0, #E8B5D6); }
+.tk-rws { display: flex; flex-wrap: wrap; gap: 4px; } .tk-rw { display: inline-flex; align-items: center; gap: 2px; padding: 1px 8px; border-radius: 10px; font-size: 11.5px; font-weight: 800; background: #F6F1FC; color: #6B5A8A; } .tk-rw.rm { background: #EAF5E2; color: #3F7A42; } .tk-rw.coin { background: #FFF4DA; color: #9A6A10; } .tk-rw.exp { background: #EDE5FA; color: #7A55C0; } .tk-rw.gift { background: #FDE8EF; color: #B0466A; } .tk-rw svg { width: 12px; height: 12px; }
+.ht-btn.full { background: #EEE; color: #999; }
+.tk-lead { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: #FBF8FF; border: 1.5px dashed #CDBDEB; margin-bottom: 10px; } .tk-lead > div { flex: 1; display: grid; gap: 2px; }
+.tk-mine { display: grid; gap: 6px; margin-bottom: 10px; } .tk-m { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: #fff; border: 1px solid #EEE7F7; } .tk-m .grow { display: grid; }

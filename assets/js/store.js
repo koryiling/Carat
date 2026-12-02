@@ -543,6 +543,7 @@
           if (roomId && S.roomMsgs[roomId] && S.roomMsgs[roomId].length > 300) S.roomMsgs[roomId].splice(0, S.roomMsgs[roomId].length - 300);
           return;
         }
+        if (toId !== fromId) { taskStat(fromId, "giftSend", value); taskStat(toId, "giftRecv", value); } // 任务中心统计：送给自己不算
         if (fromBackpack) { // 背包礼物（首充赠送）：待确认 — 由平台承担收礼方 70%
           S.backpack[fromId][giftId] -= qty;
           // 背包礼物本来就是玩家自己的：想送就送，不经过平台余额、不做任何额外限制
@@ -903,10 +904,11 @@
   function hostLevelOf(exp) { exp = exp || 0; let lv = 0; while (lv < 5 && exp >= HOST_EXP[lv + 1]) lv++; return { level: lv, exp, cur: HOST_EXP[lv], next: lv < 5 ? HOST_EXP[lv + 1] : null }; }
   function hostLevel(id) { const u = S.users[id]; return u && isHostU(id) ? hostLevelOf(u.hostExp).level : 0; }
   function hostDay(id) { const u = S.users[id]; const day = mytDay(now()); if (!u.hostDay || u.hostDay.day !== day) u.hostDay = { day, seatMs: 0, heart: 0, dm: [], msg: 0, moment: 0, newGift: 0, claimed: [] }; return u.hostDay; }
-  function hostTrack(id, fn) { if (S.users[id] && isHostU(id)) fn(hostDay(id)); }
+  function hostTrack(id, fn) { if (!(S.users[id] && isHostU(id))) return; const d = hostDay(id); const b = { heart: d.heart, dm: d.dm.length, msg: d.msg, moment: d.moment, newGift: d.newGift }; fn(d); // 任务中心统计（每天）
+    taskStat(id, "heart", d.heart - b.heart); taskStat(id, "dm", d.dm.length - b.dm); taskStat(id, "msg", d.msg - b.msg); taskStat(id, "moment", d.moment - b.moment); taskStat(id, "newGift", d.newGift - b.newGift); }
   function syncSeatClock() { // 上麦计时：在麦上开始计，下麦时加进今天的排挡时长
     const seated = new Set(); S.rooms.forEach(r => r.seats.forEach(x => { if (x.uid) seated.add(x.uid); }));
-    Object.values(S.users).forEach(u => { if (seated.has(u.id)) { if (!u.seatSince) u.seatSince = now(); } else if (u.seatSince) { if (isHostU(u.id)) { const ds = mytDay(now()) * DAY - MYT; hostDay(u.id).seatMs += now() - Math.max(u.seatSince, ds); } u.seatSince = null; } });
+    Object.values(S.users).forEach(u => { if (seated.has(u.id)) { if (!u.seatSince) u.seatSince = now(); } else if (u.seatSince) { if (isHostU(u.id)) { const ds = mytDay(now()) * DAY - MYT; const add = now() - Math.max(u.seatSince, ds); hostDay(u.id).seatMs += add; taskStat(u.id, "seatMs", add); } u.seatSince = null; } });
   }
   function hostProgress(id) {
     const u = S.users[id]; if (!u) return []; const day = mytDay(now()); const d = u.hostDay && u.hostDay.day === day ? u.hostDay : null; const ds = day * DAY - MYT;
@@ -2540,11 +2542,116 @@
       demand += d; fixed += f; vault += v; const t = d + f + v; if (t > 0 || A.fixed.length || A.vaults.length) users++; let i = 0; while (i < edges.length && t > edges[i]) i++; dist[i]++; });
     const today = mytYmd(now()), y = ymdAdd(today, -1); const sumDays = n => Array.from({ length: n }, (_, i) => B.totals.byDay[ymdAdd(today, -1 - i)] || 0).reduce((a, b) => a + b, 0);
     return { demand, fixed, vault, total: demand + fixed + vault, users, fixedN, interestToday: B.totals.byDay[y] || 0, interestAll: B.totals.interest, week: sumDays(7), month: sumDays(30), split: { demand: B.totals.demand, fixed: B.totals.fixed, vault: B.totals.vault }, dist, edges, runs: B.runs.slice(-60).reverse(), cfgLog: B.cfgLog.slice(0, 30), lastDay: B.lastDay }; }
+
+  /* ===================== 任务中心（官方任务 + 公会会长任务；只限公会成员；马来西亚时间） =====================
+     统计：每个公会成员每天的真实数据（tasks2.stats[uid][ymd]）；任务进度 = 统计窗口内的加总
+     周期：daily 每天 00:00、weekly 每周一 00:00、growth 永久、guild 自定义天数、limited 到结束时间；周期结束时已完成没领的自动发放
+     公会任务：会长发布前从自己的钱包 / 背包预扣全部预算，结束后没用完的退回；只能发克拉金、币币、礼物、盲盒 */
+  const TASK_METRICS = [['seat', '排挡时长', 'Seat time', '分钟', 'min'], ['heart', '获得心动', 'Hearts received', '', ''], ['dm', '私信用户', 'Users messaged', '位', ''], ['msg', '公聊消息', 'Public messages', '条', ''], ['moment', '有效动态', 'Valid moments', '条', ''], ['newGift', '点亮新礼物', 'New gift icons', '个', ''], ['giftSend', '送出礼物价值', 'Gifts sent (value)', '币币', 'coins'], ['giftRecv', '收到礼物价值', 'Gifts received (value)', '币币', 'coins'], ['active', '活跃天数', 'Active days', '天', 'days']];
+  const TASK_CATS = [['daily', '每日', 'Daily'], ['weekly', '每周', 'Weekly'], ['growth', '成长', 'Growth'], ['guild', '公会', 'Guild'], ['limited', '限时', 'Limited']];
+  const TASK_REWARDS = [['rm', '克拉金', 'Carat Gold'], ['coin', '币币', 'Coins'], ['gift', '礼物', 'Gift'], ['box', '盲盒', 'Blind box'], ['deco', '装扮', 'Decoration'], ['hostExp', '主播积分', 'Host points']];
+  const tkr = () => S.tasks2 || { defs: [], claims: [], stats: {}, log: [], hostExpDay: {}, cfg: {} };
+  const tks = () => S.tasks2 || (S.tasks2 = { defs: [], claims: [], stats: {}, log: [], lastDay: mytYmd(now()), hostExpDay: {}, cfg: { hostExpDailyCap: HOST_TASKS.reduce((a, t) => a + t[2], 0), statDays: 120 } });
+  function taskStat(uidv, key, n) { if (!n || !S.users[uidv] || !isHostU(uidv)) return; const T2 = tks(); const day = mytYmd(now()); const st = T2.stats[uidv] = T2.stats[uidv] || {}; let d = st[day];
+    if (!d) { d = st[day] = { active: 1 }; const keys = Object.keys(st).sort(); const keep = T2.cfg.statDays || 120; if (keys.length > keep) keys.slice(0, keys.length - keep).forEach(k => { delete st[k]; }); }
+    d[key] = (d[key] || 0) + n; }
+  const ymdDow = ymd => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+  const weekOf = ymd => ymdAdd(ymd, -((ymdDow(ymd) + 6) % 7)); // 这一周的星期一
+  function taskKey(def, t) { const day = mytYmd(t); if (def.cat === 'daily') return day; if (def.cat === 'weekly') return weekOf(day);
+    if (def.cat === 'guild' && def.cycleDays > 0 && def.start) return 'c' + Math.max(0, Math.floor((t - def.start) / (def.cycleDays * DAY))); return 'once'; }
+  function taskWindow(def, key) { const today = mytYmd(now()); const ymd = t => mytYmd(t);
+    if (def.count === 'range' && def.start && def.end) return [ymd(def.start), ymd(def.end - 1)];
+    if (def.count === 'since') return [ymd(def.createdAt), def.end ? ymd(def.end - 1) : today];
+    if (def.cat === 'daily') return [key, key]; if (def.cat === 'weekly') return [key, ymdAdd(key, 6)];
+    if (key[0] === 'c') { const i = +key.slice(1); const a = def.start + i * def.cycleDays * DAY; return [ymd(a), ymd(a + def.cycleDays * DAY - 1)]; }
+    return [ymd(def.start || def.createdAt), def.end ? ymd(def.end - 1) : today]; }
+  function taskProgress(def, uidv, key) { const st = (tkr().stats[uidv]) || {}; const [a, b] = taskWindow(def, key); let s = 0;
+    Object.keys(st).forEach(d => { if (d >= a && d <= b) s += def.metric === 'seat' ? (st[d].seatMs || 0) : (st[d][def.metric] || 0); }); if (def.metric === 'seat') { const u = S.users[uidv]; const today = mytYmd(now()); if (u && u.seatSince && today >= a && today <= b) s += now() - Math.max(u.seatSince, ymdStart(today)); return Math.floor(s / 60000); } return s; } // 排挡：还在麦上的时间也算
+  function taskEligible(def, uidv) { if (!S.users[uidv] || !isHostU(uidv)) return false; const g = guildOf(uidv); if (def.scope === 'guild') return !!g && g.id === def.guildId;
+    const a = def.aud || { type: 'all' }; if (a.type === 'guilds') return !!g && (a.ids || []).includes(g.id); if (a.type === 'uids') return (a.ids || []).includes(uidv);
+    if (a.type === 'hostLv') return hostLevel(uidv) >= (+a.min || 0); if (a.type === 'vip') return vipLevel(uidv) >= (+a.min || 0); return true; }
+  const taskLive = (def, t) => def.status === 'active' && (!def.start || t >= def.start) && (!def.end || t < def.end);
+  const claimOf = (tid, uidv, key) => tkr().claims.find(c => c.taskId === tid && c.uid === uidv && c.key === key);
+  const takenOf = (tid, key) => { const n = tkr().claims.filter(c => c.taskId === tid && c.key === key).length; const d = tkr().defs.find(x => x.id === tid); return Math.max(n, (d && d._taken && d._taken[key]) || 0); }; // 玩家端只看得到自己的领取记录：名额数由服务器先算好（_taken）
+  function taskState(def, uidv, t) { const key = taskKey(def, t == null ? now() : t); const cur = taskProgress(def, uidv, key); const c = claimOf(def.id, uidv, key);
+    const full = !c && def.slots > 0 && takenOf(def.id, key) >= def.slots; const budgetOut = !c && def.scope === 'guild' && !budgetCovers(def);
+    return { key, cur: Math.min(cur, def.target), raw: cur, target: def.target, claimed: !!c, auto: !!(c && c.auto), done: cur >= def.target, full: full || budgetOut, can: !c && !full && !budgetOut && cur >= def.target }; }
+  /* ---- 奖励 ---- */
+  function checkTaskReward(rw, guild) { const n = +rw.amount; if (!TASK_REWARDS.some(x => x[0] === rw.type)) fail('BAD_REWARD'); if (guild && !['rm', 'coin', 'gift', 'box'].includes(rw.type)) fail('GUILD_REWARD_TYPE');
+    if (!isInt(n) || n <= 0 || n > 1e9) fail('NOT_INTEGER');
+    if (rw.type === 'gift' || rw.type === 'box') { const g = S.gifts.find(x => x.id === rw.itemId); if (!g || g.boxOnly || (rw.type === 'box') !== !!g.box) fail('BAD_REWARD'); }
+    if (rw.type === 'deco') { const m = S.mall.find(x => x.id === rw.itemId); if (!m) fail('BAD_REWARD'); const d = +(rw.days || 0); if (!isInt(d) || d < 0) fail('NOT_INTEGER'); } }
+  function giveReward(uidv, rw, meta) { const u = S.users[uidv];
+    if (rw.type === 'rm') postEntry(u, 'rm', +rw.amount, 'task_reward', meta); else if (rw.type === 'coin') postEntry(u, 'coin', +rw.amount, 'task_reward', meta);
+    else if (rw.type === 'gift' || rw.type === 'box') { const bp = S.backpack[uidv] = S.backpack[uidv] || {}; bp[rw.itemId] = (bp[rw.itemId] || 0) + (+rw.amount); }
+    else if (rw.type === 'deco') { const m = S.mall.find(x => x.id === rw.itemId); if (m) grantItem(uidv, m, +rw.days || 0); }
+    else if (rw.type === 'hostExp') { const T2 = tks(); const day = mytYmd(now()); const used = ((T2.hostExpDay[uidv] || {})[day]) || 0; const give = Math.max(0, Math.min(+rw.amount, T2.cfg.hostExpDailyCap - used)); // 遵守每日主播积分上限
+      if (give) { T2.hostExpDay[uidv] = { [day]: used + give }; const before = hostLevelOf(u.hostExp).level; u.hostExp = (u.hostExp || 0) + give; const after = hostLevelOf(u.hostExp).level;
+        if (after > before) pushNotif(uidv, { type: 'system', text: { zh: `恭喜升级为主播 Lv.${after}！奖励已解锁，可在「任务中心 → 奖励」查看。`, en: `You reached Host Lv.${after}! Rewards unlocked.` } }); } return Object.assign({}, rw, { amount: give, capped: give < +rw.amount }); }
+    return Object.assign({}, rw); }
+  const bundle = rewards => { const b = { rm: 0, coin: 0, gifts: {} }; rewards.forEach(r => { if (r.type === 'rm') b.rm += +r.amount; else if (r.type === 'coin') b.coin += +r.amount; else b.gifts[r.itemId] = (b.gifts[r.itemId] || 0) + (+r.amount); }); return b; };
+  function budgetCovers(def) { const b = def.budget; if (!b) return true; const one = bundle(def.rewards); return b.left.rm >= one.rm && b.left.coin >= one.coin && Object.keys(one.gifts).every(k => (b.left.gifts[k] || 0) >= one.gifts[k]); }
+  function grantTask(def, uidv, key, auto) { const one = bundle(def.rewards); if (def.scope === 'guild') { if (!budgetCovers(def)) fail('TASK_FULL'); const L0 = def.budget.left; L0.rm -= one.rm; L0.coin -= one.coin; Object.keys(one.gifts).forEach(k => { L0.gifts[k] -= one.gifts[k]; }); }
+    const cid = uid('TC'); const meta = { task: def.id, claim: cid, scope: def.scope, auto: !!auto }; const given = def.rewards.map(r => giveReward(uidv, r, meta));
+    const c = { id: cid, taskId: def.id, uid: uidv, key, at: now(), auto: !!auto, rewards: given }; tks().claims.push(c); tks().log.push({ id: uid('TL'), type: auto ? 'auto' : 'claim', task: def.id, uid: uidv, key, at: now(), rewards: given }); return c; }
+  /* ---- 领取 ---- */
+  function taskClaim(u, tid, reqId) { return tx(() => once(reqId, () => { tasksCatchUp(); const def = tks().defs.find(d => d.id === tid); if (!def || !taskLive(def, now())) fail('NOT_FOUND'); if (!taskEligible(def, u)) fail('NOT_ELIGIBLE');
+    const st = taskState(def, u); if (st.claimed) fail('ALREADY_CLAIMED'); if (st.full) fail('TASK_FULL'); if (!st.done) fail('TASK_NOT_DONE'); return { ok: true, claim: grantTask(def, u, st.key, false) }; })); }
+  function taskClaimAll(u, reqId) { return tx(() => once(reqId, () => { tasksCatchUp(); let n = 0; const got = [];
+    tks().defs.filter(d => taskLive(d, now()) && taskEligible(d, u)).forEach(d => { const st = taskState(d, u); if (st.can) { got.push(grantTask(d, u, st.key, false)); n++; } });
+    let exp = 0; hostProgress(u).filter(p => p.done && !p.claimed).forEach(p => { exp += hostGrant(u, p.id).exp; n++; }); // 原本的每日主播任务也一起领
+    return { ok: true, n, claims: got, hostExp: exp }; })); }
+  /* ---- 周期结束：自动发放已完成没领的；限时 / 公会任务结束 → 退回剩余预算 ---- */
+  function periodEnded(def, key, t) { const today = mytYmd(t); if (def.cat === 'daily') return key < today; if (def.cat === 'weekly') return ymdAdd(key, 7) <= today;
+    if (key[0] === 'c') return def.start + (+key.slice(1) + 1) * def.cycleDays * DAY <= t; return !!def.end && t >= def.end; }
+  function settleDef(def, t) { def.settled = def.settled || {}; const users = Object.keys(S.users).filter(x => taskEligible(def, x)); const keys = new Set();
+    if (def.cat === 'daily') { const last = def.lastKey || mytYmd(def.createdAt); for (let d = last, i = 0; d < mytYmd(t) && i < 40; d = ymdAdd(d, 1), i++) keys.add(d); }
+    else if (def.cat === 'weekly') { let w = def.lastKey || weekOf(mytYmd(def.createdAt)); for (let i = 0; i < 12 && ymdAdd(w, 7) <= mytYmd(t); i++, w = ymdAdd(w, 7)) keys.add(w); }
+    else if (def.cat === 'guild' && def.cycleDays > 0) { const n = Math.floor((Math.min(t, def.end || t) - def.start) / (def.cycleDays * DAY)); for (let i = Math.max(0, n - 30); i < n; i++) keys.add('c' + i); if (def.end && t >= def.end) keys.add('c' + n); }
+    else if (def.end && t >= def.end) keys.add('once');
+    keys.forEach(k => { if (def.settled[k] || !periodEnded(def, k, t)) return; users.forEach(x => { if (claimOf(def.id, x, k)) return; if (def.slots > 0 && takenOf(def.id, k) >= def.slots) return; if (def.scope === 'guild' && !budgetCovers(def)) return;
+      if (taskProgress(def, x, k) >= def.target) grantTask(def, x, k, true); }); def.settled[k] = true; if (def.cat === 'daily' || def.cat === 'weekly') def.lastKey = def.cat === 'daily' ? ymdAdd(k, 1) : ymdAdd(k, 7); });
+    if (def.end && t >= def.end && def.status === 'active') { def.status = 'ended'; refundBudget(def, 'ended'); } }
+  function refundBudget(def, why) { const b = def.budget; if (!b || b.refunded) return; const L0 = b.left; const owner = S.users[b.from]; if (!owner) return;
+    if (L0.rm > 0) postEntry(owner, 'rm', L0.rm, 'task_refund', { task: def.id }); if (L0.coin > 0) postEntry(owner, 'coin', L0.coin, 'task_refund', { task: def.id });
+    Object.keys(L0.gifts).forEach(k => { if (L0.gifts[k] > 0) { const bp = S.backpack[b.from] = S.backpack[b.from] || {}; bp[k] = (bp[k] || 0) + L0.gifts[k]; } });
+    b.refunded = { at: now(), rm: L0.rm, coin: L0.coin, gifts: Object.assign({}, L0.gifts), why }; tks().log.push({ id: uid('TL'), type: 'refund', task: def.id, uid: b.from, at: now(), refund: b.refunded });
+    pushNotif(b.from, { type: 'system', kind: 'task', text: { zh: `公会任务「${def.name.zh}」已结束，剩余预算已退回（克拉金 RM${(L0.rm / 100).toFixed(2)}、币币 ${L0.coin}${Object.keys(L0.gifts).length ? '、礼物' : ''}）。`, en: `Guild task "${def.name.en || def.name.zh}" ended; unused budget refunded.` } });
+    L0.rm = 0; L0.coin = 0; Object.keys(L0.gifts).forEach(k => { L0.gifts[k] = 0; }); }
+  function tasksCatchUp() { const T2 = tks(); const t = now(); const today = mytYmd(t); if (T2.lastDay === today && !T2.defs.some(d => d.status === 'active' && d.end && t >= d.end)) return 0;
+    T2.defs.filter(d => d.status === 'active').forEach(d => settleDef(d, t)); T2.lastDay = today; return 1; }
+  function tasksDue() { if (!S.tasks2) return false; const t = now(); return S.tasks2.lastDay < mytYmd(t) || S.tasks2.defs.some(d => d.status === 'active' && d.end && t >= d.end); }
+  function tasksSettle() { return tx(() => ({ ok: true, n: tasksCatchUp() })); }
+  /* ---- 建立 / 修改 ---- */
+  function normTask(spec, guild) { const s = spec || {}; const name = { zh: String((s.name || {}).zh || s.name || '').trim().slice(0, 40), en: String((s.name || {}).en || '').trim().slice(0, 60) }; if (!name.zh) fail('NAME_REQUIRED');
+    const cat = guild ? 'guild' : String(s.cat); if (!TASK_CATS.some(c => c[0] === cat)) fail('BAD_CONFIG'); if (!TASK_METRICS.some(m => m[0] === s.metric)) fail('BAD_CONFIG');
+    const target = Math.round(+s.target); if (!isInt(target) || target < 1 || target > 1e9) fail('BAD_CONFIG'); const rewards = (Array.isArray(s.rewards) ? s.rewards : []).slice(0, 8).map(r => ({ type: String(r.type), itemId: r.itemId || null, amount: Math.round(+r.amount), days: r.days == null ? null : Math.round(+r.days) }));
+    if (!rewards.length) fail('REWARD_REQUIRED'); rewards.forEach(r => checkTaskReward(r, guild)); const count = ['period', 'since', 'range'].includes(s.count) ? s.count : 'period';
+    const start = s.start ? +s.start : null, end = s.end ? +s.end : null; if ((cat === 'limited' || guild || count === 'range') && !(start && end && end > start)) fail('TIME_REQUIRED'); if (end && end - (start || now()) > 366 * DAY) fail('BAD_CONFIG');
+    const aud = guild ? { type: 'all' } : { type: ['all', 'guilds', 'uids', 'hostLv', 'vip'].includes((s.aud || {}).type) ? s.aud.type : 'all', ids: ((s.aud || {}).ids || []).map(String).slice(0, 500), min: Math.round(+((s.aud || {}).min || 0)) };
+    return { name, icon: String(s.icon || 'star').slice(0, 20), cat, metric: s.metric, target, rewards, aud, slots: Math.max(0, Math.round(+s.slots || 0)), count, start, end, cycleDays: guild ? Math.max(0, Math.round(+s.cycleDays || 0)) : 0 }; }
+  function adminTaskSave(actor, spec, reqId) { return tx(() => once(reqId, () => { superOnly(actor); tasksCatchUp(); const T2 = tks(); const n = normTask(spec, false);
+    if (spec.id) { const d = T2.defs.find(x => x.id === spec.id && x.scope === 'official'); if (!d) fail('NOT_FOUND'); const before = JSON.parse(JSON.stringify(d)); Object.assign(d, n, { updatedAt: now() }); T2.log.push({ id: uid('TL'), type: 'edit', task: d.id, uid: actor, at: now(), before }); return { ok: true, id: d.id }; }
+    const d = Object.assign({ id: uid('TK'), scope: 'official', guildId: null, status: 'active', createdBy: actor, createdAt: now(), settled: {} }, n); T2.defs.push(d); T2.log.push({ id: uid('TL'), type: 'create', task: d.id, uid: actor, at: now() }); alog(actor, 'tasks', 'create', d.id, 'ok'); return { ok: true, id: d.id }; })); }
+  function adminTaskStatus(actor, tid, status, reqId) { return tx(() => once(reqId, () => { superOnly(actor); const d = tks().defs.find(x => x.id === tid && x.scope === 'official'); if (!d) fail('NOT_FOUND'); if (!['active', 'off', 'ended'].includes(status)) fail('BAD_CONFIG');
+    if (status !== 'active') settleDef(Object.assign(d, { end: d.end && d.end < now() ? d.end : now() }), now()); d.status = status; tks().log.push({ id: uid('TL'), type: 'status', task: tid, uid: actor, at: now(), status }); return { ok: true }; })); }
+  function guildTaskBudget(spec, guildId) { const n = normTask(spec, true); const g = S.guilds.find(x => x.id === guildId); const members = Object.keys(S.users).filter(x => (guildOf(x) || {}).id === guildId).length;
+    const winners = n.slots > 0 ? n.slots : members; const periods = n.cycleDays > 0 ? Math.ceil((n.end - n.start) / (n.cycleDays * DAY)) : 1; const one = bundle(n.rewards); const k = winners * periods;
+    return { n, winners, periods, members, total: { rm: one.rm * k, coin: one.coin * k, gifts: Object.fromEntries(Object.keys(one.gifts).map(x => [x, one.gifts[x] * k])) }, guild: g }; }
+  function guildTaskCreate(actor, spec, reqId) { return tx(() => once(reqId, () => { const g = guildOf(actor); if (!g || g.leader !== actor) fail('NOT_GUILD_LEADER'); tasksCatchUp(); const q = guildTaskBudget(spec, g.id); const u = S.users[actor]; const bp = S.backpack[actor] || {};
+    if ((u.rmCents || 0) < q.total.rm || (u.coins || 0) < q.total.coin || Object.keys(q.total.gifts).some(k => (bp[k] || 0) < q.total.gifts[k])) fail('BUDGET_SHORT', q.total); // 预算不够不能发布
+    const d = Object.assign({ id: uid('TK'), scope: 'guild', guildId: g.id, status: 'active', createdBy: actor, createdAt: now(), settled: {} }, q.n);
+    if (q.total.rm) postEntry(u, 'rm', -q.total.rm, 'task_budget', { task: d.id }); if (q.total.coin) postEntry(u, 'coin', -q.total.coin, 'task_budget', { task: d.id }); Object.keys(q.total.gifts).forEach(k => { bp[k] -= q.total.gifts[k]; });
+    d.budget = { from: actor, total: q.total, left: JSON.parse(JSON.stringify(q.total)), winners: q.winners, periods: q.periods }; tks().defs.push(d); tks().log.push({ id: uid('TL'), type: 'create', task: d.id, uid: actor, at: now(), budget: q.total }); return { ok: true, id: d.id, budget: q.total }; })); }
+  function guildTaskEnd(actor, tid, reqId) { return tx(() => once(reqId, () => { const d = tks().defs.find(x => x.id === tid && x.scope === 'guild'); if (!d) fail('NOT_FOUND'); const g = guildOf(actor); if (!g || g.leader !== actor || g.id !== d.guildId) fail('NOT_GUILD_LEADER'); if (d.status !== 'active') fail('ALREADY_HANDLED');
+    d.end = Math.min(d.end || now(), now()); settleDef(d, now()); if (d.status === 'active') { d.status = 'ended'; refundBudget(d, 'cancelled'); } return { ok: true, refund: d.budget.refunded }; })); }
+  function taskView(u) { const T2 = S.tasks2 || { defs: [], claims: [] }; const t = now(); const list = T2.defs.filter(d => taskLive(d, t) && taskEligible(d, u)).map(d => Object.assign({ def: d }, taskState(d, u, t)));
+    return { list, cats: TASK_CATS.filter(c => list.some(x => x.def.cat === c[0])).map(c => c[0]), leaderOf: (guildOf(u) && guildOf(u).leader === u) ? guildOf(u).id : null, mine: T2.defs.filter(d => d.scope === 'guild' && d.createdBy === u) }; }
   G.CaratStore = {
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
-    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, DLV_REGIONS, DLV_TYPES, FLW_FLOWERS, FLW_PAPERS, FLW_RIBBONS, FLW_CARDS, FLW_THEMES, STORE_SKUS, PACK_ITEMS, PACK_BOX, PACK_COLORS, PACK_FILLERS, PACK_PROT, PACK_GIFTS, PACK_CARDS, PACK_PAPERS, PACK_RIBBONS, PACK_LABELS, PACK_THEMES, CASH_DENOMS, CASH_SKUS, CASH_TYPES, OVERLAP_MAX, round5, checkBuild, adminSetNewUserRm, bankDeposit, bankWithdraw, bankFixedOpen, bankFixedEarly, fixedEarlyQuote, bankVaultOpen, bankVaultRename, bankVaultClose, bankVaultIn, bankVaultOut, bankView, bankSettle, bankDue, adminBankCfg, bankAdminStats, BANK_TERMS, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
+    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, DLV_REGIONS, DLV_TYPES, FLW_FLOWERS, FLW_PAPERS, FLW_RIBBONS, FLW_CARDS, FLW_THEMES, STORE_SKUS, PACK_ITEMS, PACK_BOX, PACK_COLORS, PACK_FILLERS, PACK_PROT, PACK_GIFTS, PACK_CARDS, PACK_PAPERS, PACK_RIBBONS, PACK_LABELS, PACK_THEMES, CASH_DENOMS, CASH_SKUS, CASH_TYPES, OVERLAP_MAX, round5, checkBuild, adminSetNewUserRm, taskClaim, taskClaimAll, tasksSettle, tasksDue, adminTaskSave, adminTaskStatus, guildTaskCreate, guildTaskEnd, guildTaskBudget, taskView, taskState, TASK_METRICS, TASK_CATS, TASK_REWARDS, bankDeposit, bankWithdraw, bankFixedOpen, bankFixedEarly, fixedEarlyQuote, bankVaultOpen, bankVaultRename, bankVaultClose, bankVaultIn, bankVaultOut, bankView, bankSettle, bankDue, adminBankCfg, bankAdminStats, BANK_TERMS, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,
