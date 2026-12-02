@@ -1524,3 +1524,6 @@ button:active, [data-a]:active { filter: brightness(.96); }
   .tr2-card > :not(.tr2-art) { grid-column: 2; } .tr2-card .tr2-img { object-fit: contain; } .tr2-card.t-green .tr2-img { object-fit: cover; }
   .tr2-prog, .tr2-join { width: 100%; }
 }
+/* 名片：冰晶款头像对准底图金色圆环（实测圆心 27.7% / 46.6%）；资料底板加长一点，盖住底图的示范标签 */
+.ncard.t-crystal_frost .nc-ava { left: 18.7%; top: 26%; width: 18%; }
+.ncard::before { height: 49.5%; }
