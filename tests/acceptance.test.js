@@ -656,7 +656,8 @@ console.log('金钱诱惑 · 工作系统');
   C.adminBankCfg(SUP, { fixedMicro: { 30: 9000 }, demandMicro: 2000 }, 'bkc1'); ok('定期：后台改利率，已经存在的定期照旧用开户时的利率', C.bankView(b1).fixed.find(f => f.term === 30).micro === 5000 && C.S.bank.cfg.fixedMicro[30] === 9000 && C.S.bank.cfgLog[0].admin === SUP);
   C.adminBankCfg(SUP, { fixedMicro: { 30: 5000 } }, 'bkc2');
   const f7 = C.bankView(b1).fixed.find(f => f.term === 7); const demandBefore = C.bankView(b1).demand.bal;
-  for (let d = 11; d <= 19; d++) { at(d, 1); C.bankSettle(); }
+  { const fo = C.S.bank.accts[b1].fixed.find(f => f.id === f7.id); at(11, 1); C.bankSettle(); ok('定期：存入当天就开始计息（当天过完 00:00 就有第 1 天利息），7 天期第 7 天过完到期', fo.days.length === 1 && fo.int === 300 && fo.v2 === 1, [fo.days, fo.endDay]); }
+  for (let d = 12; d <= 19; d++) { at(d, 1); C.bankSettle(); }
   { const fx = C.S.bank.accts[b1].fixed.find(f => f.id === f7.id); let bal = 100000, frac = 0; for (let i = 0; i < 7; i++) { const t = bal * 3000 + frac; bal += Math.floor(t / 1e6); frac = t % 1e6; }
     ok('定期：7 天到期 → 整整 7 天 0.3% 复利，自动转入活期并关闭', fx.status === 'matured' && fx.days.length === 7 && fx.int === bal - 100000, [fx.status, fx.days.length, fx.int, bal - 100000]);
     ok('定期：到期通知用实际金额', JSON.stringify(C.S.notifications[b1][0].text).includes('RM' + (bal / 100).toFixed(2)) && JSON.stringify(C.S.notifications[b1][0].text).includes('已到期'));

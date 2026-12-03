@@ -65,7 +65,7 @@
       <div class="bk-terms">${terms}</div>
       ${cur ? card(cur) : `${amtBox('bkFxAmt', st.amt, T(`存入金额（${st.term} 天，每日 ${pct(v.cfg.fixedMicro[st.term])}）`, `Amount (${st.term} days, ${pct(v.cfg.fixedMicro[st.term])}/day)`), [10000, 50000, 100000, 500000])}
         <button class="btn go block" data-a="bkFxGo">${T('确认存入', 'Confirm')}</button>`}
-      <p class="tiny muted">${T('每种期限限一笔、最多 4 笔。利率是「每日利率」。存入隔天开始计息，整整 N 天后自动转入活期，不自动续存。不能追加本金；可以整笔提前取出（按活期利率重算）。', 'One per term, up to 4. Rates are per day. Interest starts the next day; after N full days it moves to demand automatically. No top-ups; early withdrawal is recalculated at the demand rate.')}</p></section></div>`; }
+      <p class="tiny muted">${T('每种期限限一笔、最多 4 笔。利率是「每日利率」。存入当天就开始计息（当天算第 1 天，每天马来西亚时间 00:00 结算），整整 N 天后自动转入活期，不自动续存。不能追加本金；可以整笔提前取出（按活期利率重算）。', 'One per term, up to 4. Rates are per day. Interest starts on the deposit day (day 1, settled at 00:00 Malaysia time); after N days it moves to demand automatically. No top-ups; early withdrawal is recalculated at the demand rate.')}</p></section></div>`; }
   const ymdStart = ymd => { const [y, m, d] = ymd.split('-').map(Number); return Date.UTC(y, m - 1, d) - 8 * 3600000; };
   act.bkTerm = el => { ui.bkFx = { term: +el.dataset.k, amt: '' }; App.render(); };
   act.bkFxGo = () => { const v = view(); const st = ui.bkFx; const amt = parseAmt((document.getElementById('bkFxAmt') || {}).value); if (!amt || isNaN(amt)) return toast(T('请输入有效金额（最多两位小数）', 'Enter a valid amount'), 'err');

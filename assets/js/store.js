@@ -2467,7 +2467,7 @@
   /* ===================== 克拉银行（只收克拉金 RM；金额全部整数 sen；利率用「百万分之几 / 天」整数保存） =====================
      · 利息每天马来西亚时间 00:00 结算前一天：当日利息 = 计息余额 × 每日利率；不足 1 sen 的尾数留着（frac，单位 1/1,000,000 sen），累积满 1 sen 才入账
      · 计息余额（basis）：'min' = 当天最低余额（当天新存入的钱隔天才开始计息；当天取出会降低计息余额）—— 待确认，后台可改成 'close'（结算当下余额）
-     · 定期：开户隔天开始计息，整整 N 天；第 N 天结算完自动转入活期；提前取出按「活期利率」重算全部已计息天数，退回钱包
+     · 定期：开户当天就开始计息（当天算第 1 天），整整 N 天；（12/3 之前开的旧定期 v<2 照旧：隔天开始）第 N 天结算完自动转入活期；提前取出按「活期利率」重算全部已计息天数，退回钱包
      · 由服务器每天第一次请求时补结算（离线 / 重启不会漏）；每一天只会结算一次（lastDay） */
   const BANK_TERMS = [7, 15, 30, 90]; const MICRO = 1000000;
   function bankCfgDefault() { return { on: true, demandMicro: 2000, fixedMicro: { 7: 3000, 15: 4000, 30: 5000, 90: 6000 }, minDeposit: 1000, maxDeposit: 0, basis: 'min' }; }
@@ -2484,7 +2484,7 @@
         const before = o.bal; o.bal += add; o.int += add; A.int += add; accts++; by[kind] += add; bankLog({ uid: u, type: 'interest', acct: acctId, kind, name: name || null, amt: add, base, micro, before, after: o.bal, day: D, at: ymdStart(ymdAdd(D, 1)) }); return add; };
       got += pay(A.demand, c.demandMicro, 'demand', 'demand');
       A.vaults.filter(v => v.status === 'active').forEach(v => { got += pay(v, c.demandMicro, 'vault', v.id, v.name); });
-      A.fixed.filter(f => f.status === 'active').forEach(f => { if (f.openDay < D) { const a = pay(f, f.micro, 'fixed', f.id, f.term + 'd'); f.days.push(a); got += a; }
+      A.fixed.filter(f => f.status === 'active').forEach(f => { if (f.v2 ? f.openDay <= D : f.openDay < D) { const a = pay(f, f.micro, 'fixed', f.id, f.term + 'd'); f.days.push(a); got += a; }
         if (ymdAdd(D, 1) >= f.endDay) { // 到期：转入活期（这一天的利息已经算在定期里，活期从明天才开始算，不会重复）
           const amt = f.bal; f.status = 'matured'; f.closedAt = ymdStart(ymdAdd(D, 1)); const before = A.demand.bal; A.demand.bal += amt;
           bankLog({ uid: u, type: 'fixed_mature', acct: f.id, kind: 'fixed', name: f.term + 'd', amt, from: 'fixed', to: 'demand', principal: f.principal, interest: f.int, before, after: A.demand.bal, day: D, at: f.closedAt });
@@ -2508,7 +2508,7 @@
   function bankFixedOpen(u, term, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const c = bankS().cfg; term = +term; if (!BANK_TERMS.includes(term) || !c.fixedMicro[term]) fail('BAD_TERM');
     const act = A.fixed.filter(f => f.status === 'active'); if (act.some(f => f.term === term)) fail('FIXED_TERM_TAKEN'); if (act.length >= 4) fail('FIXED_FULL');
     const a = depOk(amt); walletOut(u, a, { op: 'fixed_open', term }); const day = mytYmd(now());
-    const f = { id: uid('FD'), term, micro: c.fixedMicro[term], principal: a, bal: a, frac: 0, int: 0, openAt: now(), openDay: day, endDay: ymdAdd(day, term + 1), days: [], status: 'active' }; A.fixed.push(f);
+    const f = { id: uid('FD'), term, micro: c.fixedMicro[term], principal: a, bal: a, frac: 0, int: 0, openAt: now(), openDay: day, endDay: ymdAdd(day, term), v2: 1, days: [], status: 'active' }; A.fixed.push(f);
     bankLog({ uid: u, type: 'fixed_open', acct: f.id, kind: 'fixed', name: term + 'd', amt: a, from: 'wallet', to: 'fixed', micro: f.micro, before: 0, after: a, endAt: ymdStart(f.endDay) }); return { ok: true, id: f.id, endAt: ymdStart(f.endDay) }; })); }
   function fixedEarlyQuote(f, demandMicro) { // 提前取出：原始本金按活期利率，把已经计息的天数重算一次（同样的尾数规则）
     let bal = f.principal, frac = 0; f.days.forEach(() => { const [add, fr] = growMicro(bal, frac, demandMicro); bal += add; frac = fr; });
