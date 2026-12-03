@@ -264,6 +264,7 @@ function viewFor(me) {
     if (S.tasks2) { const T2 = S.tasks2; const gid = (C.guildOf(me) || {}).id || null;
       o.tasks2 = { cfg: T2.cfg, lastDay: T2.lastDay, hostExpDay: { [me]: (T2.hostExpDay || {})[me] || {} }, stats: { [me]: (T2.stats || {})[me] || {} }, claims: (T2.claims || []).filter(c => c.uid === me), log: [], defs: (T2.defs || []).filter(d => d.scope === 'official' || d.guildId === gid).map(d => { const cnt = {}; (T2.claims || []).forEach(c => { if (c.taskId === d.id) cnt[c.key] = (cnt[c.key] || 0) + 1; }); return Object.assign({}, d, { _taken: cnt }); }) }; } // 任务：只给自己的统计 / 领取；名额数先算好
     if (S.bank) o.bank = { cfg: S.bank.cfg, lastDay: S.bank.lastDay, accts: S.bank.accts[me] ? { [me]: S.bank.accts[me] } : {}, log: (S.bank.log || []).filter(e => e.uid === me), runs: [], cfgLog: [], totals: { interest: 0, byDay: {}, demand: 0, fixed: 0, vault: 0 } }; // 银行：只看自己的
+    o.koiLog = (S.koiLog || []).filter(e => e.uid === me); // 锦鲤称号记录：只看自己的
     o.xferRules = S.xferRules && S.xferRules[me] ? { [me]: S.xferRules[me] } : {}; // 转账限制：只看自己的
     if (S.games) { const recent = Date.now() - 2 * 86400000; o.games = Object.assign({}, S.games, { records: (S.games.records || []).filter(r => r.uid === me || r.at >= recent).slice(-3000), simLog: [] }); }
     o.notifications = { [me]: (S.notifications || {})[me] || [] };

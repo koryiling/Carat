@@ -407,7 +407,7 @@ console.log('\n[五大游戏：测试币币环境]');
     ok('游戏未开放（管理员测试）：奖品进测试背包，可拿来测试合成', !!tk && C.yyjMaterials(SUPER).some(m => m.key === tk));
     ok('测试背包的礼物不能送人、不算进正式背包', throws(() => C.gameBagSend(SUPER, v, tk, 1, 'g5tb3'), 'SIM_GIFT') === true && C.gameBagCount(SUPER, tk.split('|')[0]) === 0); C.setGameOpen(SUPER, 'yyj', true); }
   { // 装饰商城
-    const DAY = C.DAY; const it = C.S.mall.filter(m => m.deco); ok('装饰商城 32 款：头像框 10 / 气泡 10 / 尾灯 6 / 名片 6', it.length === 32 && ['frame', 'bubble', 'chattail', 'namecard'].map(c => it.filter(m => m.cat === c).length).join() === '10,10,6,6');
+    const DAY = C.DAY; const it = C.S.mall.filter(m => m.deco && !m.titleOnly); ok('装饰商城 32 款：头像框 10 / 气泡 10 / 尾灯 6 / 名片 6', it.length === 32 && ['frame', 'bubble', 'chattail', 'namecard'].map(c => it.filter(m => m.cat === c).length).join() === '10,10,6,6');
     ok('取消的分类不再出售（坐骑 / 进场等）', !C.S.mall.some(m => m.listed && !m.deco && ['vehicle', 'entrance'].includes(m.cat)));
     C.walletOp(SUPER, v, 'coin', 'add', 100000, '', 'dc0'); const F = 'dc_frame_emerald_blossom', c0 = C.S.users[v].coins; const r7 = C.buyDeco(v, F, 'd7', 'dc1'); const inst = () => C.S.inventory[v].find(i => i.itemId === F && i.source === 'mall');
     ok('7 天：扣 500，到期 = 购买时间 + 168 小时', C.S.users[v].coins === c0 - 500 && Math.abs(inst().expiresAt - (C.now() + 7 * DAY)) < 5000);
@@ -759,6 +759,25 @@ console.log('金钱诱惑 · 工作系统');
   ok('红包：5 分钟后开启的红包，开启前不能领', throws(() => C.hbClaim(ps[0], h4, 'h4a'), 'HB_NOT_OPEN') === true && p4().endAt - p4().openAt === 300000);
   const c4 = coins(S0); setT(p4().endAt + 1000); C.hbSettle(); ok('红包：完全没人领 → 全额退款、不产生锦鲤', p4().refund === 100 && !p4().second && coins(S0) === c4 + 100);
   ok('红包：记录 / 帐单（发出、领取、二次中奖、退款都有钱包帐单）', ['hb_send', 'hb_recv', 'hb_king2', 'hb_refund'].every(cat => C.S.ledger.some(e => e.cat === cat)));
+  // ===== 锦鲤称号 =====
+  const H = 3600000; const near = (a, b) => Math.abs(a - b) < 50; const inst = (u, id) => (C.S.inventory[u] || []).find(i => i.itemId === id && i.source === 'koi'); const klog = hid => (C.S.koiLog || []).filter(e => e.hb === hid);
+  const kw = ps[got.findIndex(g => g.king)]; const kc = p2().claims.find(c => c.king);
+  ok('锦鲤称号：66 红包锦鲤自动获得「幸运锦鲤」72 小时（从中奖时间算），有记录、有房间特效消息', !!inst(kw, 'tt_lucky') && near(inst(kw, 'tt_lucky').expiresAt, kc.at + 72 * H) && klog(h2).length === 1 && klog(h2)[0].kind === 'first' && (C.S.roomMsgs[rid] || []).some(m => m.kind === 'koi' && m.hb === h2 && m.uid === kw && m.amt === 60));
+  ok('锦鲤称号：普通红包不产生称号', klog(h1).length === 0 && !(C.S.roomMsgs[rid] || []).some(m => m.kind === 'koi' && m.hb === h1));
+  { const w = p3().second.uid; ok('锦鲤称号：666 二次抽中也发「天选锦鲤」168 小时', !!inst(w, 'tt_chosen') && klog(h3).length === 1 && klog(h3)[0].kind === 'second' && near(inst(w, 'tt_chosen').expiresAt, p3().second.at + 168 * H)); }
+  C.hbSettle(); C.hbClaim(ps[0], h2, 'h2c0'); ok('锦鲤称号：重复结算 / 重复请求不会重复发、不会重复累加', klog(h2).length === 1 && klog(h3).length === 1 && near(inst(kw, 'tt_lucky').expiresAt, kc.at + 72 * H));
+  const forceKing = (hid, i) => C.tx(() => { const p = C.S.hb.packets.find(x => x.id === hid); p.shares.splice(i, 0, p.shares.splice(p.king, 1)[0]); p.king = i; });
+  const winAs = (u, type, tag) => { setT(C.now() + 1000); const other = ps.find(x => x !== u); const id = C.hbSend(S0, rid, type, 0, 2, '', false, 'kw' + tag).id; forceKing(id, 0); C.hbClaim(u, id, 'kwa' + tag); C.hbClaim(other, id, 'kwb' + tag); return id; };
+  const e0 = inst(kw, 'tt_lucky').expiresAt; setT(C.now() + 10 * H); winAs(kw, '66', 1); ok('锦鲤称号：还没到期又中 → 在原到期时间上再加 72 小时', inst(kw, 'tt_lucky').expiresAt === e0 + 72 * H && (C.S.inventory[kw] || []).filter(i => i.itemId === 'tt_lucky').length === 1);
+  winAs(kw, '666', 2); ok('锦鲤称号：两款各自计算，可以同时拥有', !!inst(kw, 'tt_lucky') && !!inst(kw, 'tt_chosen') && near(inst(kw, 'tt_chosen').expiresAt, C.now() + 168 * H));
+  C.equip(kw, inst(kw, 'tt_lucky').instId); ok('锦鲤称号：佩戴幸运锦鲤', C.koiTitleOf(kw).id === 'tt_lucky');
+  C.equip(kw, inst(kw, 'tt_chosen').instId); ok('锦鲤称号：同一时间只能佩戴一个（换成天选，幸运自动卸下）', C.koiTitleOf(kw).id === 'tt_chosen' && !inst(kw, 'tt_lucky').equipped);
+  C.unequip(kw, inst(kw, 'tt_chosen').instId); ok('锦鲤称号：可以全部不佩戴', C.koiTitleOf(kw) === null);
+  C.equip(kw, inst(kw, 'tt_lucky').instId); setT(inst(kw, 'tt_lucky').expiresAt + 1000); ok('锦鲤称号：到期自动卸下，不会自动换成另一个（天选还没到期）', C.koiTitleOf(kw) === null && !C.isExpired(inst(kw, 'tt_chosen')) && throws(() => C.equip(kw, inst(kw, 'tt_lucky').instId), 'EXPIRED') === true);
+  winAs(kw, '66', 3); ok('锦鲤称号：过期后再中 → 从现在开始算 72 小时，记录永久保留', near(inst(kw, 'tt_lucky').expiresAt, C.now() + 72 * H) && C.S.koiLog.filter(e => e.uid === kw && e.title === 'tt_lucky').length === 3);
+  { setT(C.now() + 1000); const id = C.hbSend(S0, rid, '66', 0, 3, '', false, 'kwoff').id; forceKing(id, 2); C.hbClaim(ps[3], id, 'kwo1'); C.hbClaim(ps[4], id, 'kwo2'); C.leaveRoom(ps[3], rid); C.leaveRoom(ps[4], rid); C.tx(() => { C.S.users[ps[3]].online = false; C.S.users[ps[4]].online = false; });
+    setT(C.now() + 301000); C.hbSettle(); const w = C.S.hb.packets.find(p => p.id === id).second.uid; ok('锦鲤称号：中奖者已经离开房间 / 离线，二次抽中照样发奖金和称号', !!inst(w, 'tt_lucky') && klog(id).length === 1 && klog(id)[0].kind === 'second'); }
+  ok('锦鲤称号：不能购买（不在商城上架）', C.S.mall.filter(m => m.cat === 'title').every(m => !m.listed) && throws(() => C.buyDeco(ps[0], 'tt_lucky', 'd7', 'kbuy'), 'NOT_FOUND') === true);
   C.tx(() => { C.S.meta.timeOffset = 0; });
 }
 

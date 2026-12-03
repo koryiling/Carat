@@ -557,7 +557,7 @@
     const u = s.uid && user(s.uid); const talking = s.uid && recentTalk[s.uid] && Date.now() - recentTalk[s.uid] < 3500;
     const eq = u ? C.equippedOf(s.uid) : {};
     return `<button class="seat ${i === 0 ? 'host' : ''} ${talking ? 'talking' : ''}" data-a="seat" data-i="${i}" data-r="${r.id}">
-      <div class="seat-ring">${u ? ava(s.uid, i === 0 ? 62 : 54, { link: false }) : `<span class="seat-empty">${icon(s.locked ? 'lock' : 'mic')}</span>`}${s.muted && u ? `<i class="seat-mute">${icon('micOff')}</i>` : ''}</div>
+      <div class="seat-ring">${u ? ava(s.uid, i === 0 ? 62 : 54, { link: false }) : `<span class="seat-empty">${icon(s.locked ? 'lock' : 'mic')}</span>`}${s.muted && u ? `<i class="seat-mute">${icon('micOff')}</i>` : ''}${u && App.koiBadge ? App.koiBadge(s.uid, 'seat') : ''}</div>
       ${i === 0 ? `<span class="seat-role">${L('主持', 'Host')}</span>` : u && r.admins.includes(s.uid) ? `<span class="seat-role adm">${L('房管', 'Mod')}</span>` : ''}
       <div class="seat-name ellipsis">${u ? esc(u.nickname) : (i + 1) + L(' 号麦', '')}</div>
       ${u ? `<div class="seat-lv"><span class="heart-pill" title="${L('心动值（本小时）', 'Heartbeat (this hour)')}">${icon('heart')}${num(C.heartOf(r.id, s.uid))}</span>${eq.voiceprint ? `<i class="vprint" style="--vc:${eq.voiceprint.color}"><b></b><b></b><b></b><b></b></i>` : ''}</div>` : `<div class="seat-lv"><span class="tiny" style="opacity:.6">${s.locked ? L('已锁', 'Locked') : L('空麦', 'Empty')}</span></div>`}
@@ -565,6 +565,7 @@
   }
   function msgHtml(m) {
     if (m.kind === "hb") return App.hbMsg ? App.hbMsg(m) : ""; // 红包消息
+    if (m.kind === "koi") return App.koiMsg ? App.koiMsg(m) : ""; // 锦鲤中奖
     if (m.kind === 'sys') return `<div class="rmsg sys">${esc(T(m.text))}</div>`;
     if (m.kind === 'step') { const a = user(m.uid), h = user(m.host); return a && h ? `<div class="rmsg sys step">${L(`${esc(a.nickname)} 踩着 ${esc(h.nickname)} 的脚印进入了房间。`, `${esc(a.nickname)} followed ${esc(h.nickname)}'s footsteps into the room.`)}</div>` : ''; }
     const u = user(m.uid); if (!u) return '';
@@ -581,7 +582,7 @@
     const tail = eq.taillight && !eq.taillight.deco ? `<i class="taillight" style="color:${eq.taillight.color}">${eq.taillight.id === 'tl_heart' ? '♥' : '★'}</i>` : '';
     const at = (m.mentions || []).includes(App.me); const q = m.replyTo ? `<div class="rm-quote">${esc((user(m.replyTo.uid) || {}).nickname || '')}：${esc(m.replyTo.text)}</div>` : '';
     const hl = hostLv(m.uid);
-    return `<div class="rmsg ${at ? 'at-me' : ''}" id="rm-${m.id}"><div class="rm-meta">${lvPill(m.uid)}${vipPill(m.uid)}${hostBadge(m.uid)}<b data-a="profile" data-id="${m.uid}">${esc(u.nickname)}</b>${App.dcBadge ? App.dcBadge(m.uid) : ''}${decoTail(m.uid) || ((hl >= 3 ? '<img class="host-tail" src="assets/host/item3.webp" alt="">' : '') + tail)}</div>${(() => { const db = decoBubble(m.uid, q + esc(m.text), m.text, 'rm-bubble'); return db ? db.replace('<div class="rm-bubble', '<div data-a="replyMsg" data-id="' + m.id + '" class="rm-bubble') : `<div class="rm-bubble ${hl >= 2 ? 'host-bubble' : ''}" data-a="replyMsg" data-id="${m.id}" ${eq.bubble && !eq.bubble.deco ? `style="background:${eq.bubble.color};color:var(--ink)"` : ''}>${q}${esc(m.text)}</div>`; })()}</div>`;
+    return `<div class="rmsg ${at ? 'at-me' : ''}" id="rm-${m.id}"><div class="rm-meta">${lvPill(m.uid)}${vipPill(m.uid)}${hostBadge(m.uid)}<b data-a="profile" data-id="${m.uid}">${esc(u.nickname)}</b>${App.koiBadge ? App.koiBadge(m.uid, 'chat') : ''}${App.dcBadge ? App.dcBadge(m.uid) : ''}${decoTail(m.uid) || ((hl >= 3 ? '<img class="host-tail" src="assets/host/item3.webp" alt="">' : '') + tail)}</div>${(() => { const db = decoBubble(m.uid, q + esc(m.text), m.text, 'rm-bubble'); return db ? db.replace('<div class="rm-bubble', '<div data-a="replyMsg" data-id="' + m.id + '" class="rm-bubble') : `<div class="rm-bubble ${hl >= 2 ? 'host-bubble' : ''}" data-a="replyMsg" data-id="${m.id}" ${eq.bubble && !eq.bubble.deco ? `style="background:${eq.bubble.color};color:var(--ink)"` : ''}>${q}${esc(m.text)}</div>`; })()}</div>`;
   }
   act.shareRoom = () => { const url = location.href; (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject()).then(() => toast(L('房间链接已复制', 'Room link copied'), 'ok')).catch(() => toast(url)); };
   act.roomSend = () => {
@@ -600,8 +601,8 @@
     return (S().broadcasts || []).filter(b => (b.scope || 'global') === 'global').slice(-40).map(b => {
       const fu = user(b.from); if (!fu) return '';
       if (b.kind === 'hb') return App.hbSquare ? App.hbSquare(b) : ''; // 红包卡片
-      if (b.kind === 'game') return `<div class="rmsg square">${icon('sparkle')} <b>${esc(fu.nickname)}</b> ${L('在游戏中获得', 'won')} 「${esc(T(b.label))}」 <span class="g-val">${icon('diamond')}${num(b.total)}</span></div>`;
-      const g = gift(b.giftId); const tos = b.tos || [b.to]; return g ? `<div class="rmsg square">${icon('sparkle')} <b>${esc(fu.nickname)}</b> ${L('送给', 'sent')} ${tos.length > 1 ? L(`${tos.length} 人`, `${tos.length} people`) : `<b>${esc((user(tos[0]) || {}).nickname || '')}</b>`} 「${esc(T(g.name))}」${b.qty > 1 ? ' ×' + b.qty : ''}${b.total ? ` <span class="g-val">${icon('diamond')}${num(b.total)}</span>` : ''}</div>` : '';
+      if (b.kind === 'game') return `<div class="rmsg square">${icon('sparkle')} <b>${esc(fu.nickname)}</b>${App.koiBadge ? App.koiBadge(b.from, 'chat') : ''} ${L('在游戏中获得', 'won')} 「${esc(T(b.label))}」 <span class="g-val">${icon('diamond')}${num(b.total)}</span></div>`;
+      const g = gift(b.giftId); const tos = b.tos || [b.to]; return g ? `<div class="rmsg square">${icon('sparkle')} <b>${esc(fu.nickname)}</b>${App.koiBadge ? App.koiBadge(b.from, 'chat') : ''} ${L('送给', 'sent')} ${tos.length > 1 ? L(`${tos.length} 人`, `${tos.length} people`) : `<b>${esc((user(tos[0]) || {}).nickname || '')}</b>`} 「${esc(T(g.name))}」${b.qty > 1 ? ' ×' + b.qty : ''}${b.total ? ` <span class="g-val">${icon('diamond')}${num(b.total)}</span>` : ''}</div>` : '';
     }).join('');
   }
   App.stickerPanel = (target) => {
@@ -637,7 +638,7 @@
     }
     const u = user(s.uid); const isMe = s.uid === App.me; const isAdm = r.admins.includes(s.uid);
     const nc = C.equippedOf(s.uid).namecard; // 装饰商城个人名片：美工底图 + 程序显示的真实资料（不用图上的示范文字）
-    modal({ id: 'seatM', sheet: true, title: '', body: `${nc && nc.deco ? App.nameCard(s.uid, nc) : `<div class="mini-card">${ava(s.uid, 72)}<div><div class="row"><b style="font-size:17px">${esc(u.nickname)}</b>${gMark(s.uid)}</div><div class="row mt8">${lvPill(s.uid)}${vipPill(s.uid)}<span class="tiny muted">ID ${u.displayId}</span></div><div class="small muted mt8">${esc(u.signature)}</div></div></div>`}
+    modal({ id: 'seatM', sheet: true, title: '', body: `${nc && nc.deco ? App.nameCard(s.uid, nc) : `<div class="mini-card">${ava(s.uid, 72)}<div><div class="row"><b style="font-size:17px">${esc(u.nickname)}</b>${gMark(s.uid)}</div><div class="row mt8">${lvPill(s.uid)}${vipPill(s.uid)}<span class="tiny muted">ID ${u.displayId}</span></div><div class="small muted mt8">${esc(u.signature)}</div></div></div>`}${App.koiPlate ? `<div class="koi-pwrap">${App.koiPlate(s.uid)}</div>` : ''}
       <div class="action-grid">
         <button data-a="profile" data-id="${s.uid}">${icon('me')}<span>${L('主页', 'Profile')}</span></button>
         ${isMe ? '' : `<button data-a="openGift" data-to="${s.uid}">${icon('gift')}<span>${L('送礼', 'Gift')}</span></button><button data-a="atUser" data-id="${s.uid}">${icon('at')}<span>@TA</span></button>`}

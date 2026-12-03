@@ -399,6 +399,7 @@
       <div class="pv-banner">${bannerOf(id, 'sunset')}</div>
       <div class="pv-head">${framedAva(id, o.preview ? 104 : 120)}<div class="pv-id"><h2>${esc(u.nickname)} ${App.dcBadge ? App.dcBadge(id) : ''} ${u.gender ? `<span class="gender ${u.gender}">${u.gender === 'F' ? '♀' : '♂'}</span>` : ''}</h2>
         <div class="hero-meta">ID: ${u.displayId} ${lvPill(id)}${A.charmPill(C.charmOf(C.charmValue(id)).level)}${vipPill(id)}${App.hostBadge(id)}${App.collBadge(id)}${titleBadge(id)}</div>
+        ${App.koiPlate && App.koiPlate(id) ? `<div class="koi-pwrap">${App.koiPlate(id)}</div>` : ''}
         <div class="hero-meta"><span class="${online ? 'on-dot' : 'off-dot'}">● ${online ? L('在线', 'Online') : L('离线', 'Offline')}</span>${u.region ? `<span>· ${esc(u.region)}</span>` : ''}</div>
         <div class="hero-sign">${esc(u.signature || '')}</div></div></div>
       ${room && !hideRoom && !self ? `<div class="hero-room" data-a="stepRoom" data-id="${room.id}" data-host="${id}"><span class="room-thumb">${A.cover(room.cover)}</span><div class="grow"><div class="tiny muted">${L('TA 正在房间', 'Currently in room')}</div><b>${esc(T(room.name))}</b></div><span class="btn xs">${L('进入', 'Join')}</span></div>` : ''}
@@ -430,7 +431,7 @@
               <div class="hero2-info"><h2>${esc(u.nickname)} ${App.dcBadge ? App.dcBadge(App.me) : ''} <span class="heart">♡</span><button class="icon-btn sm-ic" data-a="go" data-to="edit">${icon('edit')}</button></h2>
                 <div class="hero-meta"><span class="copy" data-a="copyId" data-v="${u.displayId}">ID: ${u.displayId} ${icon('log')}</span>${gMark(App.me)}${lvPill(App.me)}${A.charmPill(C.charmOf(C.charmValue(App.me)).level)}${vipPill(App.me)}${App.hostBadge(App.me)}${App.collBadge(App.me)}${titleBadge(App.me)}</div>
                 <div class="hero-meta">${icon('globe')}<span>${esc(u.region || '—')}</span><span class="sep">·</span><span class="meta-ic">${icon('calendar')}${bday(u)}</span><span class="sep">·</span><span>${L('加入时间：', 'Joined: ')}${joinDate(u.createdAt)}</span></div>
-                <div class="hero-sign" data-a="go" data-to="edit">${esc(u.signature || L('写一句签名吧', 'Add a signature'))}</div></div>
+                ${App.koiPlate && App.koiPlate(App.me) ? `<div class="koi-pwrap">${App.koiPlate(App.me)}</div>` : ''}<div class="hero-sign" data-a="go" data-to="edit">${esc(u.signature || L('写一句签名吧', 'Add a signature'))}</div></div>
             </div>
             <div class="hero2-stats">${statsRow(App.me)}</div>
             <div class="hero2-wallet">${walletLux()}</div>
@@ -745,7 +746,8 @@
   App.itemPreview = itemPreview;
   /* ===================== 装饰商城（头像框 / 聊天气泡 / 聊天尾灯 / 个人名片） ===================== */
   const DCATS = [['frame', '头像框', 'Avatar Frame'], ['bubble', '聊天气泡', 'Chat Bubble'], ['chattail', '聊天尾灯', 'Chat Tail'], ['namecard', '个人名片', 'Profile Card']];
-  const DSRC = { mall: ['普通商城购买', 'Shop purchase'], vip: ['VIP 专属', 'VIP perk'], host: ['主播等级专属', 'Host level perk'], rank: ['排行榜奖励', 'Ranking reward'], event: ['活动奖励', 'Event reward'], admin: ['Admin 发放', 'Admin grant'], redeem: ['兑换码领取', 'Redeem code'] };
+  const DSRC = { mall: ['普通商城购买', 'Shop purchase'], vip: ['VIP 专属', 'VIP perk'], host: ['主播等级专属', 'Host level perk'], rank: ['排行榜奖励', 'Ranking reward'], event: ['活动奖励', 'Event reward'], admin: ['Admin 发放', 'Admin grant'], redeem: ['兑换码领取', 'Redeem code'], koi: ['红包锦鲤', 'Red packet koi'] };
+  const DMCATS = DCATS.concat([['title', '称号', 'Titles']]); // 我的装饰多一个「称号」（只能靠活动获得，商城不卖）
   const DUR3 = [['d7', '7 天', '7 days'], ['d30', '30 天', '30 days'], ['perm', '永久', 'Permanent']];
   const fmtLeftD = ms => { if (ms === Infinity) return L('永久', 'Permanent'); const d = Math.floor(ms / C.DAY), h = Math.floor(ms % C.DAY / 3600000); return d ? L(d + ' 天 ' + h + ' 小时', d + 'd ' + h + 'h') : L(h + ' 小时 ' + Math.floor(ms % 3600000 / 60000) + ' 分', h + 'h ' + Math.floor(ms % 3600000 / 60000) + 'm'); };
   const myDeco = id => (S().inventory[App.me] || []).find(i => i.itemId === id && i.source === 'mall');
@@ -790,16 +792,16 @@
         foot: '<div class="row" style="gap:8px"><button class="btn ghost grow" data-a="closeModal">' + L('稍后佩戴', 'Later') + '</button><button class="btn grow" data-a="decoWearNow" data-id="' + iid + '">' + L('立即佩戴', 'Wear now') + '</button></div>' }); }); }
   act.decoWearNow = el => { if (guard(() => C.equip(App.me, el.dataset.id))) { closeAll(); toast(L('已佩戴', 'Now wearing'), 'ok'); App.render(); } };
   // 我的装饰
-  function mallMine() { if (!DCATS.some(c => c[0] === ui.decoMineCat)) ui.decoMineCat = 'frame'; const k = ui.decoMineCat;
+  function mallMine() { if (!DMCATS.some(c => c[0] === ui.decoMineCat)) ui.decoMineCat = 'frame'; const k = ui.decoMineCat;
     const inv = (S().inventory[App.me] || []).map(i => ({ i, it: S().mall.find(m => m.id === i.itemId) })).filter(x => x.it && (x.it.cat === k || (k === 'chattail' && x.it.cat === 'taillight')));
     const live = inv.filter(x => !C.isExpired(x.i)).sort((a, b) => (b.i.equipped - a.i.equipped) || ((a.i.perm ? 0 : 1) - (b.i.perm ? 0 : 1))); const past = inv.filter(x => C.isExpired(x.i));
     const row = ({ i, it }) => { const exp = C.isExpired(i); const src = DSRC[i.source] || [i.source ? i.source : '商城（旧）', i.source || 'Shop (old)'];
-      return '<div class="dm-row ' + (exp ? 'exp' : '') + ' ' + (i.equipped ? 'on' : '') + '"><div class="dm-img">' + (it.art ? '<img src="' + (it.art.preview || it.art.main) + '" alt="">' : '<i class="sw" style="background:' + (it.color || '#ddd') + '"></i>') + '</div><div class="dm-t"><b>' + esc(T(it.name)) + '</b>' + (i.equipped ? '<span class="tag green">' + L('佩戴中', 'Wearing') + '</span>' : '') + (i.perm ? '<span class="tag gold">' + L('永久', 'Permanent') + '</span>' : '') + (exp ? '<span class="tag gray">' + L('已过期', 'Expired') + '</span>' : '') +
+      return '<div class="dm-row ' + (exp ? 'exp' : '') + ' ' + (i.equipped ? 'on' : '') + '"><div class="dm-img ' + (it.cat === 'title' ? 'dm-title' : '') + '">' + (it.cat === 'title' && App.koiPlateItem ? App.koiPlateItem(it) : it.art ? '<img src="' + (it.art.preview || it.art.main) + '" alt="">' : '<i class="sw" style="background:' + (it.color || '#ddd') + '"></i>') + '</div><div class="dm-t"><b>' + esc(T(it.name)) + '</b>' + (i.equipped ? '<span class="tag green">' + L('佩戴中', 'Wearing') + '</span>' : '') + (i.perm ? '<span class="tag gold">' + L('永久', 'Permanent') + '</span>' : '') + (exp ? '<span class="tag gray">' + L('已过期', 'Expired') + '</span>' : '') +
         '<div class="tiny muted">' + L('来源：', 'Source: ') + L(src[0], src[1]) + ' · ' + L('获得：', 'Got: ') + new Date(i.acquiredAt || 0).toLocaleDateString() + '</div><div class="tiny">' + (i.perm ? L('永久拥有', 'Owned forever') : exp ? L('已于 ', 'Expired ') + (i.expiresAt ? new Date(i.expiresAt).toLocaleString() : '') + L(' 到期', '') : L('剩余 ', 'Left ') + '<b>' + fmtLeftD(C.remainingOf(i)) + '</b>' + (i.expiresAt ? L(' · 到期 ', ' · until ') + new Date(i.expiresAt).toLocaleString() : L(' · 佩戴时计时（旧规则）', ' · counts while worn (old rule)'))) + '</div></div>' +
         '<div class="dm-act">' + (exp ? '' : i.equipped ? '<button class="btn xs ghost" data-a="unequip" data-id="' + i.instId + '">' + L('卸下', 'Take off') + '</button>' : '<button class="btn xs" data-a="equip" data-id="' + i.instId + '">' + L('佩戴', 'Wear') + '</button>') + '</div></div>'; };
     return '<div class="page dshop">' + back(L('我的装饰', 'My decorations'), '<button class="btn sm soft" data-a="mallMine">' + icon('shop') + ' ' + L('装饰商城', 'Shop') + '</button>') +
-      '<div class="ds-tabs row-tabs">' + DCATS.map(([kk, zh, en]) => '<button class="' + (k === kk ? 'on' : '') + '" data-a="decoMineCat" data-k="' + kk + '">' + L(zh, en) + '</button>').join('') + '</div>' +
-      '<div class="dm-list">' + (live.map(row).join('') || '<div class="empty small muted">' + L('这个分类还没有装饰，去商城看看吧', 'Nothing here yet — visit the shop') + '</div>') + '</div>' +
+      '<div class="ds-tabs row-tabs">' + DMCATS.map(([kk, zh, en]) => '<button class="' + (k === kk ? 'on' : '') + '" data-a="decoMineCat" data-k="' + kk + '">' + L(zh, en) + '</button>').join('') + '</div>' +
+      '<div class="dm-list">' + (live.map(row).join('') || '<div class="empty small muted">' + (k === 'title' ? L('还没有称号。在 66 / 666 红包成为锦鲤就能获得「幸运锦鲤」/「天选锦鲤」。', 'No titles yet. Become the koi of a 66 / 666 red packet to earn Lucky Koi / Chosen Koi.') : L('这个分类还没有装饰，去商城看看吧', 'Nothing here yet — visit the shop')) + '</div>') + '</div>' + (k === 'title' ? '<p class="tiny muted mt8">' + L('幸运锦鲤：66 红包锦鲤，每次 +72 小时；天选锦鲤：666 红包锦鲤，每次 +168 小时。重复中奖在剩余时间上累加，两款各自计算；同一时间只能佩戴一个，到期自动卸下。', 'Lucky Koi: 66 packet koi, +72h each time. Chosen Koi: 666 packet koi, +168h each time. Wins stack on the time left; one title worn at a time; it comes off when it expires.') + '</p>' : '') +
       (past.length ? '<h4 class="mt16 mb8">' + L('已过期（历史）', 'Expired (history)') + '</h4><div class="dm-list">' + past.map(row).join('') + '</div>' : '') +
       '<p class="tiny muted mt8">' + L('每个分类同时只能佩戴一款；换装会自动卸下原来的（不会删除）。有效期从获得时开始连续计算，卸下不会暂停；到期自动卸下、恢复默认。装饰不能当礼物赠送或交易。', 'One per category; switching takes the old one off (not deleted). Time counts continuously from purchase — taking it off does not pause it. Expired items come off automatically. Decorations cannot be gifted or traded.') + '</p></div>'; }
   act.decoMineCat = el => { ui.decoMineCat = el.dataset.k; App.render(); };
