@@ -587,7 +587,7 @@
   function vipSpend(userId) {
     const since = now() - S.config.vip.periodDays * DAY;
     // 2026-11-27：只算自己充值得到的币币（含后台代充）；收礼返币、首充额外赠币、奖励都不算
-    return S.ledger.filter(e => e.userId === userId && e.wallet === 'coin' && (e.cat === 'recharge' || e.cat === 'dc_topup') && e.amount > 0 && e.at >= since).reduce((a, e) => a + e.amount, 0) + (typeof hbVip === 'function' ? hbVip(userId, since) : 0); // 红包：开关预设关闭（避免跟充值重复计算，待确认）
+    return S.ledger.filter(e => e.userId === userId && e.wallet === 'coin' && (e.cat === 'recharge' || e.cat === 'dc_topup') && e.amount > 0 && e.at >= since).reduce((a, e) => a + e.amount, 0); // 红包不算 VIP（已确认）
   }
   function vipLevel(userId) {
     const u = S.users[userId]; if (!u) return 0;
@@ -2688,7 +2688,6 @@
   function hbCatchUp() { const t = now(); let n = 0; hbr().packets.forEach(p => { if (p.status === 'waiting' && t >= p.openAt) p.status = 'open'; if (hbActive(p) && t >= p.endAt) { hbFinish(p); n++; } }); return n; }
   function hbDue() { const t = now(); return !!S.hb && S.hb.packets.some(p => (p.status === 'waiting' && t >= p.openAt) || (hbActive(p) && t >= p.endAt)); }
   function hbSettle() { return tx(() => ({ ok: true, n: hbCatchUp() })); }
-  function hbVip(u, since) { const c = hbr().cfg; if (!c.vipCount) return 0; return hbr().packets.filter(p => p.from === u && p.settledAt && p.settledAt >= since).reduce((a, p) => a + p.vipAmt, 0); } // 待确认：VIP 目前只算充值
   function hbView(hid) { const p = hbr().packets.find(x => x.id === hid); if (!p) return null; const t = now(); const st = p.status === 'waiting' && t >= p.openAt ? 'open' : (hbActive(p) && t >= p.endAt ? 'ending' : p.status);
     return Object.assign({}, p, { state: st, left: p.count - p.claims.length }); }
   G.CaratStore = {
