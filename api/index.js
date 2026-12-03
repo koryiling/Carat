@@ -31,7 +31,7 @@ const ACT = {
   reviewGuildExit: 0, setGuildRole: 0, claimTask: 0, toggleFollow: 0, toggleBlock: 0, togglePinUser: 0, sendDm: 0, setConv: 0,
   deleteConvs: 0, postMoment: 0, deleteMoment: 0, reactMoment: 0, commentMoment: 0, report: 0, roomStep: 0, setFanMedalName: 0,
   applyRoom: 0, saveAdmin: 0, setAdminStatus: 0, walletOp: 0, takedownMoment: 0, dismissReport: 0, reviewRoomApp: 0,
-  createOfficialRoom: 0, setRoomStatus: 0, resolveReport: 0, bankDeposit: 0, bankWithdraw: 0, bankFixedOpen: 0, bankFixedEarly: 0, bankVaultOpen: 0, bankVaultRename: 0, bankVaultClose: 0, bankVaultIn: 0, bankVaultOut: 0, adminBankCfg: 0, taskClaim: 0, taskClaimAll: 0, adminTaskSave: 0, adminTaskStatus: 0, guildTaskCreate: 0, guildTaskEnd: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
+  createOfficialRoom: 0, setRoomStatus: 0, resolveReport: 0, bankDeposit: 0, bankWithdraw: 0, bankFixedOpen: 0, bankFixedEarly: 0, bankVaultOpen: 0, bankVaultRename: 0, bankVaultClose: 0, bankVaultIn: 0, bankVaultOut: 0, adminBankCfg: 0, taskClaim: 0, taskClaimAll: 0, adminTaskSave: 0, adminTaskStatus: 0, guildTaskCreate: 0, guildTaskEnd: 0, hbSend: 0, hbClaim: 0, adminSetRoomAdmin: 0, assignRoomToGuild: 0, dissolveGuild: 0, updateGuildProfile: 0,
   saveGift: 0, setGiftListed: 0, saveMallItem: 0, setMallListed: 0, setCodeActive: 0, createCode: 0, setUserStatus: 0,
   resetUserPw: 0, deleteUserPw: 0, reviewGuildApp: 0, guildRemoveMember: 0, privacyLog: 0, openBox: 0, dwwBet: 0, yyjBuy: 0,
   workStart: 0, workSubmit: 0, workSettle: 0, workSave: 0, workResume: 0, idleStart: 0, idleStop: 0, idleClaim: 0, adminWorkCfg: 0,
@@ -112,6 +112,7 @@ async function compactState() {
   for (const e of S.ledger) { if (isGame(e)) { rows.push({ id: 'L' + e.id, uid: e.userId, kind: 'ledger', at: Math.floor(+e.at || 0), data: JSON.stringify(e) }); if (rows.length >= 5000) break; } }
   const nL = rows.length;
   if (S.tasks2) { const cutC = Date.now() - 10 * 86400000; const daily = new Set((S.tasks2.defs || []).filter(d => d.cat === 'daily' || d.cat === 'weekly').map(d => d.id)); for (const e of S.tasks2.log || []) { if (e.at < cut) { rows.push({ id: 'T' + e.id, uid: e.uid || '', kind: 'task', at: Math.floor(+e.at || 0), data: JSON.stringify(e) }); if (rows.length >= 9000) break; } } for (const c of S.tasks2.claims || []) { if (c.at < cutC && daily.has(c.taskId)) { rows.push({ id: 'TC' + c.id, uid: c.uid, kind: 'taskclaim', at: Math.floor(+c.at || 0), data: JSON.stringify(c) }); if (rows.length >= 9000) break; } } }
+  if (S.hb) for (const p of S.hb.packets || []) { if (p.settledAt && p.settledAt < cut) { const who = new Set([p.from, ...p.claims.map(c => c.uid)]); who.forEach(u => rows.push({ id: 'H' + p.id + '_' + u, uid: u, kind: 'hb', at: Math.floor(p.createdAt), data: JSON.stringify(p) })); if (rows.length >= 9000) break; } } // 红包：每个相关的人各存一份（我发出的 / 我收到的）
   if (S.bank) for (const e of S.bank.log || []) { if (e.at < cut) { rows.push({ id: 'B' + e.id, uid: e.uid, kind: 'bank', at: Math.floor(+e.at || 0), data: JSON.stringify(e) }); if (rows.length >= 9000) break; } }
   for (const r of S.workRecs || []) { if (r.at < cut) { rows.push({ id: 'W' + r.id, uid: r.uid, kind: 'work', at: Math.floor(+r.at || 0), data: JSON.stringify(r) }); if (rows.length >= 9000) break; } }
   if (G && G.records) for (const r of G.records) { if (r.at < cut) { rows.push({ id: 'R' + r.id, uid: r.uid, kind: 'grec', at: Math.floor(+r.at || 0), data: JSON.stringify(r) }); if (rows.length >= 8000) break; } }
@@ -119,7 +120,7 @@ async function compactState() {
   if (!rows.length) return 0;
   for (let i = 0; i < rows.length; i += 1000) await db()`insert into carat_archive ${db()(rows.slice(i, i + 1000))} on conflict (id) do nothing`; // 先存好，再从资料里拿掉
   const gone = new Set(rows.map(r => r.id));
-  S.ledger = S.ledger.filter(e => !gone.has('L' + e.id)); if (S.bank) S.bank.log = S.bank.log.filter(e => !gone.has('B' + e.id)); if (S.tasks2) { S.tasks2.log = S.tasks2.log.filter(e => !gone.has('T' + e.id)); S.tasks2.claims = S.tasks2.claims.filter(c => !gone.has('TC' + c.id)); } if (G && G.records) G.records = G.records.filter(r => !gone.has('R' + r.id)); if (S.workRecs) S.workRecs = S.workRecs.filter(r => !gone.has('W' + r.id));
+  S.ledger = S.ledger.filter(e => !gone.has('L' + e.id)); if (S.bank) S.bank.log = S.bank.log.filter(e => !gone.has('B' + e.id)); if (S.hb) S.hb.packets = S.hb.packets.filter(p => !gone.has('H' + p.id + '_' + p.from)); if (S.tasks2) { S.tasks2.log = S.tasks2.log.filter(e => !gone.has('T' + e.id)); S.tasks2.claims = S.tasks2.claims.filter(c => !gone.has('TC' + c.id)); } if (G && G.records) G.records = G.records.filter(r => !gone.has('R' + r.id)); if (S.workRecs) S.workRecs = S.workRecs.filter(r => !gone.has('W' + r.id));
   C.setStateQuiet(S); console.log('[archive] moved', nL, 'ledger +', rows.length - nL, 'records, state bytes', cur.length);
   return rows.length;
 }
@@ -283,6 +284,7 @@ async function setCloudPassword(cloudId, pw) {
 /* ---------- 游戏：开奖与派奖（有人来拿数据时顺便处理，和 Caratland 一样） ---------- */
 let lastStraggler = 0;
 async function tickGames() {
+  if (C.hbDue && C.hbDue()) await commit('hbSettle', [], Date.now()).catch(e => console.warn('[hb settle]', e.message)); // 红包：到期退款 / 锦鲤二次抽奖
   if (C.tasksDue && C.tasksDue()) await commit('tasksSettle', [], Date.now()).catch(e => console.warn('[tasks settle]', e.message)); // 任务中心：周期结束自动发放、限时 / 公会任务结束退预算
   if (C.bankDue && C.bankDue()) await commit('bankSettle', [], Date.now()).catch(e => console.warn('[bank settle]', e.message)); // 克拉银行：每天第一个请求补结算（离线 / 重启都不会漏，一天只结一次）
   const G = C.S && C.S.games; if (!G || !G.cfg || !G.cfg.dww || !G.dww) return;
@@ -385,7 +387,7 @@ module.exports = async (req, res) => {
       return send(res, 200, { ok: true });
     }
     if (op === 'arch') { // 更早的游戏账单 / 游戏记录（已搬出平台资料）
-      const kind = ['grec', 'work', 'bank'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : 'ledger'; const before = +url.searchParams.get('before') || Date.now() + 1;
+      const kind = ['grec', 'work', 'bank', 'hb'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : 'ledger'; const before = +url.searchParams.get('before') || Date.now() + 1;
       let who = me; const q = String(url.searchParams.get('uid') || ''); if (q && q !== me) { await readState(); const am = C.adminAcct(me); if (!(am && am.status === 'active')) return send(res, 403, { ok: false, code: 'NO_PERMISSION' }); who = q; }
       const game = String(url.searchParams.get('game') || '').replace(/[^a-z]/g, '');
       const rows = await db()`select data from carat_archive where uid = ${who} and kind = ${kind} and at < ${before} order by at desc limit 100`;

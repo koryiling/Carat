@@ -721,5 +721,44 @@ console.log('金钱诱惑 · 工作系统');
   C.tx(() => { C.S.meta.timeOffset = 0; });
 }
 
+{ // ===== 红包 =====
+  const SUP = C.findUser('adminyue').id; const mk = n => C.register({ username: 'hb_' + n, password: '123456', nickname: 'HB' + n }); const S0 = mk('s'), ps = [1, 2, 3, 4, 5].map(mk);
+  const room = C.S.rooms.find(r => r.status === 'open' && !r.pwHash); const rid = room.id; [S0, ...ps].forEach(u => C.enterRoom(u, rid)); C.adminAdjust(SUP, S0, 'coin', 100000, 'hb', 'hbadj'); const coins = u => C.S.users[u].coins;
+  const setT = ms => C.tx(() => { C.S.meta.timeOffset += ms - C.now(); }); const base = C.now();
+  const giftSpent0 = C.S.users[S0].giftSpent || 0, ledgerCats = () => new Set(C.S.ledger.filter(e => e.userId === S0).map(e => e.cat));
+  ok('红包：钱不够不能发', throws(() => C.hbSend(ps[0], rid, 'normal', 1000, 5, '', false, 'hb0'), 'INSUFFICIENT_COINS') === true);
+  ok('红包：普通红包人数不能多过金额（每份至少 1 币币）', throws(() => C.hbSend(S0, rid, 'normal', 3, 5, '', false, 'hb1'), 'HB_BAD_COUNT') === true);
+  const c0 = coins(S0); const h1 = C.hbSend(S0, rid, 'normal', 1003, 5, '', false, 'hb2').id; const p1 = () => C.S.hb.packets.find(p => p.id === h1);
+  ok('红包：发送时一次扣足金额，祝福语预设「大吉大利，今晚吃鸡」', coins(S0) === c0 - 1003 && p1().wish === '大吉大利，今晚吃鸡');
+  ok('红包：平均分配，余数随机多给 1（1003 ÷ 5）', p1().shares.slice().sort().join() === '200,200,201,201,201' && p1().shares.reduce((a, b) => a + b) === 1003);
+  ok('红包：同一个房间同时只能有一个红包', throws(() => C.hbSend(S0, rid, 'normal', 100, 2, '', false, 'hb3'), 'HB_ROOM_BUSY') === true);
+  ok('红包：不在房间里不能领', throws(() => C.hbClaim(C.register({ username: 'hb_out', password: '123456', nickname: 'Out' }), h1, 'hbo'), 'HB_NOT_IN_ROOM') === true);
+  const b1 = coins(ps[0]); C.hbClaim(ps[0], h1, 'hc1'); C.hbClaim(ps[0], h1, 'hc1'); ok('红包：领取马上到账；同一个请求送两次只领一次', coins(ps[0]) === b1 + p1().claims[0].amt && p1().claims.length === 1);
+  ok('红包：每人每个红包只能领一次', throws(() => C.hbClaim(ps[0], h1, 'hc2'), 'HB_CLAIMED') === true);
+  C.hbClaim(S0, h1, 'hc3'); setT(base + 301000); C.hbSettle();
+  { const p = p1(); const self = p.claims.find(c => c.uid === S0).amt; ok('红包：5 分钟到期，剩下的退回发送者', p.status === 'expired' && p.refund === 1003 - p.claims.reduce((a, c) => a + c.amt, 0) && coins(S0) === c0 - 1003 + self + p.refund);
+    ok('红包：VIP 有效消费 = 发送 − 退款 − 自己领的', p.vipAmt === 1003 - p.refund - self); }
+  C.hbSettle(); ok('红包：重复结算不会重复退款', C.S.ledger.filter(e => e.cat === 'hb_refund' && e.meta.hb === h1).length === 1);
+  ok('红包：不计财富值、不抽成（送礼累计没变，只有 hb_ 帐目）', (C.S.users[S0].giftSpent || 0) === giftSpent0 && [...ledgerCats()].every(c => !/gift/.test(c)));
+  // 66 红包：锦鲤 60%，其他平分 40%
+  const h2 = C.hbSend(S0, rid, '66', 0, 5, '恭喜发财', false, 'hb4').id; const p2 = () => C.S.hb.packets.find(p => p.id === h2);
+  ok('66 红包：固定 100 币币，锦鲤一份 60，其他 4 份平分 40', p2().amount === 100 && p2().shares[p2().king] === 60 && p2().shares.filter((_, i) => i !== p2().king).sort().join() === '10,10,10,10');
+
+  const got = []; for (let i = 0; i < 5; i++) got.push(C.hbClaim(ps[i], h2, 'h2c' + i)); ok('66 红包：领完立即结束，刚好一位锦鲤拿 60，金额全部发完', p2().status === 'done' && got.filter(g => g.king).length === 1 && got.find(g => g.king).amt === 60 && p2().refund === 0);
+  ok('666 红包：人数太多（其他人分不到 1 币币）不能发（最多 401 人）', throws(() => C.hbSend(S0, rid, '666', 0, 402, '', false, 'hbx'), 'HB_BAD_COUNT') === true);
+  // 666 红包：锦鲤没人领到 → 已领取者里抽一位加发 600
+  setT(C.now() + 1000); const h3 = C.hbSend(S0, rid, '666', 0, 10, '', false, 'hb5').id; const p3 = () => C.S.hb.packets.find(p => p.id === h3);
+  const notKing = []; for (let i = 0; i < 10 && notKing.length < 2; i++) { if (i !== p3().king) notKing.push(i); } // 让两个人领到非锦鲤份
+  C.tx(() => { const p = p3(); const k = p.king; p.shares.push(p.shares.splice(k, 1)[0]); p.king = p.shares.length - 1; }); // 测试用：把锦鲤份放到最后（只有两人领，所以锦鲤一定没人领到）
+  const before = {}; [ps[0], ps[1]].forEach(u => { before[u] = coins(u); }); C.hbClaim(ps[0], h3, 'h3a'); C.hbClaim(ps[1], h3, 'h3b'); setT(C.now() + 301000); C.hbSettle();
+  { const p = p3(); const w = p.second; ok('666 红包：锦鲤没人领到 → 从已领取者抽一位，额外加发 600，原本领的照样保留', !!w && w.amt === 600 && [ps[0], ps[1]].includes(w.uid) && coins(w.uid) === before[w.uid] + p.claims.find(c => c.uid === w.uid).amt + 600);
+    ok('666 红包：只会有一位锦鲤，剩下的退回', !p.claims.some(c => c.king) && p.refund === 1000 - p.claims.reduce((a, c) => a + c.amt, 0) - 600); }
+  setT(C.now() + 1000); const h4 = C.hbSend(S0, rid, '66', 0, 3, '', true, 'hb6').id; const p4 = () => C.S.hb.packets.find(p => p.id === h4);
+  ok('红包：5 分钟后开启的红包，开启前不能领', throws(() => C.hbClaim(ps[0], h4, 'h4a'), 'HB_NOT_OPEN') === true && p4().endAt - p4().openAt === 300000);
+  const c4 = coins(S0); setT(p4().endAt + 1000); C.hbSettle(); ok('红包：完全没人领 → 全额退款、不产生锦鲤', p4().refund === 100 && !p4().second && coins(S0) === c4 + 100);
+  ok('红包：记录 / 帐单（发出、领取、二次中奖、退款都有钱包帐单）', ['hb_send', 'hb_recv', 'hb_king2', 'hb_refund'].every(cat => C.S.ledger.some(e => e.cat === cat)));
+  C.tx(() => { C.S.meta.timeOffset = 0; });
+}
+
 console.log(`\n${pass} passed, ${failN} failed`);
 process.exit(failN ? 1 : 0);

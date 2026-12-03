@@ -587,7 +587,7 @@
   function vipSpend(userId) {
     const since = now() - S.config.vip.periodDays * DAY;
     // 2026-11-27：只算自己充值得到的币币（含后台代充）；收礼返币、首充额外赠币、奖励都不算
-    return S.ledger.filter(e => e.userId === userId && e.wallet === 'coin' && (e.cat === 'recharge' || e.cat === 'dc_topup') && e.amount > 0 && e.at >= since).reduce((a, e) => a + e.amount, 0);
+    return S.ledger.filter(e => e.userId === userId && e.wallet === 'coin' && (e.cat === 'recharge' || e.cat === 'dc_topup') && e.amount > 0 && e.at >= since).reduce((a, e) => a + e.amount, 0) + (typeof hbVip === 'function' ? hbVip(userId, since) : 0); // 红包：开关预设关闭（避免跟充值重复计算，待确认）
   }
   function vipLevel(userId) {
     const u = S.users[userId]; if (!u) return 0;
@@ -2647,11 +2647,55 @@
     d.end = Math.min(d.end || now(), now()); settleDef(d, now()); if (d.status === 'active') { d.status = 'ended'; refundBudget(d, 'cancelled'); } return { ok: true, refund: d.budget.refunded }; })); }
   function taskView(u) { const T2 = S.tasks2 || { defs: [], claims: [] }; const t = now(); const list = T2.defs.filter(d => taskLive(d, t) && taskEligible(d, u)).map(d => Object.assign({ def: d }, taskState(d, u, t)));
     return { list, cats: TASK_CATS.filter(c => list.some(x => x.def.cat === c[0])).map(c => c[0]), leaderOf: (guildOf(u) && guildOf(u).leader === u) ? guildOf(u).id : null, mine: T2.defs.filter(d => d.scope === 'guild' && d.createdBy === u) }; }
+
+  /* ===================== 红包（房间内发送；币币；不抽成、不计财富 / 魅力 / 心动 / 各榜 / 公会业绩） =====================
+     普通：自订金额平均分；66 / 666：固定 100 / 1000 币币，锦鲤一份 60%，其他份平分 40%；余数随机多给 1，每份至少 1
+     立即开启 = 5 分钟领取；延时 = 等 5 分钟再领 5 分钟；领完立即结束；到期剩余退回；锦鲤没人领到 → 从已领取者随机抽一位再加发 60% */
+  const HB_TYPES = { normal: { zh: '普通红包', en: 'Red Packet' }, '66': { zh: '66红包', en: '66 Packet', total: 100 }, '666': { zh: '666红包', en: '666 Packet', total: 1000 } };
+  const hbs = () => S.hb || (S.hb = { packets: [], cfg: { openSec: 300, delaySec: 300, vipCount: false } });
+  const hbr = () => S.hb || { packets: [], cfg: { openSec: 300, delaySec: 300, vipCount: false } };
+  function hbSplit(type, amount, count) { // 每一份的金额（已经打乱顺序）+ 锦鲤是第几份
+    const spread = (total, n) => { const base = Math.floor(total / n); const arr = Array(n).fill(base); let rest = total - base * n; const idx = arr.map((_, i) => i); while (rest > 0) { const k = idx.splice(rnd(idx.length), 1)[0]; arr[k]++; rest--; } return arr; };
+    if (type === 'normal') return { shares: spread(amount, count), king: -1 };
+    const kingAmt = Math.round(amount * 0.6); const others = spread(amount - kingAmt, count - 1); const king = rnd(count); const shares = others.slice(0, king).concat([kingAmt], others.slice(king)); return { shares, king }; }
+  const hbActive = p => p.status === 'waiting' || p.status === 'open';
+  function hbRoomPacket(rid) { return hbr().packets.find(p => p.roomId === rid && hbActive(p)) || null; }
+  function hbSend(u, rid, type, amount, count, wish, delay, reqId) { return tx(() => once(reqId, () => { const user0 = S.users[u]; if (!user0) fail('NOT_FOUND'); const r = S.rooms.find(x => x.id === rid); if (!r || r.status !== 'open') fail('NOT_FOUND');
+    if (!HB_TYPES[type]) fail('BAD_TYPE'); hbCatchUp(); if (hbRoomPacket(rid)) fail('HB_ROOM_BUSY'); count = Math.round(+count); if (!isInt(count) || count < 1) fail('HB_BAD_COUNT');
+    amount = type === 'normal' ? Math.round(+amount) : HB_TYPES[type].total; if (!isInt(amount) || amount < 1) fail('BAD_AMOUNT');
+    if (type === 'normal' ? count > amount : (count < 2 || count - 1 > amount - Math.round(amount * 0.6))) fail('HB_BAD_COUNT', { max: type === 'normal' ? amount : amount - Math.round(amount * 0.6) + 1 }); // 每份至少 1 币币
+    if ((user0.coins || 0) < amount) fail('INSUFFICIENT_COINS'); wish = String(wish || '').trim().slice(0, 30) || '大吉大利，今晚吃鸡';
+    const c = hbs().cfg; const t = now(); const openAt = delay ? t + c.delaySec * 1000 : t; const sp = hbSplit(type, amount, count); const id = uid('HB'); const txId = uid('TX');
+    postEntry(user0, 'coin', -amount, 'hb_send', { hb: id, type, roomId: rid }, txId);
+    const p = { id, type, from: u, roomId: rid, roomName: r.name, pub: !r.pwHash, amount, count, wish, createdAt: t, openAt, endAt: openAt + c.openSec * 1000, status: delay ? 'waiting' : 'open', shares: sp.shares, king: sp.king, claims: [], second: null, refund: 0, vipAmt: 0, settledAt: null };
+    hbs().packets.push(p);
+    if (p.pub) { S.broadcasts.push({ id: uid('BC'), scope: 'global', kind: 'hb', hb: id, hbType: type, from: u, roomId: rid, total: amount, at: t }); if (S.broadcasts.length > 50) S.broadcasts.shift(); } // 密码厅不飘屏、不进公聊
+    S.roomMsgs[rid] = S.roomMsgs[rid] || []; S.roomMsgs[rid].push({ id: uid('RM'), uid: u, kind: 'hb', hb: id, at: t, text: '' }); if (S.roomMsgs[rid].length > 300) S.roomMsgs[rid].splice(0, S.roomMsgs[rid].length - 300);
+    return { ok: true, id, txId }; })); }
+  function hbClaim(u, hid, reqId) { return tx(() => once(reqId, () => { hbCatchUp(); const p = hbs().packets.find(x => x.id === hid); if (!p) fail('NOT_FOUND'); const user0 = S.users[u]; if (!user0) fail('NOT_FOUND');
+    if (p.status === 'waiting' && now() < p.openAt) fail('HB_NOT_OPEN'); if (p.status === 'waiting') p.status = 'open'; if (p.status !== 'open') fail('HB_ENDED');
+    if (user0.roomId !== p.roomId) fail('HB_NOT_IN_ROOM'); if (p.claims.some(c => c.uid === u)) fail('HB_CLAIMED'); const idx = p.claims.length; if (idx >= p.count) fail('HB_EMPTY');
+    const amt = p.shares[idx]; const king = idx === p.king; const txId = uid('TX'); postEntry(user0, 'coin', amt, 'hb_recv', { hb: p.id, type: p.type, king, from: p.from }, txId);
+    const c = { uid: u, amt, at: now(), idx, king, txId }; p.claims.push(c); if (p.claims.length >= p.count) hbFinish(p); return { ok: true, amt, king, claim: c }; })); }
+  function hbFinish(p) { if (p.settledAt) return; const t = now();
+    if (p.king >= 0 && !p.claims.some(c => c.king) && p.claims.length) { // 锦鲤没人领到 → 已领取的人里抽一位，加发完整 60%
+      const w = p.claims[rnd(p.claims.length)]; const amt = p.shares[p.king]; postEntry(S.users[w.uid], 'coin', amt, 'hb_king2', { hb: p.id, type: p.type }, uid('TX')); p.second = { uid: w.uid, amt, at: t };
+      pushNotif(w.uid, { type: 'system', kind: 'hb', text: { zh: `恭喜！你在「${p.roomName.zh || ''}」的${HB_TYPES[p.type].zh}抽中锦鲤，额外获得 ${amt} 币币！`, en: `You became the koi of a ${HB_TYPES[p.type].en}! +${amt} coins.` } }); }
+    const paid = p.claims.reduce((a, c) => a + c.amt, 0) + (p.second ? p.second.amt : 0); p.refund = p.amount - paid;
+    if (p.refund > 0) postEntry(S.users[p.from], 'coin', p.refund, 'hb_refund', { hb: p.id, type: p.type }, uid('TX'));
+    const self = p.claims.filter(c => c.uid === p.from).reduce((a, c) => a + c.amt, 0) + (p.second && p.second.uid === p.from ? p.second.amt : 0);
+    p.vipAmt = Math.max(0, p.amount - p.refund - self); p.status = p.claims.length >= p.count ? 'done' : 'expired'; p.settledAt = t; }
+  function hbCatchUp() { const t = now(); let n = 0; hbr().packets.forEach(p => { if (p.status === 'waiting' && t >= p.openAt) p.status = 'open'; if (hbActive(p) && t >= p.endAt) { hbFinish(p); n++; } }); return n; }
+  function hbDue() { const t = now(); return !!S.hb && S.hb.packets.some(p => (p.status === 'waiting' && t >= p.openAt) || (hbActive(p) && t >= p.endAt)); }
+  function hbSettle() { return tx(() => ({ ok: true, n: hbCatchUp() })); }
+  function hbVip(u, since) { const c = hbr().cfg; if (!c.vipCount) return 0; return hbr().packets.filter(p => p.from === u && p.settledAt && p.settledAt >= since).reduce((a, p) => a + p.vipAmt, 0); } // 待确认：VIP 目前只算充值
+  function hbView(hid) { const p = hbr().packets.find(x => x.id === hid); if (!p) return null; const t = now(); const st = p.status === 'waiting' && t >= p.openAt ? 'open' : (hbActive(p) && t >= p.endAt ? 'ending' : p.status);
+    return Object.assign({}, p, { state: st, left: p.count - p.claims.length }); }
   G.CaratStore = {
     get S() { return S; }, setStateQuiet, setLazy, flush, prune, useState, mutCount: () => mut, applyEvent, digest, dwwPeek, setClockSkew, rawState: () => LS.getItem(KEY), load, replaceState, save, reset, subscribe, tx, now, DAY, uid, hashPw, BizError, clone,
     setTimeOffset(ms) { S.meta.timeOffset = ms; save(); },
     register, login, findUser, completeProfile, updateProfile, upsertCloudUser, withTime, leaveRoom, roomEnterMsg, addPwRequest, ackPopup, readNotifs, openDm, adminPatch, setCloudWallet, mirrorCloudUsers, mirrorRooms, mirrorRoomApps, ingestRoomMsgs, ingestGifts, markGiftSeen, applyDocs, applyRoomMeta, applySeats, setPresence,
-    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, DLV_REGIONS, DLV_TYPES, FLW_FLOWERS, FLW_PAPERS, FLW_RIBBONS, FLW_CARDS, FLW_THEMES, STORE_SKUS, PACK_ITEMS, PACK_BOX, PACK_COLORS, PACK_FILLERS, PACK_PROT, PACK_GIFTS, PACK_CARDS, PACK_PAPERS, PACK_RIBBONS, PACK_LABELS, PACK_THEMES, CASH_DENOMS, CASH_SKUS, CASH_TYPES, OVERLAP_MAX, round5, checkBuild, adminSetNewUserRm, taskClaim, taskClaimAll, tasksSettle, tasksDue, adminTaskSave, adminTaskStatus, guildTaskCreate, guildTaskEnd, guildTaskBudget, taskView, taskState, TASK_METRICS, TASK_CATS, TASK_REWARDS, bankDeposit, bankWithdraw, bankFixedOpen, bankFixedEarly, fixedEarlyQuote, bankVaultOpen, bankVaultRename, bankVaultClose, bankVaultIn, bankVaultOut, bankView, bankSettle, bankDue, adminBankCfg, bankAdminStats, BANK_TERMS, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
+    transferRm, dcBuy, dcTopup, adminDcGrant, adminDcStatus, adminDcMonthly, adminDcFree, adminXferRule, dcView, dcActive, dcReward, workStart, workSubmit, workSettle, workSave, workResume, idleStart, idleStop, idleClaim, adminWorkCfg, workCfg, workView, jobInfo, idleView, idleCapLeft, workOpenFor, WORK_JOBS, BOBA_N, FARM_CROPS, DLV_REGIONS, DLV_TYPES, FLW_FLOWERS, FLW_PAPERS, FLW_RIBBONS, FLW_CARDS, FLW_THEMES, STORE_SKUS, PACK_ITEMS, PACK_BOX, PACK_COLORS, PACK_FILLERS, PACK_PROT, PACK_GIFTS, PACK_CARDS, PACK_PAPERS, PACK_RIBBONS, PACK_LABELS, PACK_THEMES, CASH_DENOMS, CASH_SKUS, CASH_TYPES, OVERLAP_MAX, round5, checkBuild, adminSetNewUserRm, hbSend, hbClaim, hbSettle, hbDue, hbView, hbRoomPacket, HB_TYPES, taskClaim, taskClaimAll, tasksSettle, tasksDue, adminTaskSave, adminTaskStatus, guildTaskCreate, guildTaskEnd, guildTaskBudget, taskView, taskState, TASK_METRICS, TASK_CATS, TASK_REWARDS, bankDeposit, bankWithdraw, bankFixedOpen, bankFixedEarly, fixedEarlyQuote, bankVaultOpen, bankVaultRename, bankVaultClose, bankVaultIn, bankVaultOut, bankView, bankSettle, bankDue, adminBankCfg, bankAdminStats, BANK_TERMS, mytYmd, mytMonth, DC_RATE, DC_BUY_RATE, DC_REWARD_PCT,
     recharge, rechargePack, withdraw, sendGift, splitGift, buyMall, equip, unequip, remainingOf, isExpired, sweepExpired, equippedOf,
     redeem, adminAdjust, reverse, rewardBudget, audit, levelOf, levelThreshold, vipLevel, vipSpend,
     guildOf, guildRole, canManageGuild, periodIndex, periodRange, guildFlow, guildRanking, tierFor, nextTier, guildRewardPreview, settleGuild,
