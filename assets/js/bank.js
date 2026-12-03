@@ -41,7 +41,7 @@
       <div class="bk-seg"><button class="${isIn ? 'on' : ''}" data-a="bkMode" data-k="in">↓ ${T('存入', 'Deposit')}</button><button class="${!isIn ? 'on' : ''}" data-a="bkMode" data-k="out">↑ ${T('取出', 'Withdraw')}</button></div>
       ${amtBox('bkAmt', st.amt, isIn ? T('存入金额（克拉金 RM）', 'Deposit amount (RM)') : T('取出金额（克拉金 RM）', 'Withdraw amount (RM)'), [1000, 5000, 10000, 50000])}
       <div class="bk-acts"><button class="btn ghost" data-a="bkAll">${isIn ? T('全部存入', 'Deposit all') : T('全部取出', 'Withdraw all')}</button><button class="btn go" data-a="bkGoDem">${isIn ? T('确认存入', 'Confirm deposit') : T('确认取出', 'Confirm withdraw')}</button></div>
-      <p class="tiny muted">${T(`最低单笔存入 ${RM(v.cfg.minDeposit)}，取出不限最低金额，不收手续费。当天存入的钱隔天开始计息。`, `Minimum deposit ${RM(v.cfg.minDeposit)}; no fees. New deposits start earning the next day.`)}</p></section></div>`; }
+      <p class="tiny muted">${T(`最低单笔存入 ${RM(v.cfg.minDeposit)}，取出不限最低金额，不收手续费。当天存入当天就开始计息。`, `Minimum deposit ${RM(v.cfg.minDeposit)}; no fees. New deposits earn from the same day.`)}</p></section></div>`; }
   const amtBox = (id, val, label, quick) => `<label class="bk-lab">${label}</label><div class="bk-amt"><span>RM</span><input id="${id}" inputmode="decimal" placeholder="0.00" value="${esc(val || '')}" data-input="bkAmtIn" data-k="${id}"><i>✎</i></div>
     <div class="bk-quick">${quick.map(q => `<button data-a="bkQuick" data-k="${id}" data-v="${q}">+${q / 100}</button>`).join('')}</div>`;
   act.bkAmtIn = el => { if (el.dataset.k === 'bkAmt') (ui.bkDem = ui.bkDem || {}).amt = el.value; else if (el.dataset.k === 'bkFxAmt') (ui.bkFx = ui.bkFx || {}).amt = el.value; };
@@ -131,7 +131,7 @@
     <li>${T('只能存克拉金（RM），币币不能存。银行里的钱要先取回钱包才能使用。', 'Only Carat Gold (RM). Bank money must go back to your wallet before you can spend it.')}</li>
     <li>${T(`存取不收手续费，最低单笔存入 ${RM(v.cfg.minDeposit)}。`, `No fees. Minimum deposit ${RM(v.cfg.minDeposit)}.`)}</li>
     <li>${T(`活期和小金库每日利率 ${pct(v.cfg.demandMicro)}；定期 7 / 15 / 30 / 90 天每日 ${C.BANK_TERMS.map(t => pct(v.cfg.fixedMicro[t])).join(' / ')}。`, `Demand and vaults ${pct(v.cfg.demandMicro)}/day; fixed 7/15/30/90 days ${C.BANK_TERMS.map(t => pct(v.cfg.fixedMicro[t])).join(' / ')} per day.`)}</li>
-    <li>${T('每天马来西亚时间 00:00 自动结算前一天的利息，自动存入账户（复利），不用上线领取。当天新存入的钱隔天开始计息；当天取出会降低当天的计息余额。', 'Interest for the previous day is settled at 00:00 Malaysia time and compounds automatically. New deposits earn from the next day; withdrawals lower that day\'s interest base.')}</li>
+    <li>${T('每天马来西亚时间 00:00 自动结算前一天的利息，自动存入账户（复利），不用上线领取。当天新存入的钱当天就开始计息；当天取出会降低当天的计息余额。', 'Interest for the previous day is settled at 00:00 Malaysia time and compounds automatically. New deposits earn from the same day; withdrawals lower that day\'s interest base.')}</li>
     <li>${T('不足 RM0.01 的利息尾数会保留，累积满 RM0.01 再入账。', 'Fractions below RM0.01 are kept and paid once they add up to RM0.01.')}</li>
     <li>${T('定期每种期限限一笔、最多 4 笔，不能追加；到期自动转入活期，不自动续存；可以整笔提前取出（按活期利率重算，退回钱包）。', 'Fixed: one per term, up to 4, no top-ups; moves to demand at maturity; early withdrawal recalculated at the demand rate and returned to your wallet.')}</li>
     <li>${T('最多 5 个小金库，可以自定义名称；空的可以删除。所有银行记录永久保存。', 'Up to 5 vaults with your own names; empty ones can be deleted. All records are kept permanently.')}</li></ul>` }); };

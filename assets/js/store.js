@@ -2466,7 +2466,7 @@
 
   /* ===================== 克拉银行（只收克拉金 RM；金额全部整数 sen；利率用「百万分之几 / 天」整数保存） =====================
      · 利息每天马来西亚时间 00:00 结算前一天：当日利息 = 计息余额 × 每日利率；不足 1 sen 的尾数留着（frac，单位 1/1,000,000 sen），累积满 1 sen 才入账
-     · 计息余额（basis）：'min' = 当天最低余额（当天新存入的钱隔天才开始计息；当天取出会降低计息余额）—— 待确认，后台可改成 'close'（结算当下余额）
+     · 计息余额（basis）：'min' = 当天最低余额，但当天新存入的钱当天就算（存入会同时加进最低余额；当天取出会降低计息余额），后台可改成 'close'（结算当下余额）
      · 定期：开户当天就开始计息（当天算第 1 天），整整 N 天；（12/3 之前开的旧定期 v<2 照旧：隔天开始）第 N 天结算完自动转入活期；提前取出按「活期利率」重算全部已计息天数，退回钱包
      · 由服务器每天第一次请求时补结算（离线 / 重启不会漏）；每一天只会结算一次（lastDay） */
   const BANK_TERMS = [7, 15, 30, 90]; const MICRO = 1000000;
@@ -2501,7 +2501,7 @@
   const depOk = a => { const c = bankS().cfg; a = amtOk(a); if (a < c.minDeposit) fail('BANK_MIN', { min: c.minDeposit }); if (c.maxDeposit > 0 && a > c.maxDeposit) fail('BANK_MAX', { max: c.maxDeposit }); return a; };
   const walletOut = (u, a, meta) => { if ((S.users[u].rmCents || 0) < a) fail('INSUFFICIENT_RM'); postEntry(S.users[u], 'rm', -a, 'bank', meta); };
   const walletIn = (u, a, meta) => { postEntry(S.users[u], 'rm', a, 'bank', meta); };
-  function bankDeposit(u, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const a = depOk(amt); walletOut(u, a, { op: 'deposit', acct: 'demand' }); const before = A.demand.bal; A.demand.bal += a;
+  function bankDeposit(u, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const a = depOk(amt); walletOut(u, a, { op: 'deposit', acct: 'demand' }); const before = A.demand.bal; A.demand.bal += a; A.demand.min += a; // 当天存入当天计息
     bankLog({ uid: u, type: 'deposit', acct: 'demand', kind: 'demand', amt: a, from: 'wallet', to: 'demand', before, after: A.demand.bal }); return { ok: true, bal: A.demand.bal }; })); }
   function bankWithdraw(u, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const a = amtOk(amt); if (a > A.demand.bal) fail('BANK_LOW'); const before = A.demand.bal; A.demand.bal -= a; A.demand.min = Math.min(A.demand.min, A.demand.bal);
     walletIn(u, a, { op: 'withdraw', acct: 'demand' }); bankLog({ uid: u, type: 'withdraw', acct: 'demand', kind: 'demand', amt: a, from: 'demand', to: 'wallet', before, after: A.demand.bal }); return { ok: true, bal: A.demand.bal }; })); }
@@ -2522,7 +2522,7 @@
   const vaultOf = (A, vid) => { const v = A.vaults.find(x => x.id === vid && x.status === 'active'); if (!v) fail('NOT_FOUND'); return v; };
   function bankVaultRename(u, vid, name, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const v = vaultOf(A, vid); name = String(name || '').trim().slice(0, 16); if (!name) fail('NAME_REQUIRED'); const old = v.name; v.name = name; bankLog({ uid: u, type: 'vault_rename', acct: v.id, kind: 'vault', name, old, amt: 0 }); return { ok: true }; })); }
   function bankVaultClose(u, vid, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const v = vaultOf(A, vid); if (v.bal > 0) fail('VAULT_NOT_EMPTY'); v.status = 'closed'; v.closedAt = now(); bankLog({ uid: u, type: 'vault_close', acct: v.id, kind: 'vault', name: v.name, amt: 0 }); return { ok: true }; })); }
-  function bankVaultIn(u, vid, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const v = vaultOf(A, vid); const a = depOk(amt); walletOut(u, a, { op: 'vault_in', acct: v.id }); const before = v.bal; v.bal += a;
+  function bankVaultIn(u, vid, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const v = vaultOf(A, vid); const a = depOk(amt); walletOut(u, a, { op: 'vault_in', acct: v.id }); const before = v.bal; v.bal += a; v.min += a;
     bankLog({ uid: u, type: 'vault_in', acct: v.id, kind: 'vault', name: v.name, amt: a, from: 'wallet', to: 'vault', before, after: v.bal }); return { ok: true, bal: v.bal }; })); }
   function bankVaultOut(u, vid, amt, reqId) { return tx(() => once(reqId, () => { const A = needBank(u); const v = vaultOf(A, vid); const a = amtOk(amt); if (a > v.bal) fail('BANK_LOW'); const before = v.bal; v.bal -= a; v.min = Math.min(v.min, v.bal);
     walletIn(u, a, { op: 'vault_out', acct: v.id }); bankLog({ uid: u, type: 'vault_out', acct: v.id, kind: 'vault', name: v.name, amt: a, from: 'vault', to: 'wallet', before, after: v.bal }); return { ok: true, bal: v.bal }; })); }
