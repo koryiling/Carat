@@ -452,7 +452,7 @@
   App.pages.room = {
     tab: 'home', title: () => L('房间', 'Room'),
     render(id) {
-      const r = roomOf(id); if (!r) return `<div class="page">${back(L('房间不存在', 'Not found'))}</div>`;
+      const r = roomOf(id); if (!r) return `<div class="page">${back(L('房间不存在', 'Not found'))}</div>`; if (App.hbAfterRoomRender) setTimeout(() => App.hbAfterRoomRender(id), 0);
       if (!canEnter(r)) { setTimeout(() => { if (!document.getElementById('rmPw')) askRoomPw(r, () => App.render(true)); }, 0); return `<div class="page">${back(L('房间', 'Room'))}<div class="empty">${icon('lock')}<div>${L('这个房间需要密码', 'This room needs a password')}</div><button class="btn mt12" data-a="roomPwRetry" data-id="${r.id}">${L('输入密码', 'Enter password')}</button></div></div>`; }
       const role = C.roomRole(r, App.me); const mySeat = r.seats.findIndex(s => s.uid === App.me);
       const allMsgs = (S().roomMsgs[r.id] || []).slice(-150); const tab = ui.rmTab || 'room';
@@ -466,7 +466,7 @@
           <div class="room-id"><span class="room-thumb">${(r.coverImg ? `<img class="room-cover-img" src="${esc(r.coverImg)}" alt="">` : A.cover(r.cover))}</span><div class="grow"><b class="ellipsis">${esc(T(r.name))}</b><span>ID: ${r.displayId}${g ? ' · ' + esc(I.lang === 'en' ? g.nameEn : g.name) : ''}</span></div></div>
           ${roomGiftBar(r)}
           <span class="room-online">${Math.max(1, Object.values(S().users).filter(x => x.online && x.roomId === r.id).length)} ${L('在线', 'online')}</span>
-          <button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
+          ${App.hbRoomBadge ? App.hbRoomBadge(r) : ""}<button class="icon-btn light" data-a="roomMore" data-id="${r.id}">${icon('more')}</button></header>
         <div class="room-body">
           <section class="room-stage">
             <div class="room-notice">${icon('bell')} ${esc(T(r.notice))}</div>
@@ -474,7 +474,7 @@
             <div class="stage-tools">
               ${mySeat >= 0 ? `<button class="btn sm ghost" data-a="leaveSeat" data-i="${mySeat}">${icon('micOff')} ${L('下麦', 'Leave seat')}</button>` : `<button class="btn sm" data-a="takeAnySeat">${icon('mic')} ${L('上麦', 'Take a seat')}</button>`}
               ${role !== 'member' ? `<button class="btn sm soft" data-a="roomManage" data-id="${r.id}">${icon('shield')} ${L('房间管理', 'Manage')}</button>` : ''}
-              <button class="btn sm soft" data-a="openGames">${icon('game')} ${L('游戏', 'Games')}</button>
+              <button class="btn sm soft" data-a="openGames">${icon('game')} ${L('游戏', 'Games')}</button>${App.hbToolBtn ? App.hbToolBtn(false) : ""}
               <span class="tag-sim">◎ ${L('仅文字互动，无真实语音', 'Text only — no real voice')}</span>
             </div>
           </section>
@@ -491,7 +491,7 @@
               <input id="roomText" maxlength="200" placeholder="${L('说点什么…', 'Say something…')}" data-enter="roomSend" autocomplete="off">
               <button class="icon-btn light" data-a="roomSend">${icon('send')}</button>
               <button class="icon-btn light only-m" data-a="openGames">${icon('game')}</button>
-              <button class="gift-btn" data-a="openGift" data-to="">${A.giftArt('heart', 30)}</button>
+              ${App.hbToolBtn ? App.hbToolBtn(true) : ""}<button class="gift-btn" data-a="openGift" data-to="">${A.giftArt('heart', 30)}</button>
             </div>
           </section>
         </div>
@@ -564,6 +564,7 @@
     </button>`;
   }
   function msgHtml(m) {
+    if (m.kind === "hb") return App.hbMsg ? App.hbMsg(m) : ""; // 红包消息
     if (m.kind === 'sys') return `<div class="rmsg sys">${esc(T(m.text))}</div>`;
     if (m.kind === 'step') { const a = user(m.uid), h = user(m.host); return a && h ? `<div class="rmsg sys step">${L(`${esc(a.nickname)} 踩着 ${esc(h.nickname)} 的脚印进入了房间。`, `${esc(a.nickname)} followed ${esc(h.nickname)}'s footsteps into the room.`)}</div>` : ''; }
     const u = user(m.uid); if (!u) return '';
@@ -598,6 +599,7 @@
   function squareFeed() {
     return (S().broadcasts || []).filter(b => (b.scope || 'global') === 'global').slice(-40).map(b => {
       const fu = user(b.from); if (!fu) return '';
+      if (b.kind === 'hb') return App.hbSquare ? App.hbSquare(b) : ''; // 红包卡片
       if (b.kind === 'game') return `<div class="rmsg square">${icon('sparkle')} <b>${esc(fu.nickname)}</b> ${L('在游戏中获得', 'won')} 「${esc(T(b.label))}」 <span class="g-val">${icon('diamond')}${num(b.total)}</span></div>`;
       const g = gift(b.giftId); const tos = b.tos || [b.to]; return g ? `<div class="rmsg square">${icon('sparkle')} <b>${esc(fu.nickname)}</b> ${L('送给', 'sent')} ${tos.length > 1 ? L(`${tos.length} 人`, `${tos.length} people`) : `<b>${esc((user(tos[0]) || {}).nickname || '')}</b>`} 「${esc(T(g.name))}」${b.qty > 1 ? ' ×' + b.qty : ''}${b.total ? ` <span class="g-val">${icon('diamond')}${num(b.total)}</span>` : ''}</div>` : '';
     }).join('');
@@ -1012,6 +1014,7 @@
   const inGameNow = () => document.body.classList.contains('wg-open') || !!document.getElementById('gameM'); // 正在玩游戏：飘屏走最上面一条、不能点，不挡游戏
   function nextBc() {
     const b0 = bcQ.shift(); if (!b0) { bcBusy = false; return; } bcBusy = true;
+    if (b0.kind === 'hb') { const el = App.hbBanner ? App.hbBanner(b0, inGameNow(), () => {}) : null; if (!el) return nextBc(); fxLayer().appendChild(el); setTimeout(() => { el.remove(); nextBc(); }, App.hbBannerDur(b0) || 3000); return; } // 红包飘屏（已结束的跳过）
     if (b0.kind === 'game') { const fu = user(b0.from); const GN = { dww: ['童话奇遇记', 'Fairy Tale Adventure'], yyj: ['星月奇遇', 'Star & Moon Journey'], carrot: ['克兔挖萝卜', 'Carrot Adventure'] }[b0.game] || ['游戏', 'Game'];
       const el = document.createElement('div'); el.className = 'bc-banner global game' + (b0.lucky ? ' lucky' : '') + (inGameNow() ? ' in-game' : ''); el.innerHTML = b0.lucky ? `<span class="bc-txt">🍀 ${L('欧气爆棚！', 'So lucky! ')}<b class="bc-nm">${esc(fu ? fu.nickname : '')}</b> ${L('以仅 ', 'fused with only ')}<b class="bc-p">${(b0.prob * 100).toFixed(b0.prob < 0.01 ? 2 : 1)}%</b>${L(' 的成功率合成了', ' chance:')} 「${esc(T(b0.label))}」 <span class="bc-v">${icon('diamond')}${num(b0.total)}</span></span>` : `<span class="bc-txt">🎉 <b class="bc-nm">${esc(fu ? fu.nickname : '')}</b> ${L('在', 'won')}${L(GN[0], '')} ${L('获得', '')} 「${esc(T(b0.label))}」 <span class="bc-v">${icon('diamond')}${num(b0.total)}</span>${L('', ' in ' + GN[1])}</span>`;
       fxLayer().appendChild(el); setTimeout(() => { el.remove(); nextBc(); }, 8000); return; }

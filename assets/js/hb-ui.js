@@ -1,0 +1,87 @@
+/* 红包：发送窗 / 房间右上角图标 / 领取弹窗 + 开启动画 / 全服飘屏 / 公聊卡片 / 红包记录（2026-12-03）
+   金额、锦鲤、退款都在服务器（store.js 红包规则）；动画只是视觉，不影响结果。 */
+(function () {
+  'use strict';
+  const C = window.CaratStore, App = window.App; const { esc, L, T, icon, toast, modal } = App; const ui = App.ui, act = App.actions; const H = 'assets/hb/';
+  const num = n => Number(n || 0).toLocaleString('en-US'); const S = () => C.S;
+  function srv(fn, args) { const CL = window.CaratCloud; if (CL && CL.live) return CL.remote(fn, ...args); try { return Promise.resolve(C[fn](...args)); } catch (e) { return Promise.reject(e); } }
+  const rid = () => 'hb' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); const err = e => toast(window.CaratI18n.errMsg(e), 'err');
+  const TN = t => L(C.HB_TYPES[t].zh, C.HB_TYPES[t].en); const nick = id => esc(((S().users[id]) || {}).nickname || ''); const roomName = p => esc(T(p.roomName || ((S().rooms.find(r => r.id === p.roomId) || {}).name) || { zh: '', en: '' }));
+  const pk = id => ((S().hb || {}).packets || []).find(p => p.id === id); const live = p => !!p && (p.status === 'waiting' || p.status === 'open') && Date.now() < p.endAt;
+  const mmss = ms => { ms = Math.max(0, ms); const s = Math.ceil(ms / 1000); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  /* ---------- 房间：右上角图标（有有效红包才显示）、工具栏按钮、聊天消息 ---------- */
+  App.hbRoomBadge = r => { const p = C.hbRoomPacket(r.id); if (!live(p)) return ''; const wait = Date.now() < p.openAt;
+    return `<button class="hb-badge t-${p.type}" data-a="hbOpen" data-id="${p.id}" title="${TN(p.type)}"><img src="${H}ic_${p.type}.webp" alt=""><span data-hbcd="${wait ? p.openAt : p.endAt}" data-hbw="${wait ? 1 : 0}">${wait ? L('即将开启 ', 'Opens ') : ''}${mmss((wait ? p.openAt : p.endAt) - Date.now())}</span></button>`; };
+  App.hbToolBtn = (mobile) => mobile ? `<button class="icon-btn light only-m hb-tb" data-a="hbSendOpen" title="${L('红包', 'Red packet')}"><img src="${H}ic_666.webp" alt=""></button>` : `<button class="btn sm soft hb-tb" data-a="hbSendOpen"><img src="${H}ic_666.webp" alt=""> ${L('红包', 'Red packet')}</button>`;
+  App.hbMsg = m => { const p = pk(m.hb); if (!p) return ''; return `<div class="rmsg hb-msg t-${p.type}" data-a="hbOpen" data-id="${p.id}"><img src="${H}cover_${p.type}.webp" alt=""><div><b>${nick(p.from)}</b> ${L('发了一个', 'sent a')} <em>${TN(p.type)}</em><span>${esc(p.wish)}</span></div><i>${live(p) ? L('点我领取', 'Tap to open') : L('已结束', 'Ended')}</i></div>`; };
+  setInterval(() => { document.querySelectorAll('[data-hbcd]').forEach(el => { const left = +el.dataset.hbcd - Date.now(); if (left <= 0) { if (el.dataset.hbw === '1') { App.render(); } else el.closest('.hb-badge') && el.closest('.hb-badge').remove(); return; } el.textContent = (el.dataset.hbw === '1' ? L('即将开启 ', 'Opens ') : '') + mmss(left); }); }, 1000);
+  /* ---------- 发送窗 ---------- */
+  act.hbSendOpen = () => { const rid0 = App.parse().arg; if (C.hbRoomPacket(rid0) && live(C.hbRoomPacket(rid0))) return toast(L('这个房间已经有一个红包了，等它结束再发', 'This room already has a red packet'), 'err');
+    const st = ui.hbSend = ui.hbSend || { type: 'normal', amount: 100, count: 5, wish: '', delay: false };
+    const draw = ov => { const t = st.type; const total = t === 'normal' ? st.amount : C.HB_TYPES[t].total; const coins = (S().users[App.me] || {}).coins || 0; const maxN = t === 'normal' ? Math.max(1, total) : total - Math.round(total * 0.6) + 1;
+      ov.querySelector('#hbBody').innerHTML = `<div class="hb-tabs">${['normal', '66', '666'].map(k => `<button class="${t === k ? 'on' : ''} t-${k}" data-hbt="${k}">${TN(k)}</button>`).join('')}</div>
+        <div class="hb-hero"><img src="${H}cover_${t}.webp" alt=""></div>
+        <div class="hb-f"><label>${L('总金额', 'Total')}</label>${t === 'normal' ? `<input class="input" id="hbAmt" type="number" min="1" value="${st.amount}">` : `<b class="hb-fix">${num(total)}</b>`}<span>${L('币币', 'coins')}</span></div>
+        <div class="hb-f"><label>${L('领取人数', 'Shares')}</label><input class="input" id="hbCnt" type="number" min="${t === 'normal' ? 1 : 2}" value="${st.count}"><span>${L('人', '')}</span></div>
+        <div class="hb-quick">${[5, 10, 20, 50].map(n => `<button class="${st.count === n ? 'on' : ''}" data-hbn="${n}">${n}</button>`).join('')}</div>
+        ${t !== 'normal' ? `<p class="hb-tip">🐟 ${L(`锦鲤获得 ${Math.round(total * 0.6)}（60%），其他 ${st.count - 1} 份平分 ${total - Math.round(total * 0.6)}（40%）`, `Koi gets ${Math.round(total * 0.6)} (60%); the other ${st.count - 1} share ${total - Math.round(total * 0.6)} (40%)`)}</p>` : `<p class="hb-tip">${L(`平均分配，每份约 ${num(Math.floor(total / Math.max(1, st.count)))} 币币`, `Split evenly, about ${num(Math.floor(total / Math.max(1, st.count)))} each`)}</p>`}
+        <div class="hb-f"><label>${L('祝福语', 'Wish')}</label><input class="input" id="hbWish" maxlength="30" placeholder="大吉大利，今晚吃鸡" value="${esc(st.wish)}"></div>
+        <div class="hb-time"><label><input type="radio" name="hbd" value="0" ${st.delay ? '' : 'checked'}> ${L('立即开启', 'Open now')}</label><label><input type="radio" name="hbd" value="1" ${st.delay ? 'checked' : ''}> ${L('5 分钟后开启', 'Open in 5 min')}</label></div>
+        <div class="hb-bal">${L('当前币币余额', 'Your coins')} <b>${num(coins)}</b>${coins < total ? ` · <em>${L('余额不足', 'Not enough')}</em>` : ''} · ${L('人数上限 ', 'Max shares ')}${num(maxN)}</div>
+        <div class="hb-links"><button data-a="hbRecords">${L('红包记录', 'Records')} ›</button><button data-a="hbRules">${L('规则', 'Rules')} ›</button></div>`;
+      ov.querySelector('#hbGo').disabled = coins < total || st.count < (t === 'normal' ? 1 : 2) || st.count > maxN; };
+    const ov = modal({ id: 'hbSendM', cls: 'hb-modal', title: L('发红包', 'Send a red packet'), body: '<div id="hbBody"></div>', foot: `<button class="btn block hb-go" id="hbGo">${L('发送红包', 'Send')}</button>` });
+    const body = ov.querySelector('#hbBody'); draw(ov);
+    body.addEventListener('click', e => { const t = e.target.closest('[data-hbt]'); if (t) { st.type = t.dataset.hbt; if (st.type !== 'normal' && st.count < 2) st.count = 5; draw(ov); } const n = e.target.closest('[data-hbn]'); if (n) { st.count = +n.dataset.hbn; draw(ov); } const d = e.target.closest('input[name="hbd"]'); if (d) st.delay = d.value === '1'; });
+    body.addEventListener('change', e => { if (e.target.id === 'hbAmt') { st.amount = Math.max(1, Math.round(+e.target.value || 0)); draw(ov); } if (e.target.id === 'hbCnt') { st.count = Math.max(1, Math.round(+e.target.value || 0)); draw(ov); } });
+    body.addEventListener('input', e => { if (e.target.id === 'hbWish') st.wish = e.target.value; });
+    ov.querySelector('#hbGo').addEventListener('click', async e => { e.target.disabled = true; try { await srv('hbSend', [App.me, App.parse().arg, st.type, st.amount, st.count, st.wish, st.delay, rid()]); ov._close(); toast(L('红包已发出', 'Red packet sent'), 'ok'); App.render(); } catch (x) { e.target.disabled = false; err(x); } }); };
+  /* ---------- 领取弹窗 + 开启动画 ---------- */
+  const ANIM = { normal: 1000, '66': 2000, '666': 3000 };
+  function detailHTML(p) { const sorted = p.claims.slice().sort((a, b) => a.at - b.at); return `<div class="hb-det"><div class="hb-dh">${App.ava(p.from, 34, { link: false })}<div><b>${nick(p.from)}</b><span>${esc(p.wish)}</span></div><em>${L('已领', 'Claimed')} ${p.claims.length}/${p.count}</em></div>
+      <div class="hb-list">${sorted.map(c => `<div class="hb-li">${App.ava(c.uid, 28, { link: false })}<b>${nick(c.uid)}</b>${c.king ? `<i class="hb-king">🐟 ${L('锦鲤', 'Koi')}</i>` : ''}${p.second && p.second.uid === c.uid ? `<i class="hb-king">🐟 ${L('二次锦鲤', 'Koi draw')} +${num(p.second.amt)}</i>` : ''}<span>${num(c.amt)}</span></div>`).join('') || `<div class="tiny muted center">${L('还没有人领取', 'No one yet')}</div>`}</div>
+      ${p.settledAt && p.refund ? `<p class="tiny muted center">${L('已退回发送者 ', 'Refunded ')}${num(p.refund)} ${L('币币', 'coins')}</p>` : ''}</div>`; }
+  act.hbOpen = el => { const p = pk(el.dataset ? el.dataset.id : el); if (!p) return; const mine = p.claims.find(c => c.uid === App.me); const wait = Date.now() < p.openAt; const t = p.type;
+    if (!live(p) || mine) return modal({ id: 'hbDet', cls: 'hb-modal', title: TN(t), body: `${mine ? `<div class="hb-got"><span>${L('你领到了', 'You got')}</span><b>${num(mine.amt)}</b><span>${L('币币', 'coins')}</span>${mine.king ? `<i class="hb-king big">🐟 ${L('你是锦鲤！', "You're the koi!")}</i>` : ''}</div>` : `<div class="hb-got ended">${live(p) ? '' : L('红包已结束', 'This packet has ended')}</div>`}${detailHTML(p)}` });
+    const ov = modal({ id: 'hbClaimM', cls: 'hb-modal hb-pop t-' + t, title: '', body: `<div class="hb-popbox" style="background-image:url(${H}pop_${t}.webp)"><b class="hb-ribbon">${TN(t)}</b>
+        <div class="hb-stage" id="hbStage"><img src="${H}f_${t}_1.webp" alt="" id="hbFrame"></div><div class="hb-from">${App.ava(p.from, 30, { link: false })}<span><b>${nick(p.from)}</b> · ${roomName(p)}</span></div><p class="hb-wish">${esc(p.wish)}</p>
+        <button class="hb-kai" id="hbKai" ${wait ? 'disabled' : ''}>${wait ? `<small data-hbcd="${p.openAt}" data-hbw="1">${mmss(p.openAt - Date.now())}</small>` : '開'}</button></div>` });
+    if (wait) { const tm = setInterval(() => { if (!document.body.contains(ov)) return clearInterval(tm); if (Date.now() >= p.openAt) { clearInterval(tm); const k = ov.querySelector('#hbKai'); k.disabled = false; k.textContent = '開'; } }, 500); }
+    ov.querySelector('#hbKai').addEventListener('click', async e => { const btn = e.currentTarget; if (btn.disabled) return; btn.disabled = true; btn.classList.add('spin');
+      try { const r = await srv('hbClaim', [App.me, p.id, rid()]); const frames = [2, 3, 4, 5]; const step = ANIM[t] / frames.length; const img = ov.querySelector('#hbFrame'); ov.querySelector('.hb-popbox').classList.add('opening'); btn.style.visibility = 'hidden';
+        frames.forEach((f, i) => setTimeout(() => { img.src = `${H}f_${t}_${f}.webp`; img.classList.remove('pop'); void img.offsetWidth; img.classList.add('pop'); if (i === frames.length - 1) { const coins = document.createElement('div'); coins.className = 'hb-coins t-' + t; coins.innerHTML = '<i></i>'.repeat(t === 'normal' ? 8 : 14); ov.querySelector('#hbStage').appendChild(coins); } }, i * step));
+        setTimeout(() => { ov._close(); const p2 = pk(p.id) || p; modal({ id: 'hbDet', cls: 'hb-modal', title: r.king ? L('你是锦鲤！', "You're the koi!") : L('领取成功', 'Claimed'), body: `<div class="hb-got ${r.king ? 'king' : ''}"><span>${L('你获得了', 'You got')}</span><b>${num(r.amt)}</b><span>${L('币币', 'coins')}</span>${r.king ? `<i class="hb-king big">🐟 ${L('锦鲤大奖', 'Koi prize')}</i>` : ''}</div>${detailHTML(p2)}` }); App.render(); }, ANIM[t] + 350);
+      } catch (x) { btn.disabled = false; btn.classList.remove('spin'); err(x); } }); };
+  /* ---------- 跨厅：抢红包 → 去对应房间（在麦上 / 玩游戏先确认；不绕过房间密码） ---------- */
+  act.hbGo = el => { const p = pk(el.dataset.id); if (!p) return; if (!live(p)) return toast(L('这个红包已经结束了', 'This packet has ended'), 'err');
+    const here = App.parse().name === 'room' && App.parse().arg === p.roomId; if (here) return act.hbOpen(p.id);
+    const go = () => { ui.hbAuto = p.id; App.actions.enterRoom({ dataset: { id: p.roomId } }); };
+    const busy = document.body.classList.contains('wg-open') || document.getElementById('gameM') || (S().rooms || []).some(r => r.seats.some(s => s.uid === App.me));
+    if (!busy) return go(); const ov = modal({ id: 'hbGoM', title: L('前往抢红包？', 'Go grab the packet?'), body: `<p class="small">${L(`要切换到「${roomName(p)}」吗？你现在在麦上或正在玩游戏。`, `Switch to "${roomName(p)}"? You are on a seat or in a game.`)}</p>`, foot: `<div class="row gap8" style="width:100%"><button class="btn ghost grow" id="hbNo">${L('取消', 'Cancel')}</button><button class="btn grow" id="hbYes">${L('前往', 'Go')}</button></div>` });
+    ov.querySelector('#hbNo').addEventListener('click', () => ov._close()); ov.querySelector('#hbYes').addEventListener('click', () => { ov._close(); const g = document.querySelector('.wg-root [data-wg="exit"]'); if (g) g.click(); const gm = document.getElementById('gameM'); if (gm && gm._close) gm._close(); go(); }); };
+  App.hbAfterRoomRender = rid0 => { if (ui.hbAuto) { const p = pk(ui.hbAuto); ui.hbAuto = null; if (p && p.roomId === rid0) setTimeout(() => act.hbOpen(p.id), 300); } };
+  /* ---------- 全服飘屏（主题背景；只有「抢红包」能点；已结束的跳过；游戏里用轻量版） ---------- */
+  const DUR = { normal: 3000, '66': 4000, '666': 5000 };
+  App.hbBanner = (b, inGame, done) => { const p = pk(b.hb); if (!live(p)) return done(); const el = document.createElement('div'); el.className = 'bc-banner hb-bn t-' + p.type + (inGame ? ' in-game' : '');
+    el.style.setProperty('--bnd', (DUR[p.type] / 1000) + 's'); el.style.backgroundImage = `url(${H}bn_${p.type}.webp)`;
+    el.innerHTML = `<span class="bc-txt"><b>【${roomName(p)}】</b><b class="bc-nm">${nick(p.from)}</b> ${L('发送了', 'sent a')} <em>${TN(p.type)}</em> <span class="bc-v">${icon('diamond')}${num(p.amount)}</span><small>${p.type === 'normal' ? L('快来抢红包吧！', 'Grab it!') : L('快来抢锦鲤大奖！', 'Grab the koi prize!')}</small></span>${inGame ? '' : `<button data-a="hbGo" data-id="${p.id}">${L('抢红包', 'Grab')} ›</button>`}`;
+    return el; };
+  App.hbBannerDur = b => { const p = pk(b.hb); return p ? DUR[p.type] : 0; };
+  /* ---------- 公聊广场卡片 ---------- */
+  App.hbSquare = b => { const p = pk(b.hb); if (!p || !p.pub) return ''; const on = live(p); const st = !on ? (p.status === 'done' ? L('已领完', 'All claimed') : L('已结束', 'Ended')) : Date.now() < p.openAt ? L('即将开启', 'Opening soon') : L('进行中 · 点击前往', 'Live · tap to go');
+    return `<div class="rmsg square hb-card t-${p.type}" style="background-image:url(${H}card_${p.type}.webp)" ${on ? `data-a="hbGo" data-id="${p.id}"` : ''}><div class="hb-ct"><b>${nick(p.from)}</b> · ${roomName(p)}<span>${esc(p.wish)}</span><em>${TN(p.type)} · ${num(p.amount)} ${L('币币', 'coins')}</em><i class="${on ? 'on' : ''}">${st}</i></div></div>`; };
+  /* ---------- 记录 / 规则 ---------- */
+  act.hbRecords = () => { const tab = ui.hbRec || 'sent'; const all = ((S().hb || {}).packets || []).concat(ui.hbOlder || []).filter((p, i, a) => a.findIndex(x => x.id === p.id) === i).sort((a, b) => b.createdAt - a.createdAt);
+    const list = tab === 'sent' ? all.filter(p => p.from === App.me) : tab === 'recv' ? all.filter(p => p.claims.some(c => c.uid === App.me)) : all.filter(p => p.claims.some(c => c.uid === App.me && c.king) || (p.second && p.second.uid === App.me));
+    const row = p => { const mine = p.claims.find(c => c.uid === App.me); const kingAmt = (mine && mine.king ? mine.amt : 0) + (p.second && p.second.uid === App.me ? p.second.amt : 0);
+      return `<button class="hb-rec" data-a="hbOpen" data-id="${p.id}"><img src="${H}ic_${p.type}.webp" alt=""><div><b>${TN(p.type)}</b><span>${new Date(p.createdAt).toLocaleString('zh-CN', { hour12: false })} · ${roomName(p)}</span></div><div class="r">${tab === 'sent' ? `<b>${num(p.amount)}</b><span>${L('已领', 'claimed')} ${p.claims.length}/${p.count}${p.settledAt ? ' · ' + L('退款 ', 'refund ') + num(p.refund) : ''}</span>` : tab === 'recv' ? `<b>+${num((mine ? mine.amt : 0) + (p.second && p.second.uid === App.me ? p.second.amt : 0))}</b><span>${L('来自 ', 'from ')}${nick(p.from)}</span>` : `<b>+${num(kingAmt)}</b><span>🐟 ${L('锦鲤', 'Koi')}</span>`}</div></button>`; };
+    const ov = modal({ id: 'hbRecM', cls: 'hb-modal', title: L('红包记录', 'Red packet records'), body: `<div class="hb-tabs">${[['sent', '我发出的', 'Sent'], ['recv', '我收到的', 'Received'], ['king', '我的锦鲤', 'My koi']].map(([k, zh, en]) => `<button class="${tab === k ? 'on' : ''}" data-rt="${k}">${L(zh, en)}</button>`).join('')}</div><div class="hb-recs">${list.map(row).join('') || `<div class="empty small muted">${L('还没有记录', 'No records yet')}</div>`}</div>${window.CaratCloud && window.CaratCloud.live ? `<button class="btn ghost block mt8" id="hbOlder">${L('载入更早的记录', 'Load older')}</button>` : ''}` });
+    ov.querySelectorAll('[data-rt]').forEach(b => b.addEventListener('click', () => { ui.hbRec = b.dataset.rt; act.hbRecords(); }));
+    const ol = ov.querySelector('#hbOlder'); if (ol) ol.addEventListener('click', async () => { ol.disabled = true; try { const r = await window.CaratCloud.arch('hb', (ui.hbOlder && ui.hbOlder.length) ? ui.hbOlder[ui.hbOlder.length - 1].createdAt : Date.now()); ui.hbOlder = (ui.hbOlder || []).concat(r.list); act.hbRecords(); } catch (e) { ol.disabled = false; err(e); } }); };
+  act.hbRules = () => modal({ id: 'hbRulesM', cls: 'hb-modal', title: L('红包规则', 'Red packet rules'), body: `<ul class="hb-rules">
+    <li>${L('普通红包：自订金额，平均分配；66 红包固定 100 币币、666 红包固定 1,000 币币，锦鲤获得 60%，其他名额平分 40%。每份至少 1 币币，余数随机分配。', 'Normal: your amount, split evenly. 66 = 100 coins, 666 = 1,000 coins: the koi gets 60%, others split 40%. At least 1 coin each.')}</li>
+    <li>${L('一个房间同时只能有一个红包。立即开启有 5 分钟领取时间；5 分钟后开启的，开启后再领 5 分钟。领完立即结束。', 'One packet per room. 5 minutes to claim (or open after 5 minutes, then 5 minutes to claim).')}</li>
+    <li>${L('要在房间里才能领，每人每个红包只能领一次，领取马上开奖到账；发送者也可以领自己的红包。', 'Be in the room to claim; once per person; paid instantly. Senders may claim too.')}</li>
+    <li>${L('到期时锦鲤没人领到：从已领取的人里随机抽一位再获得完整 60% 大奖；完全没人领就全额退款。剩下的金额自动退回发送者（离线也会到账）。', 'If the koi share is unclaimed at expiry, a random claimer gets the full 60% extra; leftovers are refunded automatically.')}</li>
+    <li>${L('只用币币，不收手续费、不抽 30%；不计入财富值、魅力值、心动值、各种榜和公会业绩。', 'Coins only, no fees or commission; not counted for wealth, charm, hearts, rankings or guild totals.')}</li></ul>` });
+})();
