@@ -12,7 +12,8 @@
   App.koiPlateItem = plateOf;
   App.koiPlate = (uid, cls) => plateOf(titleOf(uid), cls);
   // 精简徽章：小图，不挤昵称 / 等级 / VIP
-  App.koiBadge = (uid, cls) => { const it = titleOf(uid); return it ? `<img class="koi-bd t-${it.theme} ${cls || ''}" src="${it.art.badge}" alt="${esc(T(it.name))}" title="${esc(T(it.name))}" loading="lazy">` : ''; };
+  App.koiBadge = (uid, cls) => { const it = titleOf(uid); if (!it) return ''; const nm = esc(T(it.name)); // 2026-12-05：聊天 / 广场改成文字胶囊（小图看不出是什么称号）；麦位还是小图标
+    return cls === 'seat' ? `<img class="koi-bd t-${it.theme} seat" src="${it.art.badge}" alt="${nm}" title="${nm}" loading="lazy">` : `<span class="koi-tag t-${it.theme}" title="${nm}"><img src="${it.art.badge}" alt="" loading="lazy">${nm}</span>`; };
   // 房间公屏：中奖通知
   App.koiMsg = m => { const it = S().mall.find(x => x.id === m.title); if (!it) return ''; return `<div class="rmsg sys koi-msg t-${it.theme}"><img src="${it.art.badge}" alt="">${L(`恭喜「${nick(m.uid)}」成为${esc(it.name.zh)}，获得${Number(m.amt || 0).toLocaleString('en-US')}币币锦鲤大奖！`, `Congrats ${nick(m.uid)} — the ${esc(it.name.en)}! Won ${Number(m.amt || 0).toLocaleString('en-US')} coins.`)}</div>`; };
 
@@ -20,9 +21,9 @@
   const DUR = { lucky: 3000, chosen: 5000 }; const q = []; let playing = false;
   const seen = (() => { try { return new Set(JSON.parse(sessionStorage.getItem('koiSeen') || '[]')); } catch (e) { return new Set(); } })();
   const markSeen = id => { seen.add(id); try { sessionStorage.setItem('koiSeen', JSON.stringify([...seen].slice(-100))); } catch (e) { /* ignore */ } };
-  function scan(rid0) { const now = C.now(); (S().roomMsgs[rid0] || []).forEach(m => { if (m.kind !== 'koi' || seen.has(m.id) || m.uid !== App.me) return; /* 2026-12-05：特效只给锦鲤本人看，避免别人误会是自己 */ markSeen(m.id); if (now - m.at < 20000) q.push(m); }); pump(rid0); }
+  function scan(rid0) { const now = C.now(); (S().roomMsgs[rid0] || []).forEach(m => { if (m.kind !== 'koi' || seen.has(m.id) || seen.has('hb:' + m.hb) || m.uid !== App.me) return; /* 2026-12-05：特效只给锦鲤本人看，避免别人误会是自己 */ markSeen(m.id); if (now - m.at < 20000) q.push(m); }); pump(rid0); }
   function pump(rid0) { if (playing || !q.length) return; const m = q.shift(); const inRoom = () => { const pr = App.parse ? App.parse() : null; return !pr || (pr.name === 'room' && pr.arg === rid0); };
-    if (!inRoom()) { q.length = 0; return; } playing = true; let done = false; const fin = () => { if (done) return; done = true; playing = false; setTimeout(() => pump(rid0), 250); };
+    if (!inRoom()) { [m].concat(q).forEach(x => { if (x._cb) try { x._cb(); } catch (e) { /* ignore */ } }); q.length = 0; return; } playing = true; let done = false; const fin = () => { if (done) return; done = true; playing = false; if (m._cb) try { m._cb(); } catch (e) { /* ignore */ } setTimeout(() => pump(rid0), 250); };
     try { play(m, fin); } catch (e) { fin(); } setTimeout(fin, 7000); }
   function play(m, fin) { const it = S().mall.find(x => x.id === m.title); if (!it) return fin(); const th = it.theme; const d = DUR[th];
     const el = document.createElement('div'); el.className = `koi-fx t-${th}`; el.setAttribute('aria-hidden', 'true'); el.style.setProperty('--d', d + 'ms');
@@ -38,6 +39,8 @@
       (th === 'lucky' ? `<img class="kf-hero" src="${K}l_koi.webp" alt="">` : '') + fall +
       `<div class="kf-plate" style="--pm:url(${en ? it.art.en : it.art.main})">${plateOf(it)}</div>${sp}<div class="kf-txt">${msg}</div></div>`;
     document.body.appendChild(el); setTimeout(() => { el.remove(); fin(); }, d + 120); }
+  // 拆红包抢到锦鲤：马上播（只有自己看到），播完回调显示金额；之后房间消息到了也不会重播
+  App.koiPlayNow = (m, cb) => { markSeen('hb:' + m.hb); q.unshift(Object.assign({ id: 'KL' + Date.now(), at: C.now(), _cb: cb }, m)); const pr = App.parse ? App.parse() : null; pump(pr && pr.arg); };
   App.koiPlay = (m) => { q.push(m); pump(m.roomId || (App.parse && App.parse().arg)); }; // 测试 / 预览用
   // 房间画面更新时检查新的中奖消息（只播自己所在房间的）
   const prev = App.hbAfterRoomRender; App.hbAfterRoomRender = rid0 => { if (prev) prev(rid0); try { scan(rid0); } catch (e) { /* 动画失败不影响 */ } };
