@@ -1536,7 +1536,7 @@ button:active, [data-a]:active { filter: brightness(.96); }
 .dwh-list { max-height: 55vh; overflow: auto; display: grid; gap: 4px; } .dwh-row { display: grid; grid-template-columns: 70px 80px 1fr; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 10px; background: #FFFCF4; font-size: 13px; } .dwh-no { font-weight: 800; color: #8A6A2A; }
 .dwh-res { display: flex; align-items: center; gap: 6px; } .dwh-res img { width: 28px; height: 28px; object-fit: cover; border-radius: 50%; border: 2px solid #E2C48A; } .dwh-res i { font-style: normal; color: #C0392B; font-weight: 800; } .dwh-res em { font-style: normal; padding: 2px 8px; border-radius: 10px; color: #fff; font-size: 12px; } .dwh-res em.k-forest { background: #4F8F52; } .dwh-res em.k-dream { background: #8E6BC9; } .dwh-res em.k-all { background: linear-gradient(90deg, #C9A24B, #C2577A); }
 @media (max-width: 480px) { .dwh-stats { grid-template-columns: repeat(5, minmax(0, 1fr)); } .dwh-row { grid-template-columns: 58px 64px 1fr; font-size: 12px; } }
-.bc-banner.lucky { background: linear-gradient(90deg, #3E8E5A, #8FBF4D 55%, #E8C25A); } .bc-banner .bc-p { color: #FFF3A6; font-size: 1.1em; }
+.bc-banner.lucky { background: linear-gradient(90deg, #3E8E5A, #8FBF4D 55%, #E8C25A); } /* 2026-12-05 改天蓝色：见文件最后 */ .bc-banner .bc-p { color: #FFF3A6; font-size: 1.1em; }
 
 /* 任务中心：分类 / 一键领取 / 任务行 / 会长区 */
 .hp-card { position: relative; } .hp-mascot { position: absolute; right: 10px; top: 8px; width: 64px; opacity: .95; pointer-events: none; animation: w2float 3s ease-in-out infinite; } .hp-mascot svg, .hp-mascot img { width: 100%; height: auto; }
@@ -1615,44 +1615,72 @@ button:active, [data-a]:active { filter: brightness(.96); }
 @media (max-width: 767px) { .koi-pwrap .koi-plate { width: 178px; } .dm-row:has(.dm-title) { grid-template-columns: 112px minmax(0, 1fr); } .dm-img.dm-title, .dm-img.dm-title .koi-plate { width: 112px; height: auto; } .koi-bd.seat { width: 21px; right: -6px; } }
 
 /* ===================== 锦鲤中奖特效（点击穿透，不抢焦点、不改版面） ===================== */
-.koi-fx { position: fixed; inset: 0; z-index: 9500; pointer-events: none; display: grid; place-items: center; overflow: hidden; }
+/* ===== 锦鲤中奖特效 v2（2026-12-05 重新设计：图层少、主体清楚；只给锦鲤本人看） =====
+   结构：暗场 → 旋转光芒 + 光晕 → 冲击光环 → 主角（幸运：锦鲤跃出；天选：称号牌金光降临）→ 称号牌 → 星光爆开 → 花瓣 / 金币飘落 → 昵称金额 → 淡出 */
+.koi-fx { position: fixed; inset: 0; z-index: 9500; pointer-events: none; display: grid; place-items: center; overflow: hidden; --c1: #FFB8CF; --c2: #FF7FA8; --c3: #FFE3EC; }
+.koi-fx.t-chosen { --c1: #FFD98A; --c2: #F0A630; --c3: #FFF4D2; }
 .koi-fx * { pointer-events: none; }
-.kf-bg { position: absolute; inset: 0; animation: kfBg var(--d) ease both; background: radial-gradient(circle at 50% 48%, rgba(255,170,200,.5), rgba(70,20,45,.62) 72%); }
-.koi-fx.t-chosen .kf-bg { background: radial-gradient(circle at 50% 46%, rgba(255,205,120,.5), rgba(70,18,10,.66) 72%); }
-@keyframes kfBg { 0% { opacity: 0; } 8% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; } }
-.kf-stage { position: relative; width: min(92vw, 440px); aspect-ratio: 1 / 1.08; }
-.kf-stage > img, .kf-plate, .kf-dot { position: absolute; left: 50%; animation-duration: var(--d); animation-fill-mode: both; animation-timing-function: ease-out; }
-.kf-ell, .kf-ring, .kf-swirl, .kf-star, .kf-dot { mix-blend-mode: screen; filter: brightness(1.12) saturate(.85); }
-.kf-plate { top: 3%; width: 86%; z-index: 5; line-height: 0; } .kf-plate .koi-plate { width: 100%; }
-.kf-txt { position: absolute; left: 4%; right: 4%; bottom: 0; z-index: 6; text-align: center; padding: 9px 12px; border-radius: 16px; background: rgba(80,18,36,.62); color: #fff; font-size: 15px; line-height: 1.5; font-weight: 700; text-shadow: 0 1px 2px rgba(0,0,0,.4); animation: kfTxt var(--d) ease both; }
-.kf-txt b { color: #FFE6A0; } .kf-txt em { font-style: normal; font-weight: 900; font-size: 19px; color: #FFE07A; } .koi-fx.t-lucky .kf-txt { background: rgba(120,30,70,.6); }
-/* --- 幸运锦鲤 3 秒：0–0.5 光圈+水波；0.5–1.5 锦鲤跃出、莲花、花瓣；1.5–2.5 称号展开；2.5–3 昵称金额、淡出 --- */
-.t-lucky .kf-ell { bottom: 16%; width: 82%; animation-name: kfLEll; } @keyframes kfLEll { 0% { opacity: 0; transform: translateX(-50%) scale(1.8); } 16% { opacity: 1; transform: translateX(-50%) scale(1); } 84% { opacity: .85; } 100% { opacity: 0; transform: translateX(-50%) scale(1.05); } }
-.t-lucky .kf-ring { top: 14%; width: 74%; animation-name: kfLRing; } @keyframes kfLRing { 0% { opacity: 0; transform: translateX(-50%) scale(.3) rotate(0); } 16% { opacity: .95; transform: translateX(-50%) scale(1) rotate(10deg); } 50% { opacity: .6; transform: translateX(-50%) scale(1.06) rotate(50deg); } 66%, 100% { opacity: 0; transform: translateX(-50%) scale(1.15) rotate(70deg); } }
-.t-lucky .kf-splash { bottom: 12%; width: 62%; animation-name: kfLSplash; } @keyframes kfLSplash { 0%, 8% { opacity: 0; transform: translateX(-50%) scale(.4, .2); } 22% { opacity: 1; transform: translateX(-50%) scale(1); } 52% { opacity: .9; } 72%, 100% { opacity: 0; transform: translateX(-50%) scale(1.1); } }
-.t-lucky .kf-koi { bottom: 14%; width: 64%; z-index: 3; animation-name: kfLKoi; } @keyframes kfLKoi { 0%, 16% { opacity: 0; transform: translateX(-50%) translateY(45%) scale(.7); } 34% { opacity: 1; transform: translateX(-50%) translateY(-7%) scale(1.03); } 50% { transform: translateX(-50%) translateY(0) scale(1); } 66% { transform: translateX(-50%) translateY(-3%) rotate(-4deg); } 84% { opacity: 1; transform: translateX(-50%) translateY(0) rotate(2deg); } 100% { opacity: 0; transform: translateX(-50%) translateY(4%) rotate(0); } }
-.t-lucky .kf-lotus { bottom: 9%; width: 30%; z-index: 4; animation-name: kfLLotus; } .t-lucky .kf-lotus.a { left: 20%; } .t-lucky .kf-lotus.b { left: 80%; animation-delay: .08s; }
-@keyframes kfLLotus { 0%, 18% { opacity: 0; transform: translateX(-50%) scale(0); } 36% { opacity: 1; transform: translateX(-50%) scale(1.08); } 46% { transform: translateX(-50%) scale(1); } 88% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) scale(.95); } }
-.t-lucky .kf-petal { top: 50%; width: 24px; z-index: 4; animation-name: kfPetal; animation-delay: var(--dl); } @keyframes kfPetal { 0%, 22% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--a)) translateY(0) scale(.3); } 32% { opacity: 1; } 82% { opacity: .9; transform: translate(-50%, -50%) rotate(var(--a)) translateY(calc(var(--r) * -1)) rotate(200deg) scale(1); } 100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--a)) translateY(calc(var(--r) * -1.15)) rotate(260deg) scale(.9); } }
-.kf-star { width: 13%; z-index: 6; animation-name: kfStar; } .kf-star.a { top: 10%; left: 16%; } .kf-star.b { top: 34%; left: 86%; width: 10%; animation-delay: .25s; }
-@keyframes kfStar { 0%, 10% { opacity: 0; transform: translateX(-50%) scale(0) rotate(0); } 25% { opacity: 1; transform: translateX(-50%) scale(1) rotate(20deg); } 40% { opacity: .3; transform: translateX(-50%) scale(.6) rotate(40deg); } 58% { opacity: 1; transform: translateX(-50%) scale(1.1) rotate(60deg); } 80% { opacity: .5; } 100% { opacity: 0; transform: translateX(-50%) scale(.4) rotate(90deg); } }
-.t-lucky .kf-plate { animation-name: kfLPlate; } @keyframes kfLPlate { 0%, 50% { opacity: 0; transform: translateX(-50%) scaleX(0) scaleY(.6); } 58% { opacity: 1; transform: translateX(-50%) scaleX(1.06) scaleY(1.04); } 63% { transform: translateX(-50%) scale(1); } 94% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) scale(1.03); } }
-.t-lucky .kf-txt { animation-name: kfLTxt; } @keyframes kfLTxt { 0%, 72% { opacity: 0; transform: translateY(12px); } 80% { opacity: 1; transform: translateY(0); } 95% { opacity: 1; } 100% { opacity: 0; } }
-/* --- 天选锦鲤 5 秒：0–0.8 金光+祥云+皇冠；0.8–2 双锦鲤环绕、钻石升起；2–4 皇冠钻石闪耀、称号展开；4–5 昵称金额、金色粒子消散 --- */
-.t-chosen .kf-ring { top: 13%; width: 80%; animation-name: kfCRing; } @keyframes kfCRing { 0% { opacity: 0; transform: translateX(-50%) scale(2.2) rotate(0); } 16% { opacity: 1; transform: translateX(-50%) scale(1) rotate(20deg); } 40% { opacity: .85; transform: translateX(-50%) rotate(70deg); } 80% { opacity: .7; transform: translateX(-50%) rotate(140deg); } 100% { opacity: 0; transform: translateX(-50%) scale(1.1) rotate(170deg); } }
-.t-chosen .kf-cloud { bottom: 9%; width: 48%; z-index: 4; animation-name: kfCCloud; } .t-chosen .kf-cloud.a { left: 24%; } .t-chosen .kf-cloud.b { left: 76%; animation-name: kfCCloudB; }
-@keyframes kfCCloud { 0% { opacity: 0; transform: translateX(-50%) translateY(50%); } 16% { opacity: 1; transform: translateX(-50%) translateY(0); } 90% { opacity: 1; transform: translateX(-50%) translateY(-4%); } 100% { opacity: 0; } }
-@keyframes kfCCloudB { 0% { opacity: 0; transform: translateX(-50%) translateY(50%) scaleX(-1); } 16% { opacity: 1; transform: translateX(-50%) translateY(0) scaleX(-1); } 90% { opacity: 1; transform: translateX(-50%) translateY(-4%) scaleX(-1); } 100% { opacity: 0; transform: translateX(-50%) scaleX(-1); } }
-.t-chosen .kf-swirl { top: 44%; width: 94%; z-index: 2; animation-name: kfCSwirl; } @keyframes kfCSwirl { 0%, 14% { opacity: 0; transform: translateX(-50%) rotate(-20deg) scale(.7); } 36% { opacity: .9; transform: translateX(-50%) rotate(0) scale(1); } 80% { opacity: .8; transform: translateX(-50%) rotate(16deg) scale(1.05); } 100% { opacity: 0; transform: translateX(-50%) rotate(24deg); } }
-.t-chosen .kf-orb { top: 16%; width: 76%; z-index: 3; animation-name: kfCOrb; } @keyframes kfCOrb { 0%, 14% { opacity: 0; transform: translateX(-50%) scale(.5) rotate(-24deg); } 40% { opacity: 1; transform: translateX(-50%) scale(1) rotate(0); } 60% { transform: translateX(-50%) scale(1.02) rotate(2deg); } 82% { opacity: 1; transform: translateX(-50%) scale(1) rotate(0); } 100% { opacity: 0; transform: translateX(-50%) scale(.96); } }
-.t-chosen .kf-crown { top: 30%; width: 40%; z-index: 6; animation: kfCCrown var(--d) ease-out both, kfGlint .5s ease-in-out 2s 4 alternate; } @keyframes kfCCrown { 0% { opacity: 0; transform: translateX(-50%) scale(.3); } 12% { opacity: 1; transform: translateX(-50%) scale(1.12); } 18% { transform: translateX(-50%) scale(1); } 40% { transform: translateX(-50%) translateY(-78%) scale(.82); } 92% { opacity: 1; transform: translateX(-50%) translateY(-78%) scale(.82); } 100% { opacity: 0; transform: translateX(-50%) translateY(-84%) scale(.8); } }
-.t-chosen .kf-gem { bottom: 20%; width: 15%; z-index: 6; animation: kfCGem var(--d) ease-out both, kfGlint .45s ease-in-out 2.1s 4 alternate; } @keyframes kfCGem { 0%, 16% { opacity: 0; transform: translateX(-50%) translateY(120%) scale(.6); } 40% { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); } 92% { opacity: 1; } 100% { opacity: 0; } }
-@keyframes kfGlint { to { filter: brightness(1.6) drop-shadow(0 0 10px rgba(255,230,150,.95)); } }
-.t-chosen .kf-plate { top: 33%; width: 94%; animation-name: kfCPlate; } @keyframes kfCPlate { 0%, 40% { opacity: 0; transform: translateX(-50%) scaleX(0) scaleY(.6); } 50% { opacity: 1; transform: translateX(-50%) scaleX(1.07) scaleY(1.05); } 55% { transform: translateX(-50%) scale(1); } 95% { opacity: 1; } 100% { opacity: 0; transform: translateX(-50%) scale(1.03); } }
-.t-chosen .kf-dot { top: 46%; width: 10px; height: 10px; border-radius: 50%; z-index: 7; background: radial-gradient(circle, #FFF6C8, #F2C14E 55%, rgba(242,193,78,0) 72%); animation-name: kfDot; animation-delay: var(--dl); } @keyframes kfDot { 0%, 76% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--a)) translateY(0) scale(.4); } 82% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -50%) rotate(var(--a)) translateY(calc(var(--r) * -1)) scale(1.3); } }
-.t-chosen .kf-star.a { top: 6%; } .t-chosen .kf-star { animation-iteration-count: 1; }
-.t-chosen .kf-txt { animation-name: kfCTxt; } @keyframes kfCTxt { 0%, 78% { opacity: 0; transform: translateY(12px); } 84% { opacity: 1; transform: translateY(0); } 96% { opacity: 1; } 100% { opacity: 0; } }
-@media (max-width: 767px) { .kf-txt { font-size: 13.5px; } .kf-txt em { font-size: 17px; } }
+.koi-fx > *, .kf-stage > * { animation-duration: var(--d); animation-fill-mode: both; }
+.kf-bg { position: absolute; inset: 0; background: radial-gradient(circle at 50% 45%, rgba(40,10,24,.35), rgba(16,4,10,.78) 70%); animation-name: kfBg; animation-timing-function: ease; }
+.t-chosen .kf-bg { background: radial-gradient(circle at 50% 45%, rgba(50,24,4,.35), rgba(18,8,2,.82) 70%); }
+@keyframes kfBg { 0% { opacity: 0; } 7% { opacity: 1; } 90% { opacity: 1; } 100% { opacity: 0; } }
+.kf-stage { position: relative; width: min(94vw, 460px); height: min(110vw, 540px); }
+/* 旋转光芒 */
+.kf-rays { position: absolute; left: 50%; top: 42%; width: 170%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
+  background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--c1) 55%, transparent) 0deg 5deg, transparent 5deg 15deg);
+  -webkit-mask: radial-gradient(circle, #000 0, rgba(0,0,0,.6) 28%, transparent 62%); mask: radial-gradient(circle, #000 0, rgba(0,0,0,.6) 28%, transparent 62%);
+  animation-name: kfRays; animation-timing-function: linear; }
+@keyframes kfRays { 0% { opacity: 0; transform: rotate(0) scale(.4); } 14% { opacity: .9; transform: rotate(18deg) scale(1); } 88% { opacity: .75; } 100% { opacity: 0; transform: rotate(110deg) scale(1.05); } }
+.kf-halo { position: absolute; left: 50%; top: 42%; width: 78%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; background: radial-gradient(circle, #fff 0, var(--c3) 18%, color-mix(in srgb, var(--c1) 70%, transparent) 38%, transparent 68%); filter: blur(2px); animation-name: kfHalo; animation-timing-function: ease-out; }
+@keyframes kfHalo { 0% { opacity: 0; transform: scale(.2); } 10% { opacity: 1; transform: scale(1.15); } 20% { transform: scale(.95); } 50% { transform: scale(1.03); } 88% { opacity: .85; } 100% { opacity: 0; } }
+/* 冲击光环（两道） */
+.kf-wave { position: absolute; left: 50%; top: 42%; width: 40%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; border: 3px solid var(--c3); box-shadow: 0 0 18px var(--c1), inset 0 0 14px var(--c1); animation-name: kfWave; animation-timing-function: cubic-bezier(.2,.7,.3,1); }
+.kf-wave.b { animation-name: kfWaveB; }
+@keyframes kfWave { 0%, 6% { opacity: 0; transform: scale(.2); } 8% { opacity: 1; } 30% { opacity: 0; transform: scale(2.6); } 100% { opacity: 0; } }
+@keyframes kfWaveB { 0%, 30% { opacity: 0; transform: scale(.2); } 32% { opacity: .9; } 56% { opacity: 0; transform: scale(2.8); } 100% { opacity: 0; } }
+/* 主角 */
+.kf-hero { position: absolute; left: 50%; top: 4%; width: 74%; translate: -50% 0; filter: drop-shadow(0 10px 24px rgba(0,0,0,.35)); }
+.t-lucky .kf-hero { animation-name: kfKoi; animation-timing-function: cubic-bezier(.25,.8,.3,1); }
+@keyframes kfKoi { 0%, 6% { opacity: 0; transform: translateY(70%) scale(.55) rotate(-14deg); } 26% { opacity: 1; transform: translateY(-6%) scale(1.04) rotate(4deg); } 36% { transform: translateY(0) scale(1) rotate(0); } 70% { transform: translateY(-2%) scale(1.01); } 90% { opacity: 1; } 100% { opacity: 0; transform: translateY(-4%) scale(.96); } }
+/* 称号牌 */
+.kf-plate { position: absolute; left: 50%; top: 54%; width: 92%; translate: -50% 0; line-height: 0; z-index: 5; animation-name: kfPlate; animation-timing-function: cubic-bezier(.3,1.4,.5,1); filter: drop-shadow(0 8px 18px rgba(0,0,0,.4)); }
+.kf-plate .koi-plate { width: 100%; }
+@keyframes kfPlate { 0%, 30% { opacity: 0; transform: scale(.3); } 42% { opacity: 1; transform: scale(1.08); } 50% { transform: scale(1); } 90% { opacity: 1; } 100% { opacity: 0; transform: scale(1.04); } }
+.t-chosen .kf-plate { top: 30%; width: 100%; animation-name: kfPlateC; }
+@keyframes kfPlateC { 0%, 8% { opacity: 0; transform: translateY(-40%) scale(1.9); filter: blur(6px) brightness(2); } 26% { opacity: 1; transform: translateY(0) scale(.96); filter: blur(0) brightness(1.5); } 32% { transform: scale(1.04); filter: brightness(1); } 38% { transform: scale(1); } 92% { opacity: 1; } 100% { opacity: 0; transform: scale(1.05); } }
+/* 扫光（称号牌上） */
+.kf-plate::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.85) 48%, transparent 60%) -150% 0 / 250% 100% no-repeat; -webkit-mask: var(--pm) center / 100% 100% no-repeat; mask: var(--pm) center / 100% 100% no-repeat; mix-blend-mode: overlay; animation: kfSweep var(--d) linear both; }
+@keyframes kfSweep { 0%, 46% { background-position: 150% 0; } 62% { background-position: -150% 0; } 72% { background-position: 150% 0; } 86% { background-position: -150% 0; } 100% { background-position: -150% 0; } }
+.t-chosen .kf-plate::after { animation-name: kfSweepC; } @keyframes kfSweepC { 0%, 30% { background-position: 150% 0; } 42% { background-position: -150% 0; } 58% { background-position: 150% 0; } 70% { background-position: -150% 0; } 100% { background-position: -150% 0; } }
+/* 星光爆开 */
+.kf-sp { position: absolute; left: 50%; top: 42%; width: var(--s, 18px); aspect-ratio: 1; margin: calc(var(--s, 18px) / -2) 0 0 calc(var(--s, 18px) / -2); background: radial-gradient(circle, #fff 0 18%, var(--c3) 30%, transparent 62%); clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); animation-name: kfSp; animation-timing-function: cubic-bezier(.15,.8,.3,1); animation-delay: var(--dl); z-index: 6; }
+@keyframes kfSp { 0%, 24% { opacity: 0; transform: rotate(var(--a)) translateX(0) scale(.2); } 30% { opacity: 1; } 52% { opacity: 1; transform: rotate(var(--a)) translateX(var(--r)) scale(1) rotate(90deg); } 70%, 100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(var(--r) * 1.15)) scale(.3) rotate(180deg); } }
+.t-chosen .kf-sp { animation-name: kfSpC; } @keyframes kfSpC { 0%, 20% { opacity: 0; transform: rotate(var(--a)) translateX(0) scale(.2); } 24% { opacity: 1; } 44% { opacity: 1; transform: rotate(var(--a)) translateX(var(--r)) scale(1) rotate(90deg); } 62%, 100% { opacity: 0; transform: rotate(var(--a)) translateX(calc(var(--r) * 1.15)) scale(.3) rotate(180deg); } }
+/* 飘落：幸运 = 花瓣，天选 = 金币 */
+.kf-fall { position: absolute; top: -8%; left: var(--x); width: var(--s, 22px); animation-name: kfFall; animation-timing-function: linear; animation-delay: var(--dl); z-index: 4; }
+.kf-fall.coin { aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #FFF8D0, #F6CF5A 45%, #C98A1E 80%); box-shadow: inset 0 0 0 2px rgba(255,240,180,.7), 0 0 8px rgba(255,200,80,.7); }
+@keyframes kfFall { 0%, 18% { opacity: 0; transform: translateY(0) rotate(0); } 24% { opacity: 1; } 85% { opacity: .9; } 100% { opacity: 0; transform: translateY(min(118vw, 600px)) translateX(var(--sw, 30px)) rotate(var(--rot, 300deg)); } }
+/* 昵称金额 */
+.kf-txt { position: absolute; left: 50%; bottom: 2%; translate: -50% 0; width: max-content; max-width: 92%; z-index: 7; text-align: center; padding: 10px 22px; border-radius: 999px; color: #fff; font-size: 15px; line-height: 1.5;
+  background: linear-gradient(180deg, rgba(255,255,255,.18), rgba(255,255,255,.06)), color-mix(in srgb, var(--c2) 55%, rgba(40,10,20,.7)); border: 1.5px solid color-mix(in srgb, var(--c3) 70%, transparent); box-shadow: 0 8px 24px rgba(0,0,0,.35), 0 0 20px color-mix(in srgb, var(--c1) 50%, transparent);
+  text-shadow: 0 1px 2px rgba(0,0,0,.4); animation-name: kfTxt; animation-timing-function: cubic-bezier(.3,1.3,.5,1); }
+.kf-txt b { color: #FFF1C4; } .kf-txt em { font-style: normal; font-weight: 900; font-size: 20px; color: #FFE27A; }
+@keyframes kfTxt { 0%, 52% { opacity: 0; transform: translateY(18px) scale(.9); } 60% { opacity: 1; transform: translateY(0) scale(1); } 92% { opacity: 1; } 100% { opacity: 0; } }
+.t-chosen .kf-txt { bottom: 22%; animation-name: kfTxtC; } @keyframes kfTxtC { 0%, 42% { opacity: 0; transform: translateY(18px) scale(.9); } 50% { opacity: 1; transform: translateY(0) scale(1); } 93% { opacity: 1; } 100% { opacity: 0; } }
+@media (max-width: 767px) { .kf-txt { font-size: 13.5px; padding: 8px 16px; } .kf-txt em { font-size: 17px; } }
+@media (prefers-reduced-motion: reduce) { .kf-rays, .kf-sp, .kf-fall, .kf-wave { display: none; } }
 /* 2026-12-05 红包卡片：旧手机浏览器不支持 aspect-ratio → 卡片高度变 0、文字叠在一起；改用 padding 撑高度（所有浏览器都支持） */
 .rmsg.hb-card { aspect-ratio: auto; height: auto; min-height: 0; }
 .rmsg.hb-card::before { content: ''; display: block; padding-top: 90.24%; }
+/* 2026-12-05 欧气爆棚飘屏（机率 < 10% 合成成功）：天蓝色玻璃质感 + 白金描边 + 扫光 */
+.bc-banner.lucky { position: absolute; overflow: hidden; padding: 8px 18px 8px 10px; color: #fff; text-shadow: 0 1px 2px rgba(10,60,110,.55);
+  background: linear-gradient(180deg, rgba(255,255,255,.38) 0, rgba(255,255,255,.08) 48%, rgba(255,255,255,0) 52%), linear-gradient(90deg, #1E74C6 0%, #2F95DE 40%, #49AEEA 75%, #6CC4F2 100%);
+  box-shadow: 0 10px 26px rgba(20,90,160,.4), 0 0 22px rgba(127,211,250,.55), inset 0 0 0 1.5px rgba(255,255,255,.85), inset 0 0 0 3px rgba(255,226,150,.55); }
+.bc-banner.lucky::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; background: linear-gradient(100deg, transparent 30%, rgba(255,255,255,.65) 45%, transparent 58%) 0 0 / 260% 100% no-repeat; animation: lkShine 2.2s linear infinite; }
+@keyframes lkShine { from { background-position: 160% 0; } to { background-position: -110% 0; } }
+.bc-banner.lucky b { color: #FFF6C8; } .bc-banner.lucky .bc-nm { color: #fff; }
+.bc-banner.lucky .bc-p { display: inline-block; padding: 0 7px; margin: 0 2px; border-radius: 8px; background: linear-gradient(180deg, #FFF3B0, #F6C94A); color: #8A4A00; text-shadow: none; font-weight: 900; }
+.bc-banner.lucky .bc-v { color: #fff; } .bc-banner.lucky .bc-v .ic { color: #FFF3B0; }
+.bc-lk { font-style: normal; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-right: 6px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff, #CFEFFF 45%, #5BB8EE); color: #1E6FB0; font-size: 14px; text-shadow: none; box-shadow: 0 0 10px rgba(255,255,255,.8); animation: lkSpin 3s linear infinite; }
+@keyframes lkSpin { to { rotate: 360deg; } }
+.rmsg.game.lucky { background: rgba(90,180,240,.18); }

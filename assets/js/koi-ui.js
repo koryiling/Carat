@@ -20,7 +20,7 @@
   const DUR = { lucky: 3000, chosen: 5000 }; const q = []; let playing = false;
   const seen = (() => { try { return new Set(JSON.parse(sessionStorage.getItem('koiSeen') || '[]')); } catch (e) { return new Set(); } })();
   const markSeen = id => { seen.add(id); try { sessionStorage.setItem('koiSeen', JSON.stringify([...seen].slice(-100))); } catch (e) { /* ignore */ } };
-  function scan(rid0) { const now = C.now(); (S().roomMsgs[rid0] || []).forEach(m => { if (m.kind !== 'koi' || seen.has(m.id) || m.uid !== App.me) return; // 2026-12-05：特效只给锦鲤本人看，避免别人误会是自己 markSeen(m.id); if (now - m.at < 20000) q.push(m); }); pump(rid0); }
+  function scan(rid0) { const now = C.now(); (S().roomMsgs[rid0] || []).forEach(m => { if (m.kind !== 'koi' || seen.has(m.id) || m.uid !== App.me) return; /* 2026-12-05：特效只给锦鲤本人看，避免别人误会是自己 */ markSeen(m.id); if (now - m.at < 20000) q.push(m); }); pump(rid0); }
   function pump(rid0) { if (playing || !q.length) return; const m = q.shift(); const inRoom = () => { const pr = App.parse ? App.parse() : null; return !pr || (pr.name === 'room' && pr.arg === rid0); };
     if (!inRoom()) { q.length = 0; return; } playing = true; let done = false; const fin = () => { if (done) return; done = true; playing = false; setTimeout(() => pump(rid0), 250); };
     try { play(m, fin); } catch (e) { fin(); } setTimeout(fin, 7000); }
@@ -28,16 +28,15 @@
     const el = document.createElement('div'); el.className = `koi-fx t-${th}`; el.setAttribute('aria-hidden', 'true'); el.style.setProperty('--d', d + 'ms');
     const amt = Number(m.amt || 0).toLocaleString('en-US');
     const msg = L(`恭喜「<b>${nick(m.uid)}</b>」成为${esc(it.name.zh)}<br>获得 <em>${amt}</em> 币币锦鲤大奖！`, `Congrats <b>${nick(m.uid)}</b> — the ${esc(it.name.en)}!<br>Won <em>${amt}</em> coins`);
-    const petals = Array.from({ length: 10 }, (_, i) => `<img class="kf-petal" src="${K}l_petal${1 + (i % 2)}.webp" style="--a:${i * 36}deg;--r:${120 + (i % 3) * 40}px;--dl:${(i % 4) * 60}ms" alt="">`).join('');
-    const dots = Array.from({ length: 14 }, (_, i) => `<i class="kf-dot" style="--a:${i * 26}deg;--r:${110 + (i % 4) * 35}px;--dl:${(i % 5) * 50}ms"></i>`).join('');
-    el.innerHTML = `<div class="kf-bg"></div><div class="kf-stage">` + (th === 'lucky'
-      ? `<img class="kf-ell" src="${K}l_ell.webp" alt=""><img class="kf-ring" src="${K}l_ring.webp" alt=""><img class="kf-splash" src="${K}l_splash.webp" alt="">
-         <img class="kf-koi" src="${K}l_koi.webp" alt=""><img class="kf-lotus a" src="${K}l_lotus.webp" alt=""><img class="kf-lotus b" src="${K}l_lotus.webp" alt="">${petals}
-         <img class="kf-star a" src="${K}l_star.webp" alt=""><img class="kf-star b" src="${K}l_star.webp" alt="">`
-      : `<img class="kf-ring" src="${K}c_ring.webp" alt=""><img class="kf-cloud a" src="${K}c_cloud.webp" alt=""><img class="kf-cloud b" src="${K}c_cloud.webp" alt=""><img class="kf-swirl" src="${K}c_swirl.webp" alt="">
-         <img class="kf-orb" src="${K}c_orb.webp" alt=""><img class="kf-crown" src="${K}c_crown.webp" alt=""><img class="kf-gem" src="${K}c_gem.webp" alt="">${dots}
-         <img class="kf-star a" src="${K}c_star.webp" alt=""><img class="kf-star b" src="${K}c_star.webp" alt="">`) +
-      `<div class="kf-plate">${plateOf(it)}</div><div class="kf-txt">${msg}</div></div>`;
+    // v2（2026-12-05 重新设计）：光芒 + 光晕 + 冲击光环 + 主角 + 称号牌（扫光）+ 星光爆开 + 花瓣 / 金币飘落 + 昵称金额
+    const R = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join(''); const ns = th === 'lucky' ? 14 : 20;
+    const sp = R(ns, i => `<i class="kf-sp" style="--a:${Math.round(i * (360 / ns) + (i % 3) * 7)}deg;--r:${110 + (i % 4) * 34}px;--s:${12 + (i % 3) * 7}px;--dl:${(i % 5) * 40}ms"></i>`);
+    const fall = R(th === 'lucky' ? 16 : 22, i => { const st = `--x:${(i * 37 + 11) % 100}%;--dl:${(i * 97) % 900}ms;--sw:${(i % 2 ? 1 : -1) * (20 + (i % 5) * 12)}px;--rot:${(i % 2 ? 1 : -1) * (200 + (i % 4) * 80)}deg;--s:${th === 'lucky' ? 18 + (i % 3) * 6 : 12 + (i % 3) * 5}px`;
+      return th === 'lucky' ? `<img class="kf-fall" src="${K}l_petal${1 + (i % 2)}.webp" style="${st}" alt="">` : `<i class="kf-fall coin" style="${st}"></i>`; });
+    const en = window.CaratI18n && window.CaratI18n.lang === 'en';
+    el.innerHTML = `<div class="kf-bg"></div><div class="kf-stage"><div class="kf-rays"></div><div class="kf-halo"></div><i class="kf-wave"></i><i class="kf-wave b"></i>` +
+      (th === 'lucky' ? `<img class="kf-hero" src="${K}l_koi.webp" alt="">` : '') + fall +
+      `<div class="kf-plate" style="--pm:url(${en ? it.art.en : it.art.main})">${plateOf(it)}</div>${sp}<div class="kf-txt">${msg}</div></div>`;
     document.body.appendChild(el); setTimeout(() => { el.remove(); fin(); }, d + 120); }
   App.koiPlay = (m) => { q.push(m); pump(m.roomId || (App.parse && App.parse().arg)); }; // 测试 / 预览用
   // 房间画面更新时检查新的中奖消息（只播自己所在房间的）
