@@ -1778,3 +1778,7 @@ button:active, [data-a]:active { filter: brightness(.96); }
 .modal.hb-pop2 > .modal-h { position: absolute; right: 2px; top: 17%; z-index: 9; border: 0; padding: 0; background: none; } .modal.hb-pop2 > .modal-h h3 { display: none; }
 .modal.hb-pop2 > .modal-h .icon-btn { background: #fff; color: #E9506A; border-radius: 50%; box-shadow: 0 2px 0 #FFC9CF; }
 .modal.hb-pop2 > .modal-b { padding: 0; overflow: visible; max-height: none; background: transparent; }
+/* 弹窗发送者 / 祝福语：白字在粉色上看不清 → 深色字 + 奶油色小底 */
+.hbp .hqfr { top: 58%; color: var(--ink) !important; text-shadow: none !important; }
+.hbp .hqfr > div { display: inline-block; max-width: 100%; padding: 2px 12px; border-radius: 12px; background: rgba(255,255,255,.72); }
+.hbp .hqfr .hqnm { font-size: 12px; opacity: 1; margin-bottom: 4px; } .hbp .hqfr .hqws { padding: 4px 14px; color: var(--a3); }

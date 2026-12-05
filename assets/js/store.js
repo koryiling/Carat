@@ -2651,9 +2651,9 @@
     return { list, cats: TASK_CATS.filter(c => list.some(x => x.def.cat === c[0])).map(c => c[0]), leaderOf: (guildOf(u) && guildOf(u).leader === u) ? guildOf(u).id : null, mine: T2.defs.filter(d => d.scope === 'guild' && d.createdBy === u) }; }
 
   /* ===================== 红包（房间内发送；币币；不抽成、不计财富 / 魅力 / 心动 / 各榜 / 公会业绩） =====================
-     普通：自订金额拼手气随机分；66 / 666：自订金额（2026-12-05 起，最低 100 / 1000 币币），锦鲤一份 60%，其他份拼手气随机分 40%；每份至少 1
-     立即开启 = 5 分钟领取；延时 = 等 5 分钟再领 5 分钟；领完立即结束；到期剩余退回；锦鲤没人领到 → 从已领取者随机抽一位再加发 60% */
-  const HB_TYPES = { normal: { zh: '普通红包', en: 'Red Packet' }, '66': { zh: '66红包', en: '66 Packet', total: 100, min: 100 }, '666': { zh: '666红包', en: '666 Packet', total: 1000, min: 1000 } };
+     普通：自订金额拼手气随机分；66 / 666：自订金额（2026-12-05 起，最低 100 / 1000 币币），锦鲤一份固定 66 / 666 币币（2026-12-05 用户：不是 60%；拿到这份才有锦鲤称号，锦鲤不一定拿最多），其他份拼手气随机分剩下的；每份至少 1
+     立即开启 = 5 分钟领取；延时 = 等 5 分钟再领 5 分钟；领完立即结束；到期剩余退回；锦鲤没人领到 → 从已领取者随机抽一位再加发锦鲤那一份（66 / 666） */
+  const HB_TYPES = { normal: { zh: '普通红包', en: 'Red Packet' }, '66': { zh: '66红包', en: '66 Packet', total: 100, min: 100, koi: 66 }, '666': { zh: '666红包', en: '666 Packet', total: 1000, min: 1000, koi: 666 } };
   const hbs = () => S.hb || (S.hb = { packets: [], cfg: { openSec: 300, delaySec: 300, vipCount: false } });
   const hbr = () => S.hb || { packets: [], cfg: { openSec: 300, delaySec: 300, vipCount: false } };
   function hbSplit(type, amount, count) { // 每一份的金额（已经打乱顺序）+ 锦鲤是第几份
@@ -2661,13 +2661,13 @@
     // 2026-12-05 用户：不要平均分配 → 拼手气（二倍均值法：每份随机 1 ~ 剩余平均的 2 倍，最后一份拿剩下的；每份至少 1；再打乱顺序）
     const luck = (total, n) => { const arr = []; let rest = total; for (let i = n; i > 1; i--) { const hi = Math.max(1, Math.min(rest - (i - 1), Math.floor(rest / i * 2) - 1)); const v = 1 + rnd(hi); arr.push(v); rest -= v; } arr.push(rest); for (let i = arr.length - 1; i > 0; i--) { const j = rnd(i + 1); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
     if (type === 'normal') return { shares: luck(amount, count), king: -1 };
-    const kingAmt = Math.round(amount * 0.6); const others = luck(amount - kingAmt, count - 1); const king = rnd(count); const shares = others.slice(0, king).concat([kingAmt], others.slice(king)); return { shares, king }; }
+    const kingAmt = HB_TYPES[type].koi; const others = luck(amount - kingAmt, count - 1); const king = rnd(count); const shares = others.slice(0, king).concat([kingAmt], others.slice(king)); return { shares, king }; }
   const hbActive = p => p.status === 'waiting' || p.status === 'open';
   function hbRoomPacket(rid) { return hbr().packets.find(p => p.roomId === rid && hbActive(p)) || null; }
   function hbSend(u, rid, type, amount, count, wish, delay, reqId) { return tx(() => once(reqId, () => { const user0 = S.users[u]; if (!user0) fail('NOT_FOUND'); const r = S.rooms.find(x => x.id === rid); if (!r || r.status !== 'open') fail('NOT_FOUND');
     if (!HB_TYPES[type]) fail('BAD_TYPE'); hbCatchUp(); if (hbRoomPacket(rid)) fail('HB_ROOM_BUSY'); count = Math.round(+count); if (!isInt(count) || count < 1) fail('HB_BAD_COUNT');
     amount = type === 'normal' || +amount ? Math.round(+amount) : HB_TYPES[type].min; if (!isInt(amount) || amount < 1) fail('BAD_AMOUNT'); if (type !== 'normal' && amount < HB_TYPES[type].min) fail('HB_MIN', { min: HB_TYPES[type].min }); // 66 / 666 自订金额，有最低
-    if (type === 'normal' ? count > amount : (count < 2 || count - 1 > amount - Math.round(amount * 0.6))) fail('HB_BAD_COUNT', { max: type === 'normal' ? amount : amount - Math.round(amount * 0.6) + 1 }); // 每份至少 1 币币
+    if (type === 'normal' ? count > amount : (count < 2 || count - 1 > amount - HB_TYPES[type].koi)) fail('HB_BAD_COUNT', { max: type === 'normal' ? amount : amount - HB_TYPES[type].koi + 1 }); // 每份至少 1 币币
     if ((user0.coins || 0) < amount) fail('INSUFFICIENT_COINS'); wish = String(wish || '').trim().slice(0, 30) || '大吉大利，今晚吃鸡';
     const c = hbs().cfg; const t = now(); const openAt = delay ? t + c.delaySec * 1000 : t; const sp = hbSplit(type, amount, count); const id = uid('HB'); const txId = uid('TX');
     postEntry(user0, 'coin', -amount, 'hb_send', { hb: id, type, roomId: rid }, txId);
@@ -2682,7 +2682,7 @@
     const amt = p.shares[idx]; const king = idx === p.king; const txId = uid('TX'); postEntry(user0, 'coin', amt, 'hb_recv', { hb: p.id, type: p.type, king, from: p.from }, txId);
     const c = { uid: u, amt, at: now(), idx, king, txId }; p.claims.push(c); if (king) koiGrant(p, u, 'first', amt); if (p.claims.length >= p.count) hbFinish(p); return { ok: true, amt, king, claim: c }; })); }
   function hbFinish(p) { if (p.settledAt) return; const t = now();
-    if (p.king >= 0 && !p.claims.some(c => c.king) && p.claims.length) { // 锦鲤没人领到 → 已领取的人里抽一位，加发完整 60%
+    if (p.king >= 0 && !p.claims.some(c => c.king) && p.claims.length) { // 锦鲤没人领到 → 已领取的人里抽一位，加发锦鲤那一份（66 / 666）
       const w = p.claims[rnd(p.claims.length)]; const amt = p.shares[p.king]; postEntry(S.users[w.uid], 'coin', amt, 'hb_king2', { hb: p.id, type: p.type }, uid('TX')); p.second = { uid: w.uid, amt, at: t }; koiGrant(p, w.uid, 'second', amt);
       pushNotif(w.uid, { type: 'system', kind: 'hb', text: { zh: `恭喜！你在「${p.roomName.zh || ''}」的${HB_TYPES[p.type].zh}抽中锦鲤，额外获得 ${amt} 币币！`, en: `You became the koi of a ${HB_TYPES[p.type].en}! +${amt} coins.` } }); }
     const paid = p.claims.reduce((a, c) => a + c.amt, 0) + (p.second ? p.second.amt : 0); p.refund = p.amount - paid;
