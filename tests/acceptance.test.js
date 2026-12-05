@@ -528,6 +528,7 @@ console.log('金钱诱惑 · 工作系统');
   r = C.workStart(p, 'dessert', 0, 'wk4'); C.workSave(p, 'dessert', r.sess, { step: 2 }, 'wk4s'); adv(3600000); const rs = C.workResume(p, 'dessert', r.sess, 'wk4r');
   ok('保存后暂停计时，继续时剩余时间不变，进度可取回', rs.left >= 89 && rs.snap && rs.snap.step === 2, rs.left); C.workSettle(p, 'dessert', r.sess, 'wk4e');
   // 挂机
+  ok('挂机每日工资上限默认 RM300', C.workView(p).cap.cap === 30000, C.workView(p).cap); C.S.workCfg.idle.dailyCapCents = 10000; // 下面用 RM100 测上限逻辑
   const toMid = () => { const t = C.now(); const mid = (Math.floor((t + 8 * HOUR) / DAY) + 1) * DAY - 8 * HOUR; return mid - t; };
   adv(toMid() + 2 * HOUR); // 马来西亚时间 02:00
   const i1 = C.idleStart(p, 'farm', 12, 'wi1'); C.idleStart(p, 'florist', 12, 'wi2');

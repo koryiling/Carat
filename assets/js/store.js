@@ -1849,7 +1849,7 @@
     return true;
   }
   function setCollThresholds(actor, list) { return tx(() => { if (!isSuper(actor)) fail('NO_PERMISSION'); const t = (list || []).map(Number); if (t.length !== 5 || t.some((v, i) => !isInt(v) || v < 1 || (i && v <= t[i - 1]))) fail('BAD_THRESHOLDS'); const before = collThresholds().slice(); S.config.collection = { thresholds: t }; alog(actor, 'econ', 'collection_thresholds', 'collection', 'ok', { before, after: t }); return true; }); }
-  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateCarrotV5() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDwwSpecial2() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm() | migrateWork456() | migrateWork78() | migrateWorkPay2() | migrateKoiTitles(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
+  function migrateAll() { const r5 = migrateRm500(); const rm0 = migrateRooms(); const ym = migrateYue(); const i5 = migrateIds(); const a = migrateAdminV2(); const b = migratePlayerV3(); const c = !S.games; ensureGames(); const gl = migrateGamesLive(); const sv = migrateSlotV2() | migrateSlotV3() | migrateVipV2() | migrateVipV3() | migrateDww41() | migrateCollection() | migrateCarrotV2() | migrateCarrotV3() | migrateDwwChips2() | migrateCarrotV4() | migrateCarrotV5() | migrateTreasureV2() | migrateGameFx() | migrateGameFx2() | migrateTrArt() | migrateYyjV2() | migrateYyjV3() | migrateYyjV4() | migrateDwwSpecial2() | migrateDecoV1() | migrateDcRound() | migrateWorkFarm() | migrateWork456() | migrateWork78() | migrateWorkPay2() | migrateIdleCap300() | migrateKoiTitles(); return r5 || rm0 || ym || i5 || a || b || c || gl || sv; }
   /* 迁移：本轮 Admin 修改（不增加版本号，保留全部历史数据） */
   function migrateAdminV2() {
     if (S.meta.adminV2) { // 已迁移的本地数据：Super Admin 初始密码更新为 1234（仅当仍为旧初始密码时）
@@ -2308,6 +2308,8 @@
     return { ok: false, score: 0, of: 1 }; }
   // 2026-12-02 用户：亲自工作的工资太低 → 八个职业的每单基本工资、连击奖励、满分奖励全部 ×2（挂机、经验不变；后台可再调）
   function migrateWorkPay2() { const c = S.workCfg; if (!c || c.pay2) return false; c.pay2 = { at: now(), x: 2 }; Object.keys(c.games || {}).forEach(k => (c.games[k].diff || []).forEach(d => { ['base', 'streak', 'perfect'].forEach(f => { if (typeof d[f] === 'number') d[f] = Math.round(d[f] * 2); }); })); return true; }
+  // 2026-12-05 用户：挂机每日工资上限调到最高 RM300（只改一次，之后后台可再调）
+  function migrateIdleCap300() { const c = S.workCfg; if (!c || c.cap300) return false; c.cap300 = now(); c.idle.dailyCapCents = 30000; return true; }
   function migrateWork78() { const c = S.workCfg; if (!c) return false; let ch = false; Object.keys(G78).forEach(k => { if (!c.games[k]) { c.games[k] = G78[k](); ch = true; } if (c.jobs[k] && !c.jobs[k].play) { c.jobs[k].play = true; ch = true; } }); return ch; }
   function workCfgDefault() {
     return { v: 1, open: false,
@@ -2316,7 +2318,7 @@
       tiers: [[1, '实习', 'Intern', 1.0], [6, '正式', 'Staff', 1.2], [11, '资深', 'Senior', 1.5], [16, '金牌', 'Gold', 1.8], [20, '大师', 'Master', 2.0]],
       rewards: { 5: 1000, 10: 2500, 15: 5000, 20: 10000 },
       expIdleHour: 10, expOrder: [5, 7.5, 10],
-      idle: { hourCents: 500, dailyCapCents: 10000, hours: [1, 3, 6, 12], slots: 2 },
+      idle: { hourCents: 500, dailyCapCents: 30000, hours: [1, 3, 6, 12], slots: 2 },
       games: {
         boba: { diff: [{ n: 5, sec: 60, base: 50, streak: 20, perfect: 100 }, { n: 8, sec: 45, base: 75, streak: 30, perfect: 200 }, { n: 10, sec: 30, base: 100, streak: 50, perfect: 300 }], minSec: 5, efficiency: null },
         farm: farmDefault(), delivery: deliveryDefault(), florist: floristDefault(), store: storeDefault(), packing: packingDefault(), cashier: cashierDefault(),
@@ -2324,7 +2326,7 @@
       },
       graceSec: 5 };
   }
-  function workCfg() { if (!S.workCfg) { S.workCfg = workCfgDefault(); migrateWorkPay2(); } return S.workCfg; }
+  function workCfg() { if (!S.workCfg) { S.workCfg = workCfgDefault(); migrateWorkPay2(); migrateIdleCap300(); } return S.workCfg; }
   function workOpenFor(u) { const c = workCfg(); return c.open || isSuper(u); }
   const jobOn = (u, k) => { const j = workCfg().jobs[k]; return !!j && (j.enabled || isSuper(u)); }; // Super Admin 测试：职业关闭也能玩
   function needWork(u) { if (!S.users[u]) fail('NOT_FOUND'); if (!workOpenFor(u)) fail('WORK_CLOSED'); }
