@@ -61,7 +61,7 @@
     ov.querySelector('#hbNo').addEventListener('click', () => ov._close()); ov.querySelector('#hbYes').addEventListener('click', () => { ov._close(); const g = document.querySelector('.wg-root [data-wg="exit"]'); if (g) g.click(); const gm = document.getElementById('gameM'); if (gm && gm._close) gm._close(); go(); }); };
   App.hbAfterRoomRender = rid0 => { if (ui.hbAuto) { const p = pk(ui.hbAuto); ui.hbAuto = null; if (p && p.roomId === rid0) setTimeout(() => act.hbOpen(p.id), 300); } };
   /* ---------- 全服飘屏（主题背景；只有「抢红包」能点；已结束的跳过；游戏里用轻量版） ---------- */
-  const DUR = { normal: 3000, '66': 4000, '666': 5000 };
+  const DUR = { normal: 7000, '66': 7000, '666': 8000 }; // 2026-12-05 玩家反映飘太快：3 / 4 / 5 秒 → 7 / 7 / 8 秒
   App.hbBanner = (b, inGame, done) => { const p = pk(b.hb); if (!live(p)) return done(); const el = document.createElement('div'); el.className = 'bc-banner hb-bn t-' + p.type + (inGame ? ' in-game' : '');
     el.style.setProperty('--bnd', (DUR[p.type] / 1000) + 's'); el.style.backgroundImage = `url(${H}bn_${p.type}.webp)`;
     el.innerHTML = `<span class="bc-txt"><b>【${roomName(p)}】</b><b class="bc-nm">${nick(p.from)}</b> ${L('发送了', 'sent a')} <em>${TN(p.type)}</em> <span class="bc-v">${icon('diamond')}${num(p.amount)}</span><small>${p.type === 'normal' ? L('快来抢红包吧！', 'Grab it!') : L('快来抢锦鲤大奖！', 'Grab the koi prize!')}</small></span>${inGame ? '' : `<button data-a="hbGo" data-id="${p.id}">${L('抢红包', 'Grab')} ›</button>`}`;

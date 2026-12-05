@@ -20,7 +20,7 @@
   const DUR = { lucky: 3000, chosen: 5000 }; const q = []; let playing = false;
   const seen = (() => { try { return new Set(JSON.parse(sessionStorage.getItem('koiSeen') || '[]')); } catch (e) { return new Set(); } })();
   const markSeen = id => { seen.add(id); try { sessionStorage.setItem('koiSeen', JSON.stringify([...seen].slice(-100))); } catch (e) { /* ignore */ } };
-  function scan(rid0) { const now = C.now(); (S().roomMsgs[rid0] || []).forEach(m => { if (m.kind !== 'koi' || seen.has(m.id)) return; markSeen(m.id); if (now - m.at < 20000) q.push(m); }); pump(rid0); }
+  function scan(rid0) { const now = C.now(); (S().roomMsgs[rid0] || []).forEach(m => { if (m.kind !== 'koi' || seen.has(m.id) || m.uid !== App.me) return; // 2026-12-05：特效只给锦鲤本人看，避免别人误会是自己 markSeen(m.id); if (now - m.at < 20000) q.push(m); }); pump(rid0); }
   function pump(rid0) { if (playing || !q.length) return; const m = q.shift(); const inRoom = () => { const pr = App.parse ? App.parse() : null; return !pr || (pr.name === 'room' && pr.arg === rid0); };
     if (!inRoom()) { q.length = 0; return; } playing = true; let done = false; const fin = () => { if (done) return; done = true; playing = false; setTimeout(() => pump(rid0), 250); };
     try { play(m, fin); } catch (e) { fin(); } setTimeout(fin, 7000); }

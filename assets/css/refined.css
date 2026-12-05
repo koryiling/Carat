@@ -1653,3 +1653,6 @@ button:active, [data-a]:active { filter: brightness(.96); }
 .t-chosen .kf-star.a { top: 6%; } .t-chosen .kf-star { animation-iteration-count: 1; }
 .t-chosen .kf-txt { animation-name: kfCTxt; } @keyframes kfCTxt { 0%, 78% { opacity: 0; transform: translateY(12px); } 84% { opacity: 1; transform: translateY(0); } 96% { opacity: 1; } 100% { opacity: 0; } }
 @media (max-width: 767px) { .kf-txt { font-size: 13.5px; } .kf-txt em { font-size: 17px; } }
+/* 2026-12-05 红包卡片：旧手机浏览器不支持 aspect-ratio → 卡片高度变 0、文字叠在一起；改用 padding 撑高度（所有浏览器都支持） */
+.rmsg.hb-card { aspect-ratio: auto; height: auto; min-height: 0; }
+.rmsg.hb-card::before { content: ''; display: block; padding-top: 90.24%; }

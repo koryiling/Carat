@@ -203,7 +203,12 @@
   document.addEventListener('compositionstart', () => { composing = true; }, true);
   document.addEventListener('compositionend', () => { composing = false; if (heldRender) { heldRender = false; schedule(); } }, true);
   document.addEventListener('focusout', () => { composing = false; setTimeout(() => { if (heldRender && !typing()) { heldRender = false; schedule(); } }, 0); }, true); // 离开输入框一定解除（安卓输入法有时不会结束输入状态）
-  function schedule() { if (raf) return; const wait = typeof animBusy !== 'undefined' && animBusy ? 400 : 16; raf = setTimeout(() => { raf = 0; if (!App.me) return; if (typing()) { heldRender = true; return; } render(); }, wait); }
+  // 2026-12-05 玩家反映「动态有时候按不到」：按下去还没放开时刚好有同步重画 → 按钮被换掉、点击失效。按住时先不重画，放开后再画（最多等 3 秒）
+  let pressAt = 0; const pressing = () => pressAt && Date.now() - pressAt < 3000;
+  document.addEventListener('pointerdown', () => { pressAt = Date.now(); }, true);
+  const release = () => { if (!pressAt) return; pressAt = 0; setTimeout(() => { if (heldRender && !typing()) { heldRender = false; schedule(); } }, 60); };
+  ['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, release, true));
+  function schedule() { if (raf) return; const wait = typeof animBusy !== 'undefined' && animBusy ? 400 : 16; raf = setTimeout(() => { raf = 0; if (!App.me) return; if (typing() || pressing()) { heldRender = true; if (pressing()) setTimeout(() => { if (heldRender && !pressing() && !typing()) { heldRender = false; schedule(); } }, 3100); return; } render(); }, wait); }
   App.schedule = schedule;
   function render(routeChanged) {
     const root = document.getElementById('app');
