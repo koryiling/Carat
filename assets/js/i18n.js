@@ -22,7 +22,7 @@
     XFER_MAX_PER: ['超过你的单笔转账上限', 'Above your per-transfer limit'], XFER_MAX_DAY: ['超过你今天的转账金额上限', 'Above your daily transfer limit'], XFER_MAX_COUNT: ['今天的转账次数已用完', 'Daily transfer count reached'],
     NOTE_TOO_LONG: ['备注最多 30 个字', 'Note: max 30 characters'], ACCOUNT_LOCKED: ['账户状态异常，无法交易', 'Account is restricted'],
     DC_ONLY: ['只有有效 DC 可以使用', 'DC only'], DC_PAUSED: ['你的 DC 资格已暂停，暂时不能代充', 'Your DC status is paused'], DC_SELF: ['不能给自己的账户代充', 'You cannot top up your own account'],
-    DC_QUOTA_LOW: ['代充额度不足', 'Not enough top-up quota'], DC_EXISTS: ['此玩家已经是 DC', 'Already a DC'], BAD_AMOUNT: ['金额不正确', 'Invalid amount'], BAD_STATUS: ['状态不正确', 'Invalid status'],
+    DC_QUOTA_LOW: ['代充额度不足', 'Not enough top-up quota'], DC_EXISTS: ['此玩家已经是 DC', 'Already a DC'], BAD_AMOUNT: ['金额不正确', 'Invalid amount'], HB_MIN: ['红包金额低于最低限额', 'Below the minimum amount'], BAD_STATUS: ['状态不正确', 'Invalid status'],
     INSUFFICIENT_RM: ['克拉金余额不足', 'Not enough Carat Gold (RM)'], INSUFFICIENT_COINS: ['币币余额不足', 'Not enough coins'],
     NOT_INTEGER: ['金额必须为整数', 'Amount must be an integer'], MIN_RECHARGE: ['低于最低充值金额', 'Below minimum top-up'],
     PACK_USED: ['该首充配套每人仅限一次', 'This first top-up pack is once per user'], PACK_MIN: ['首充配套单笔须超过 RM20', 'Pack must exceed RM20'],
